@@ -1,11 +1,12 @@
 export const GAME_CONFIG = {
   camera: {
-    fieldOfView: 75,
+    fieldOfView: 78,
     near: 0.1,
     far: 100,
-    initialPosition: { x: 0, y: 1.65, z: 7 },
+    // Bedroom floor (3.54 authored units × 1.25 runtime vertical scale) + eye height.
+    initialPosition: { x: 0.45, y: 6.075, z: -0.4 },
   },
   renderer: {
-    maxPixelRatio: 2,
+    maxPixelRatio: 1.5,
   },
 } as const;
