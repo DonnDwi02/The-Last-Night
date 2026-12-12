@@ -124,6 +124,11 @@ export class CollisionSystem {
     this.rebuildModelOctree();
   }
 
+  setModelDoorBlocking(door: THREE.Object3D, blocking: boolean): void {
+    door.traverse((object) => { object.userData.collisionIgnore = !blocking; });
+    this.rebuildModelOctree();
+  }
+
   private rebuildModelOctree(): void {
     if (!this.modelRoot) return;
     this.modelRoot.updateWorldMatrix(true, true);
@@ -135,6 +140,12 @@ export class CollisionSystem {
     this.modelRoot.traverse((object) => {
       if (!(object as THREE.Mesh).isMesh || !octree.layers.test(object.layers)) return;
       const mesh = object as THREE.Mesh;
+      if (mesh.userData.collisionIgnore === true) return;
+      const exteriorOnly = this.modelRoot?.userData.exteriorOnly === true;
+      if (
+        exteriorOnly &&
+        mesh.userData.collisionEligible !== true
+      ) return;
       const geometry = mesh.geometry.index
         ? mesh.geometry.toNonIndexed()
         : mesh.geometry;
@@ -145,8 +156,7 @@ export class CollisionSystem {
         pointB.fromBufferAttribute(positions, index + 1).applyMatrix4(mesh.matrixWorld);
         pointC.fromBufferAttribute(positions, index + 2).applyMatrix4(mesh.matrixWorld);
         octree.addTriangle(new THREE.Triangle(pointA.clone(), pointB.clone(), pointC.clone()));
-        // Octree's capsule test is front-face sensitive. Add the reverse winding
-        // too, so thin/open GLB wall meshes block the player from both sides.
+        // Preserve two-sided collision for the thin shell and runtime rooms.
         octree.addTriangle(new THREE.Triangle(pointA.clone(), pointC.clone(), pointB.clone()));
       }
 
