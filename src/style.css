@@ -24,7 +24,7 @@ body,
   position: fixed;
   z-index: 2;
   inset: 0;
-  background: radial-gradient(ellipse at center, transparent 42%, rgb(0 0 0 / 42%) 100%);
+  background: radial-gradient(ellipse at center, transparent 66%, rgb(0 0 0 / 24%) 100%);
   content: '';
   pointer-events: none;
 }
@@ -165,4 +165,59 @@ canvas {
 .keypad-enter {
   border-color: #9c8056 !important;
   background: #5a472d !important;
+}
+
+.game-hud {
+  position: fixed;
+  z-index: 4;
+  top: 1rem;
+  left: 1rem;
+  display: grid;
+  gap: 0.35rem;
+  max-width: min(28rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.9rem;
+  border: 1px solid rgb(185 162 129 / 35%);
+  background: rgb(11 12 14 / 78%);
+  color: #ddd3c4;
+  font: 0.78rem/1.35 system-ui, sans-serif;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000;
+}
+
+.game-hud strong {
+  color: #f0dfc3;
+  letter-spacing: 0.12em;
+}
+
+.victory-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(4 5 7 / 94%);
+  color: #eee8dc;
+  font-family: system-ui, sans-serif;
+  text-align: center;
+}
+
+.victory-overlay section {
+  width: min(32rem, calc(100vw - 2rem));
+  padding: 2.2rem;
+  border: 1px solid #806b50;
+  background: #141312;
+}
+
+.victory-overlay h1 {
+  color: #d8bd91;
+  letter-spacing: 0.18em;
+}
+
+.victory-overlay button {
+  margin-top: 1rem;
+  padding: 0.75rem 1.2rem;
+  border: 1px solid #806b50;
+  background: #30271f;
+  color: #eee8dc;
+  cursor: pointer;
 }

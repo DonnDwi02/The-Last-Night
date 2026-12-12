@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildMansionInterior } from './MansionInteriorBuilder';
 
-export const MANSION_MODEL_URL = '/assets/models/The_Last_Night_Mansion.glb';
+export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion_HD.glb';
 
 export interface MansionModelResult {
   readonly root: THREE.Group;
@@ -31,7 +32,7 @@ const INTERACTIVE_NAME_PATTERNS: readonly [string, RegExp][] = [
 const COLLISION_NAME_PATTERN = /wall|partition|door/i;
 const NON_COLLISION_NAME_PATTERN = /floor|roof|furniture|lamp|picture|frame|handle|grass|tree|window|trim|board|panel|cabinet|sofa|table|chair|bed|wardrobe|shelf|box|crate/i;
 const WALKABLE_SURFACE_PATTERN =
-  /ground floor interior|upper floor bedroom interior|third floor interior slab|fourth floor interior slab|runtime floor|staircase .* step|broad entrance stair|runtime staircase/i;
+  /ground floor interior|upper floor bedroom interior|third floor interior slab|fourth floor interior slab|interior.*floor|landscape_mat_stone_dirty|runtime floor|staircase .* step|broad entrance stair|runtime staircase/i;
 
 /** Loads the partner GLB and applies runtime-only gameplay adaptations. */
 export class MansionModelLoader {
@@ -42,9 +43,6 @@ export class MansionModelLoader {
       this.loader.load(
         url,
         (gltf) => {
-          // Stretch the building vertically for first-person headroom while
-          // keeping its floor plan, furniture widths, and room connections.
-          gltf.scene.scale.y = 1.25;
           gltf.scene.updateMatrixWorld(true);
           const generatedSurfaces = this.createPlayableStairwells(gltf.scene);
           const meshes: THREE.Mesh[] = [];
@@ -52,10 +50,37 @@ export class MansionModelLoader {
           const doors: THREE.Object3D[] = [];
           const colliders: ModelCollider[] = [];
           const walkableSurfaces: THREE.Mesh[] = [...generatedSurfaces];
+          if (gltf.scene.userData.exteriorOnly) {
+            // Preserve the source facade proportions and extend its rear wing
+            // to produce a true 10 × 12 m footprint without stretching it.
+            const uniformScale = 10 / 8.24;
+            const shellScale = new THREE.Vector3(uniformScale, 1, uniformScale);
+            gltf.scene.scale.copy(shellScale);
+            gltf.scene.position.z = 6 - 2.78 * uniformScale;
+            this.openFrontEntry(gltf.scene);
+            this.openRoofForTerrace(gltf.scene, 8.84);
+            this.addRearWing(gltf.scene, uniformScale);
+            const interior = buildMansionInterior(gltf.scene, shellScale);
+            walkableSurfaces.push(...interior.walkableSurfaces);
+            doors.push(...interior.doors);
+          } else {
+            this.addEntranceSteps(gltf.scene, walkableSurfaces);
+            this.addInterior(gltf.scene, walkableSurfaces, doors);
+          }
           gltf.scene.traverse((object) => {
+            if ((object as THREE.Light).isLight && /^(WindowGlow_|Moonlight$)/.test(object.name)) {
+              object.visible = false;
+            }
             if ((object as THREE.Mesh).isMesh) {
               const mesh = object as THREE.Mesh;
               meshes.push(mesh);
+              if (gltf.scene.userData.exteriorOnly) {
+                // Keep Octree construction limited to the building shell.
+                // Grass, roof trim, props, and the yard are visual detail.
+                mesh.userData.collisionEligible =
+                  mesh.userData.collisionEligible === true ||
+                  /^(Walls|Entrance)_/i.test(mesh.name);
+              }
               mesh.receiveShadow = true;
               const bounds = new THREE.Box3().setFromObject(mesh);
               const size = bounds.getSize(new THREE.Vector3());
@@ -127,7 +152,9 @@ export class MansionModelLoader {
     root.traverse((object) => {
       if (!(object as THREE.Mesh).isMesh) return;
       const mesh = object as THREE.Mesh;
-      if (floorNames.includes(mesh.name)) floorMeshes.set(mesh.name, mesh);
+      if (floorNames.includes(mesh.name) || /interior.*floor/i.test(mesh.name)) {
+        floorMeshes.set(mesh.name, mesh);
+      }
       if (/^Bedroom chair (back|seat)$/.test(mesh.name)) {
         mesh.position.z -= 0.5;
       }
@@ -137,7 +164,13 @@ export class MansionModelLoader {
     });
 
     const floors = floorNames.map((name) => floorMeshes.get(name));
-    if (floors.some((floor) => !floor)) return [];
+    if (floors.some((floor) => !floor)) {
+      // The HD asset is an exterior showcase with no traversable interior.
+      root.userData.exteriorOnly = true;
+      // Spawn on the path in front of the main entrance, facing toward -Z.
+      root.userData.playerSpawnPosition = new THREE.Vector3(0, 2.15, 6.1);
+      return [];
+    }
     const typedFloors = floors as THREE.Mesh[];
     const floorTops = typedFloors.map((floor) => new THREE.Box3().setFromObject(floor).max.y);
     const verticalScale = root.scale.y || 1;
@@ -220,6 +253,381 @@ export class MansionModelLoader {
 
     root.updateMatrixWorld(true);
     return generatedSurfaces;
+  }
+
+  private openFrontEntry(root: THREE.Group): void {
+    root.traverse((object) => {
+      if (!(object as THREE.Mesh).isMesh) return;
+      const mesh = object as THREE.Mesh;
+      if (!/^(Walls|Entrance|Windows)_/i.test(mesh.name)) return;
+      const geometry = mesh.geometry;
+      const position = geometry.getAttribute('position');
+      const sourceIndex = geometry.index;
+      const indices = sourceIndex ? sourceIndex.array : undefined;
+      const triangleCount = sourceIndex ? sourceIndex.count / 3 : position.count / 3;
+      const kept: number[] = [];
+      const point = new THREE.Vector3();
+      for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+        const ids = [0, 1, 2].map((corner) =>
+          indices
+            ? indices[triangle * 3 + corner]
+            : triangle * 3 + corner,
+        );
+        const center = new THREE.Vector3();
+        for (const id of ids) {
+          center.add(point.fromBufferAttribute(position, id));
+        }
+        center.multiplyScalar(1 / 3);
+        const isReversedFrontStep =
+          mesh.name === 'Entrance_MAT_Stone_AgedTrim' &&
+          Math.abs(center.x) < 1.25 && center.z > 2.8 && center.y < 1.7;
+        const isDoorway =
+          /^(Walls|Entrance)_/.test(mesh.name) &&
+          Math.abs(center.x) < 0.67 &&
+          center.y > 0.45 && center.y < 2.75 &&
+          center.z > 2.52;
+        const isRearHallwayOpening =
+          /^(Walls|Entrance|Windows)_/.test(mesh.name) &&
+          Math.abs(center.x) < 1.0 &&
+          center.y > 0.45 && center.y < 2.75 &&
+          center.z < -3.0;
+        const remove = isReversedFrontStep || isDoorway || isRearHallwayOpening;
+        if (!remove) kept.push(...ids);
+      }
+      if (kept.length === triangleCount * 3) return;
+      geometry.setIndex(kept);
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      mesh.userData.collisionEligible = true;
+    });
+    root.updateMatrixWorld(true);
+  }
+
+  private addRearWing(root: THREE.Group, scale: number): void {
+    const endZ = (-6 - root.position.z) / scale;
+    const startZ = -3.16;
+    const length = startZ - endZ;
+    const centerZ = (startZ + endZ) / 2;
+    const siding = new THREE.MeshStandardMaterial({ color: 0x302721, roughness: 0.94 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x514337, roughness: 0.9 });
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x101419,
+      emissive: 0x2e2118,
+      roughness: 0.38,
+      metalness: 0.16,
+    });
+    const add = (name: string, material: THREE.Material, width: number, height: number, depth: number, x: number, y: number, z: number): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.name = name;
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.collisionEligible = /siding|back wall/i.test(name);
+      root.add(mesh);
+      return mesh;
+    };
+    add('Rear wing left siding', siding, 0.16, 8.44, length, -4.04, 4.62, centerZ);
+    add('Rear wing right siding', siding, 0.16, 8.44, length, 4.04, 4.62, centerZ);
+    add('Rear wing back wall', siding, 8.2, 8.44, 0.16, 0, 4.62, endZ);
+    for (const level of [2.1, 4.8, 7.4]) {
+      for (const x of [-2.55, 0, 2.55]) {
+        add('Rear wing window', glass, 1.1, 1.55, 0.035, x, level, endZ + 0.095);
+        add('Rear wing window sill', trim, 1.28, 0.1, 0.12, x, level - 0.82, endZ + 0.12);
+      }
+      add('Rear wing trim band', trim, 8.2, 0.11, 0.1, 0, level - 1.1, endZ + 0.09);
+    }
+  }
+
+  /** Remove the pitched source roof and trim the shell to a walkable rooftop. */
+  private openRoofForTerrace(root: THREE.Group, roofline: number): void {
+    root.traverse((object) => {
+      if (/^Roof_/i.test(object.name)) {
+        object.visible = false;
+        object.layers.disable(0);
+        return;
+      }
+      if (!(object as THREE.Mesh).isMesh || !/^Walls_/i.test(object.name)) return;
+      const mesh = object as THREE.Mesh;
+      const position = mesh.geometry.getAttribute('position');
+      const index = mesh.geometry.index;
+      const count = index ? index.count : position.count;
+      const kept: number[] = [];
+      for (let triangle = 0; triangle < count; triangle += 3) {
+        const ids = [0, 1, 2].map((corner) =>
+          index ? index.getX(triangle + corner) : triangle + corner,
+        );
+        const centerY = ids.reduce((sum, id) => sum + position.getY(id), 0) / 3;
+        if (centerY <= roofline) kept.push(...ids);
+      }
+      if (kept.length === count) return;
+      mesh.geometry.setIndex(kept);
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      mesh.userData.collisionEligible = true;
+    });
+    root.updateMatrixWorld(true);
+  }
+
+  private addEntranceSteps(root: THREE.Group, walkable: THREE.Mesh[]): void {
+    const stone = new THREE.MeshStandardMaterial({ color: 0x77746e, roughness: 0.92 });
+    const treadDepth = 0.62;
+    const stepHeight = 0.08;
+    for (let step = 0; step < 3; step += 1) {
+      const top = 0.35 + stepHeight * (step + 1);
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.12, treadDepth),
+        stone,
+      );
+      mesh.name = `Runtime entrance step ${step + 1}`;
+      mesh.position.set(0, top - 0.06, 7.55 - step * treadDepth);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      mesh.userData.collisionEligible = true;
+      root.add(mesh);
+      walkable.push(mesh);
+    }
+  }
+
+  private addInterior(
+    root: THREE.Group,
+    walkable: THREE.Mesh[],
+    doors: THREE.Object3D[],
+  ): void {
+    const wall = new THREE.MeshStandardMaterial({ color: 0x66584b, roughness: 0.9 });
+    const plaster = new THREE.MeshStandardMaterial({ color: 0x8c8172, roughness: 0.95 });
+    const authoredFloor = root.getObjectByName('Interior_MAT_Floor_DustyPlanks') as THREE.Mesh | undefined;
+    if (authoredFloor) {
+      authoredFloor.visible = false;
+      authoredFloor.layers.disable(0);
+    }
+    const floorMaterial = authoredFloor
+      ? Array.isArray(authoredFloor.material)
+        ? authoredFloor.material[0]
+        : authoredFloor.material
+      : new THREE.MeshStandardMaterial({ color: 0x55483a, roughness: 0.82 });
+    const floor = floorMaterial;
+    const darkWood = new THREE.MeshStandardMaterial({ color: 0x30241d, roughness: 0.75 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x9a7447, roughness: 0.62 });
+    const levels = [0.65, 3.45, 5.55, 7.75];
+    const shaft = { minX: 1.15, maxX: 3.85, minZ: -2.55, maxZ: 0.2 };
+
+    const addBox = (
+      name: string,
+      material: THREE.Material,
+      size: THREE.Vector3,
+      position: THREE.Vector3,
+      addWalkable = false,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
+      mesh.name = name;
+      mesh.position.copy(position);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (root.userData.exteriorOnly) mesh.userData.collisionEligible = true;
+      root.add(mesh);
+      if (addWalkable) walkable.push(mesh);
+      return mesh;
+    };
+
+    for (let level = 0; level < levels.length; level += 1) {
+      const y = levels[level];
+      const slabY = y - 0.09;
+      const thickness = 0.18;
+      const backZ = -2.88;
+      const frontZ = 2.58;
+      const pieces = [
+        [backZ, shaft.minZ, -4.03, 4.03],
+        [shaft.maxZ, frontZ, -4.03, 4.03],
+        [shaft.minZ, shaft.maxZ, -4.03, shaft.minX],
+        [shaft.minZ, shaft.maxZ, shaft.maxX, 4.03],
+      ];
+      pieces.forEach(([z0, z1, x0, x1], index) => {
+        if (z1 <= z0 || x1 <= x0) return;
+        addBox(
+          `Runtime floor level ${level + 1} section ${index + 1}`,
+          floor,
+          new THREE.Vector3(x1 - x0, thickness, z1 - z0),
+          new THREE.Vector3((x0 + x1) / 2, slabY, (z0 + z1) / 2),
+          true,
+        );
+      });
+
+      // Open-plan ground floor; upper levels get room dividers and door gaps.
+      if (level === 0) {
+        addBox('Living room divider left', wall, new THREE.Vector3(2.3, 2.15, 0.12), new THREE.Vector3(-2.78, y + 1.08, -0.25));
+        addBox('Kitchen side partition', plaster, new THREE.Vector3(0.12, 2.15, 1.6), new THREE.Vector3(-3.65, y + 1.08, -1.55));
+      } else if (level < 3) {
+        addBox(`Level ${level + 1} partition left`, wall, new THREE.Vector3(2.1, 2.15, 0.12), new THREE.Vector3(-2.88, y + 1.08, -0.2));
+        addBox(`Level ${level + 1} back divider`, plaster, new THREE.Vector3(0.12, 2.15, 1.25), new THREE.Vector3(-2.3, y + 1.08, -1.85));
+      }
+
+      this.addFurniture(level, y, addBox, darkWood, trim, plaster);
+      this.addRoomLight(root, level, y);
+    }
+
+    this.addInteriorStairs(root, levels, shaft, addBox, trim);
+    this.addClueBoard(root, 'Note', 'THE LAST NOTE', 'The house remembers\nwhat the calendar hides.', -3.75, 1.65, 1.15, trim);
+    this.addClueBoard(root, 'Photograph', 'FAMILY PHOTO', 'EST. 1987', -3.75, 1.65, -0.15, trim);
+    this.addClueBoard(root, 'Calendar', 'OCTOBER', '14 circled', -3.75, 1.65, -1.35, trim);
+    const atticDoor = this.addDoor(root, 'Attic Door', -2.9, levels[2], -2.72, darkWood, trim);
+    atticDoor.userData.locked = true;
+    doors.push(atticDoor);
+    const entranceDoor = this.addDoor(root, 'Main Entrance Door', 0, 0.58, 2.55, darkWood, trim);
+    entranceDoor.userData.unlocked = true;
+    doors.push(entranceDoor);
+    root.userData.playerSpawnPosition = new THREE.Vector3(0, 2.2, 6.1);
+  }
+
+  private addFurniture(
+    level: number,
+    y: number,
+    addBox: (name: string, material: THREE.Material, size: THREE.Vector3, position: THREE.Vector3, addWalkable?: boolean) => THREE.Mesh,
+    wood: THREE.Material,
+    trim: THREE.Material,
+    cloth: THREE.Material,
+  ): void {
+    const place = (name: string, material: THREE.Material, x: number, z: number, w: number, h: number, d: number): void => {
+      addBox(name, material, new THREE.Vector3(w, h, d), new THREE.Vector3(x, y + h / 2, z));
+    };
+    if (level === 0) {
+      place('Living room sofa', cloth, -1.45, 1.2, 1.9, 0.72, 0.72);
+      place('Living room coffee table', wood, 0.2, 1.0, 1.2, 0.42, 0.72);
+      place('Kitchen counter', trim, -2.7, -2.05, 1.7, 0.95, 0.62);
+      place('Dining table', wood, 0.2, -1.7, 1.5, 0.82, 0.95);
+      place('Dining chair one', cloth, -0.85, -1.65, 0.42, 0.85, 0.42);
+      place('Dining chair two', cloth, 0.72, -1.65, 0.42, 0.85, 0.42);
+    } else if (level === 1) {
+      place('Bedroom bed frame', wood, -1.65, 1.05, 2.0, 0.38, 2.5);
+      place('Bedroom mattress', cloth, -1.65, 1.05, 1.9, 0.28, 2.36);
+      place('Bedroom wardrobe', wood, -3.15, -1.6, 0.8, 1.9, 1.15);
+      place('Bedroom bedside table', trim, 0.0, 1.65, 0.6, 0.64, 0.6);
+    } else if (level === 2) {
+      for (let shelf = 0; shelf < 4; shelf += 1) {
+        place(`Library bookshelf ${shelf + 1}`, wood, -3.2, 1.7 - shelf * 1.25, 0.8, 1.85, 0.72);
+      }
+      place('Study desk', wood, -0.1, -1.65, 1.65, 0.78, 0.82);
+      place('Study chair', cloth, 0.85, -1.0, 0.48, 0.95, 0.48);
+    } else {
+      place('Attic storage trunk', wood, -1.2, -1.8, 1.2, 0.85, 0.8);
+      place('Attic shelf', wood, -3.25, -1.4, 0.55, 1.65, 1.5);
+      place('Attic covered object', cloth, 0.35, 0.5, 1.2, 0.85, 0.9);
+    }
+  }
+
+  private addRoomLight(root: THREE.Group, index: number, floorY: number): void {
+    const light = new THREE.PointLight(0xffc184, 13, 7.5, 2);
+    light.name = `Interior room light ${index + 1}`;
+    light.position.set(-0.5, floorY + 2.05, -0.65);
+    root.add(light);
+  }
+
+  private addInteriorStairs(
+    root: THREE.Group,
+    levels: readonly number[],
+    shaft: { minX: number; maxX: number; minZ: number; maxZ: number },
+    addBox: (name: string, material: THREE.Material, size: THREE.Vector3, position: THREE.Vector3, addWalkable?: boolean) => THREE.Mesh,
+    material: THREE.Material,
+  ): void {
+    const flights = 16;
+    for (let level = 0; level < levels.length - 1; level += 1) {
+      const low = levels[level];
+      const rise = levels[level + 1] - low;
+      const reverse = level % 2 === 1;
+      const startZ = reverse ? shaft.minZ + 0.1 : shaft.maxZ - 0.1;
+      const endZ = reverse ? shaft.maxZ - 0.1 : shaft.minZ + 0.1;
+      const tread = Math.abs(endZ - startZ) / flights;
+      for (let step = 0; step < flights; step += 1) {
+        const top = low + rise * (step + 1) / flights;
+        const z = startZ + (endZ - startZ) * (step + 0.5) / flights;
+        const stair = addBox(
+          `Staircase floor ${level + 1} to ${level + 2} step ${step + 1}`,
+          material,
+          new THREE.Vector3(shaft.maxX - shaft.minX, 0.11, tread * 0.98),
+          new THREE.Vector3((shaft.minX + shaft.maxX) / 2, top - 0.055, z),
+          true,
+        );
+        stair.layers.enable(1);
+        stair.userData.generatedForNavigation = true;
+        if (step < flights - 1) {
+          const riserZ = startZ + (endZ - startZ) * (step + 1) / flights;
+          const riser = addBox(
+            `Staircase floor ${level + 1} to ${level + 2} riser ${step + 1}`,
+            material,
+            new THREE.Vector3(shaft.maxX - shaft.minX, rise / flights, 0.06),
+            new THREE.Vector3(
+              (shaft.minX + shaft.maxX) / 2,
+              low + rise * (step + 0.5) / flights,
+              riserZ,
+            ),
+          );
+          riser.layers.enable(1);
+        }
+      }
+    }
+    root.userData.interiorStairwell = shaft;
+  }
+
+  private addDoor(
+    root: THREE.Group,
+    name: string,
+    x: number,
+    y: number,
+    z: number,
+    wood: THREE.Material,
+    metal: THREE.Material,
+  ): THREE.Group {
+    const door = new THREE.Group();
+    door.name = name;
+    door.position.set(x - 0.8, y, z);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.05, 0.12), wood);
+    leaf.name = `${name} leaf`;
+    leaf.position.set(0.8, 1.025, 0);
+    leaf.castShadow = true;
+    leaf.userData.collisionEligible = true;
+    door.add(leaf);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), metal);
+    knob.position.set(1.42, 1.0, 0.11);
+    door.add(knob);
+    root.add(door);
+    return door;
+  }
+
+  private addClueBoard(
+    root: THREE.Group,
+    name: string,
+    heading: string,
+    text: string,
+    x: number,
+    y: number,
+    z: number,
+    frame: THREE.Material,
+  ): void {
+    const clue = new THREE.Group();
+    clue.name = name;
+    clue.position.set(x, y, z);
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.92), frame);
+    clue.add(backing);
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 384;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.fillStyle = '#d7c9a7';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#30271e';
+      context.textAlign = 'center';
+      context.font = 'bold 34px serif';
+      context.fillText(heading, 256, 76);
+      context.font = '28px serif';
+      text.split('\n').forEach((line, index) => context.fillText(line, 256, 170 + index * 48));
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, emissive: 0x262014 });
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.58), material);
+    card.rotation.y = Math.PI / 2;
+    card.position.x = 0.05;
+    clue.add(card);
+    root.add(clue);
   }
 
   private replaceFloorWithStairOpening(

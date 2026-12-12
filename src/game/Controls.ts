@@ -8,6 +8,8 @@ export class Controls {
   private readonly pressedKeys = new Set<string>();
   private gameplayInputLocked = false;
   private interactPressed = false;
+  private flashlightPressed = false;
+  private stunPressed = false;
 
   private readonly handleCanvasClick = (): void => {
     if (!this.pointerLock.isLocked) {
@@ -25,6 +27,15 @@ export class Controls {
       if (!event.repeat) {
         this.interactPressed = true;
       }
+      return;
+    }
+
+    if (event.code === 'KeyF') {
+      if (!event.repeat) this.flashlightPressed = true;
+      return;
+    }
+    if (event.code === 'KeyQ') {
+      if (!event.repeat) this.stunPressed = true;
       return;
     }
 
@@ -86,9 +97,23 @@ export class Controls {
     return wasPressed;
   }
 
+  consumeFlashlightPressed(): boolean {
+    const pressed = this.flashlightPressed && !this.gameplayInputLocked;
+    this.flashlightPressed = false;
+    return pressed;
+  }
+
+  consumeStunPressed(): boolean {
+    const pressed = this.stunPressed && !this.gameplayInputLocked;
+    this.stunPressed = false;
+    return pressed;
+  }
+
   setGameplayInputLocked(locked: boolean): void {
     this.gameplayInputLocked = locked;
     this.interactPressed = false;
+    this.flashlightPressed = false;
+    this.stunPressed = false;
     this.pressedKeys.clear();
     if (locked && this.pointerLock.isLocked) {
       this.pointerLock.unlock();

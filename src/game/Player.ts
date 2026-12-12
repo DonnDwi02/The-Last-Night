@@ -113,7 +113,8 @@ export class Player {
           surface.name,
         )
       ) {
-        surface.layers.disable(0);
+        // Keep physical surfaces visible to the camera's default layer while
+        // also making them available to the walkable-surface raycaster.
         surface.layers.enable(1);
       }
       surface.updateMatrixWorld(true);
