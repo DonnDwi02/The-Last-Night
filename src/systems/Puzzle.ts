@@ -26,6 +26,11 @@ export interface KeypadState {
   readonly totalClues: number;
 }
 
+export interface PuzzleProgress {
+  readonly solved: boolean;
+  readonly examinedClues: readonly PuzzleClueId[];
+}
+
 const CORRECT_CODE = '8714';
 const LOCKOUT_DURATION_MS = 10_000;
 const ATTEMPT_LIMITS: Readonly<Record<Difficulty, number | null>> = {
@@ -68,6 +73,25 @@ export class PuzzleSystem {
 
   get isSolved(): boolean {
     return this.solved;
+  }
+
+  exportProgress(): PuzzleProgress {
+    return {
+      solved: this.solved,
+      examinedClues: [...this.examinedClues],
+    };
+  }
+
+  restoreProgress(progress: PuzzleProgress): void {
+    this.solved = progress.solved;
+    this.examinedClues.clear();
+    for (const clueId of progress.examinedClues) {
+      if (CLUE_CONTENT.some((clue) => clue.id === clueId)) {
+        this.examinedClues.add(clueId);
+      }
+    }
+    this.attemptsUsed = 0;
+    this.lockoutUntil = 0;
   }
 
   setDifficulty(difficulty: Difficulty): void {
@@ -149,6 +173,38 @@ export class PuzzleSystem {
       this.lockoutUntil = now + LOCKOUT_DURATION_MS;
     }
     return 'incorrect';
+  }
+}
+
+export class KeypadEntry {
+  private digits = '';
+
+  get value(): string {
+    return this.digits;
+  }
+
+  appendDigit(digit: string): boolean {
+    if (!/^\d$/.test(digit) || this.digits.length >= 4) {
+      return false;
+    }
+    this.digits += digit;
+    return true;
+  }
+
+  clear(): void {
+    this.digits = '';
+  }
+
+  submit(submitCode: (code: string) => KeypadResult): KeypadResult {
+    if (this.digits.length !== 4) {
+      return 'invalid';
+    }
+
+    const result = submitCode(this.digits);
+    if (result !== 'locked') {
+      this.clear();
+    }
+    return result;
   }
 }
 

@@ -17,7 +17,7 @@ const { outputText } = ts.transpileModule(source, {
 const puzzleModule = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
-const { PuzzleSystem } = puzzleModule;
+const { KeypadEntry, PuzzleSystem } = puzzleModule;
 
 test('fixed code 8714 solves the puzzle; malformed input does not spend attempts', () => {
   const puzzle = new PuzzleSystem();
@@ -27,6 +27,23 @@ test('fixed code 8714 solves the puzzle; malformed input does not spend attempts
   assert.equal(puzzle.submitCode('8714'), 'correct');
   assert.equal(puzzle.isSolved, true);
   assert.equal(puzzle.submitCode('0000'), 'solved');
+});
+
+test('keypad entry supports Clear and submits a four digit code with Enter', () => {
+  const puzzle = new PuzzleSystem();
+  const entry = new KeypadEntry();
+  entry.appendDigit('9');
+  entry.appendDigit('9');
+  entry.clear();
+  assert.equal(entry.value, '');
+
+  for (const digit of '8714') {
+    assert.equal(entry.appendDigit(digit), true);
+  }
+  assert.equal(entry.appendDigit('5'), false);
+  assert.equal(entry.value, '8714');
+  assert.equal(entry.submit((code) => puzzle.submitCode(code)), 'correct');
+  assert.equal(entry.value, '');
 });
 
 test('Easy difficulty allows unlimited incorrect attempts', () => {
@@ -80,4 +97,17 @@ test('clue interactables record Note, Photograph, and Calendar as examined', () 
   assert.deepEqual(puzzle.getClues().map((clue) => clue.examined), [true, true, true]);
   assert.equal(puzzle.getState().cluesExamined, 3);
   assert.equal(puzzle.correctCode, '8714');
+});
+
+test('solved puzzle and examined clues persist through exported respawn progress', () => {
+  const beforeRespawn = new PuzzleSystem();
+  beforeRespawn.examineClue('note');
+  assert.equal(beforeRespawn.submitCode('8714'), 'correct');
+
+  const afterRespawn = new PuzzleSystem();
+  afterRespawn.restoreProgress(beforeRespawn.exportProgress());
+
+  assert.equal(afterRespawn.isSolved, true);
+  assert.equal(afterRespawn.submitCode('0000'), 'solved');
+  assert.equal(afterRespawn.getClues()[0]?.examined, true);
 });
