@@ -30,9 +30,11 @@ const DOOR_HARDWARE_MATERIAL = new THREE.MeshStandardMaterial({
 const FRAME_WIDTH = 0.14;
 const FRAME_DEPTH = HOUSE_LAYOUT.wallThickness + 0.08;
 const DOOR_THICKNESS = 0.075;
-const MAIN_EXIT_WALL_Z = -8;
+const DOOR_EPSILON = 1e-6;
 
 export class House extends THREE.Group {
+  private bedroomDoorLeaf: THREE.Group | undefined;
+
   constructor() {
     super();
     this.name = 'HouseGreybox';
@@ -41,6 +43,18 @@ export class House extends THREE.Group {
     this.addWalls();
     this.addDoorways();
     this.addRoomLabels();
+  }
+
+  get bedroomDoor(): THREE.Group {
+    if (!this.bedroomDoorLeaf) {
+      throw new Error('Bedroom door placeholder was not created.');
+    }
+    return this.bedroomDoorLeaf;
+  }
+
+  openBedroomDoor(): void {
+    this.bedroomDoor.rotation.y = Math.PI / 2;
+    this.bedroomDoor.userData.isOpen = true;
   }
 
   private addFloors(): void {
@@ -136,8 +150,16 @@ export class House extends THREE.Group {
       return;
     }
 
+    const mainExit = HOUSE_LAYOUT.rooms.find((room) => room.id === 'mainExit');
+    const bedroom = HOUSE_LAYOUT.rooms.find((room) => room.id === 'bedroom');
     const isMainExit =
-      wall.axis === 'x' && Math.abs(wall.line - MAIN_EXIT_WALL_Z) < 1e-6;
+      wall.axis === 'x' &&
+      mainExit !== undefined &&
+      Math.abs(wall.line - (mainExit.center.z + mainExit.depth / 2)) < DOOR_EPSILON;
+    const isBedroomDoor =
+      wall.axis === 'x' &&
+      bedroom !== undefined &&
+      Math.abs(wall.line - (bedroom.center.z - bedroom.depth / 2)) < DOOR_EPSILON;
     const alongX = wall.axis === 'x';
     const leafWidth = opening.width - FRAME_WIDTH * 1.1;
     const hingeInset = (opening.width - leafWidth) / 2;
@@ -145,13 +167,16 @@ export class House extends THREE.Group {
     const leaf = new THREE.Group();
     leaf.name = isMainExit
       ? 'main-exit-door-closed'
-      : `internal-door-open-${wall.axis}-${wall.line}`;
+      : isBedroomDoor
+        ? 'bedroom-door-closed'
+        : `internal-door-open-${wall.axis}-${wall.line}`;
+    leaf.userData.doorId = isMainExit ? 'mainExit' : isBedroomDoor ? 'bedroom' : undefined;
+    leaf.userData.isOpen = !isMainExit && !isBedroomDoor;
 
     if (alongX) {
       leaf.position.set(openingStart + hingeInset, 0, wall.line);
-      // The Bedroom door swings into the Hallway (toward negative Z).
-      // The Main Exit leaf remains aligned with its closed opening.
-      leaf.rotation.y = isMainExit ? 0 : Math.PI / 2;
+      // The Bedroom door starts closed and swings toward the Hallway after unlock.
+      leaf.rotation.y = isMainExit || isBedroomDoor ? 0 : Math.PI / 2;
     } else {
       leaf.position.set(wall.line, 0, openingStart + hingeInset);
       // Swing away from the wall: west opens into Living Room; east doors
@@ -194,6 +219,9 @@ export class House extends THREE.Group {
     leaf.add(handle);
 
     this.add(leaf);
+    if (isBedroomDoor) {
+      this.bedroomDoorLeaf = leaf;
+    }
   }
 
   private addWall(wall: HouseWallLayout): void {
