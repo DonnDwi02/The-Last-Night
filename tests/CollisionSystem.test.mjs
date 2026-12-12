@@ -20,11 +20,13 @@ const compile = async (relativePath, replacements = []) => {
 
 const layoutUrl = await compile('../src/world/HouseLayout.ts');
 const mathUrl = await compile('../src/systems/CollisionMath.ts');
+const puzzleUrl = await compile('../src/systems/Puzzle.ts');
 const collisionUrl = await compile('../src/systems/Collision.ts', [
   ['../world/HouseLayout', layoutUrl],
   ['./CollisionMath', mathUrl],
 ]);
 const { CollisionSystem } = await import(collisionUrl);
+const { PuzzleSystem } = await import(puzzleUrl);
 
 test('Bedroom doorway collider blocks movement until the puzzle opens the door', () => {
   const collision = new CollisionSystem();
@@ -43,4 +45,16 @@ test('Main Exit remains blocked after opening the Bedroom door', () => {
   const exitSide = collision.movePlayer({ x: 0, z: -7 }, 0, -2);
 
   assert.ok(exitSide.z >= -7.65);
+});
+
+test('successful keypad submission opens the Bedroom doorway collider', () => {
+  const puzzle = new PuzzleSystem();
+  const collision = new CollisionSystem();
+  const position = { x: 0, z: 5 };
+  const blocked = collision.movePlayer(position, 0, -2);
+
+  assert.ok(blocked.z >= 4.35);
+  assert.equal(puzzle.submitCode('8714'), 'correct');
+  collision.setBedroomDoorOpen(puzzle.isSolved);
+  assert.ok(collision.movePlayer(blocked, 0, -1).z < 4);
 });

@@ -1,4 +1,5 @@
 import {
+  KeypadEntry,
   PuzzleSystem,
   type KeypadResult,
 } from '../systems/Puzzle';
@@ -14,7 +15,7 @@ export class KeypadUI {
   private readonly closeButton = this.createButton('×', 'keypad-close');
   private readonly onSubmit: (code: string) => KeypadResult;
   private readonly onLockChange: (locked: boolean) => void;
-  private entry = '';
+  private readonly entry = new KeypadEntry();
   private feedbackMessage = '';
   private refreshInterval: number | undefined;
   private closeTimeout: number | undefined;
@@ -83,7 +84,7 @@ export class KeypadUI {
       return;
     }
 
-    this.entry = '';
+    this.entry.clear();
     this.feedbackMessage = '';
     this.root.hidden = false;
     this.onLockChange(true);
@@ -118,8 +119,8 @@ export class KeypadUI {
   private addDigitButton(parent: HTMLElement, digit: string): void {
     const button = this.createButton(digit, 'keypad-digit');
     button.addEventListener('click', () => {
-      if (this.entry.length < 4 && this.puzzle.getState().lockoutMilliseconds === 0) {
-        this.entry += digit;
+      if (this.entry.value.length < 4 && this.puzzle.getState().lockoutMilliseconds === 0) {
+        this.entry.appendDigit(digit);
         this.feedbackMessage = '';
         this.render();
       }
@@ -140,7 +141,7 @@ export class KeypadUI {
     if (this.puzzle.getState().lockoutMilliseconds > 0) {
       return;
     }
-    this.entry = '';
+    this.entry.clear();
     this.feedbackMessage = '';
     this.render();
   };
@@ -150,9 +151,8 @@ export class KeypadUI {
       return;
     }
 
-    const result = this.onSubmit(this.entry);
+    const result = this.entry.submit(this.onSubmit);
     this.feedbackMessage = this.getFeedback(result);
-    this.entry = '';
     this.render();
 
     if (result === 'correct' || result === 'solved') {
@@ -177,7 +177,7 @@ export class KeypadUI {
   private render(): void {
     const state = this.puzzle.getState();
     const locked = state.lockoutMilliseconds > 0 || state.solved;
-    this.display.value = `${this.entry.padEnd(4, '·')}`;
+    this.display.value = `${this.entry.value.padEnd(4, '·')}`;
     this.feedback.textContent = state.lockoutMilliseconds > 0
       ? `Keypad locked. Try again in ${Math.ceil(state.lockoutMilliseconds / 1000)}s.`
       : this.feedbackMessage;
@@ -186,9 +186,9 @@ export class KeypadUI {
       : `Attempts remaining: ${state.attemptsRemaining}`;
 
     for (const button of this.digitButtons) {
-      button.disabled = locked || this.entry.length >= 4;
+      button.disabled = locked || this.entry.value.length >= 4;
     }
     this.clearButton.disabled = locked;
-    this.enterButton.disabled = locked || this.entry.length !== 4;
+    this.enterButton.disabled = locked || this.entry.value.length !== 4;
   }
 }
