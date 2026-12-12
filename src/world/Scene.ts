@@ -3,13 +3,15 @@ import { House } from './House';
 
 export class Scene {
   readonly instance: THREE.Scene;
+  readonly house: House;
 
   constructor() {
     this.instance = new THREE.Scene();
     this.instance.background = new THREE.Color(0x080a0e);
     this.instance.fog = new THREE.Fog(0x080a0e, 18, 60);
     this.addLighting();
-    this.instance.add(new House());
+    this.house = new House();
+    this.instance.add(this.house);
   }
 
   private addLighting(): void {

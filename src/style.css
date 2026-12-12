@@ -24,3 +24,121 @@ canvas {
   width: 100%;
   height: 100%;
 }
+
+.interaction-prompt {
+  position: fixed;
+  z-index: 5;
+  right: 0;
+  bottom: 12%;
+  left: 0;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(221 205 176 / 55%);
+  border-radius: 0.25rem;
+  background: rgb(12 12 12 / 82%);
+  color: #eee8dc;
+  font: 0.9rem/1.2 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.interaction-prompt[hidden] {
+  display: none;
+}
+
+.keypad-overlay[hidden] {
+  display: none;
+}
+
+.keypad-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 72%);
+  color: #eee8dc;
+  font-family: system-ui, sans-serif;
+}
+
+.keypad-dialog {
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 1px solid #8b765b;
+  border-radius: 0.5rem;
+  background: #191816;
+  box-shadow: 0 1rem 4rem rgb(0 0 0 / 55%);
+}
+
+.keypad-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.keypad-dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.keypad-display {
+  display: block;
+  min-height: 3.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #74644f;
+  background: #090909;
+  color: #e3c78e;
+  font: 700 1.7rem/2rem ui-monospace, monospace;
+  letter-spacing: 0.45rem;
+  text-align: center;
+}
+
+.keypad-feedback,
+.keypad-attempts {
+  min-height: 1.4rem;
+  margin: 0.3rem 0;
+  color: #d8c8aa;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.keypad-grid button,
+.keypad-close {
+  min-height: 2.8rem;
+  border: 1px solid #6f6558;
+  border-radius: 0.25rem;
+  background: #302c26;
+  color: #f3eee5;
+  font: inherit;
+  cursor: pointer;
+}
+
+.keypad-grid button:hover:not(:disabled),
+.keypad-close:hover {
+  background: #514333;
+}
+
+.keypad-grid button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.keypad-close {
+  min-width: 2.4rem;
+  min-height: 2.4rem;
+  font-size: 1.25rem;
+}
+
+.keypad-enter {
+  border-color: #9c8056 !important;
+  background: #5a472d !important;
+}
