@@ -1,1 +1,1 @@
-Place GLB/GLTF models in this directory.
+The runtime mansion asset is `The_Last_Night_Mansion.glb` in this directory. The file remains unchanged. At runtime `src/world/MansionModelLoader.ts` scales the mansion vertically by 1.25×, replaces solid upper-floor slabs with floor sections around a stair shaft, and creates 15-step flights between the four levels; the source stair flights do not align to the floors and the ground-to-bedroom flight is absent.

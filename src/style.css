@@ -13,10 +13,20 @@
 html,
 body,
 #game {
+  position: relative;
   width: 100%;
   height: 100%;
   margin: 0;
   overflow: hidden;
+}
+
+#game::after {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 42%, rgb(0 0 0 / 42%) 100%);
+  content: '';
+  pointer-events: none;
 }
 
 canvas {
@@ -44,6 +54,20 @@ canvas {
 
 .interaction-prompt[hidden] {
   display: none;
+}
+
+.clue-feedback {
+  position: fixed;
+  z-index: 6;
+  right: 1rem;
+  bottom: 1rem;
+  max-width: min(28rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgb(221 205 176 / 55%);
+  background: rgb(12 12 12 / 88%);
+  color: #eee8dc;
+  font-size: 0.9rem;
 }
 
 .keypad-overlay[hidden] {
