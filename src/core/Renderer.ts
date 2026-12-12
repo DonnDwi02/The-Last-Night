@@ -30,6 +30,10 @@ export class Renderer {
       powerPreference: 'low-power',
     });
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
+    this.instance.toneMapping = THREE.ACESFilmicToneMapping;
+    this.instance.toneMappingExposure = 0.74;
+    this.instance.shadowMap.enabled = true;
+    this.instance.shadowMap.type = THREE.PCFSoftShadowMap;
     this.instance.setPixelRatio(
       Math.min(window.devicePixelRatio, GAME_CONFIG.renderer.maxPixelRatio),
     );

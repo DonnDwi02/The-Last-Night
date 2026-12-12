@@ -6,6 +6,7 @@ import {
 
 export class KeypadUI {
   private readonly root = document.createElement('div');
+  private readonly title = document.createElement('h2');
   private readonly display = document.createElement('output');
   private readonly feedback = document.createElement('p');
   private readonly attempts = document.createElement('p');
@@ -47,10 +48,9 @@ export class KeypadUI {
     dialog.setAttribute('aria-labelledby', 'keypad-title');
 
     const header = document.createElement('header');
-    const title = document.createElement('h2');
-    title.id = 'keypad-title';
-    title.textContent = 'Bedroom Keypad';
-    header.append(title, this.closeButton);
+    this.title.id = 'keypad-title';
+    this.title.textContent = 'Door Keypad';
+    header.append(this.title, this.closeButton);
 
     this.display.className = 'keypad-display';
     this.display.setAttribute('aria-label', 'Four digit code');
@@ -91,6 +91,15 @@ export class KeypadUI {
     this.refreshInterval = window.setInterval(() => this.render(), 200);
     this.render();
     this.digitButtons[0]?.focus();
+  }
+
+  setDoorName(name: string): void {
+    const readableName = name
+      .replace(/\s*\.\d+$/, '')
+      .replace(/\bdoor\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    this.title.textContent = `${readableName || 'Door'} Keypad`;
   }
 
   close = (): void => {
