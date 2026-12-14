@@ -19,15 +19,41 @@ export class KeypadUI {
   private readonly entry = new KeypadEntry();
   private feedbackMessage = '';
   private refreshInterval: number | undefined;
-  private closeTimeout: number | undefined;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    if (this.root.hidden || event.code !== 'Escape') {
+    if (this.root.hidden) return;
+
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      this.close();
       return;
     }
 
-    event.preventDefault();
-    this.close();
+    if (/^\d$/.test(event.key)) {
+      event.preventDefault();
+      if (
+        this.entry.value.length < 4 &&
+        this.puzzle.getState().lockoutMilliseconds === 0
+      ) {
+        this.entry.appendDigit(event.key);
+        this.feedbackMessage = '';
+        this.render();
+      }
+      return;
+    }
+
+    if (event.code === 'Enter') {
+      event.preventDefault();
+      this.submitEntry();
+    } else if (event.code === 'Backspace') {
+      event.preventDefault();
+      this.entry.removeLast();
+      this.feedbackMessage = '';
+      this.render();
+    } else if (event.code === 'Delete') {
+      event.preventDefault();
+      this.clearEntry();
+    }
   };
 
   constructor(
@@ -112,10 +138,6 @@ export class KeypadUI {
       window.clearInterval(this.refreshInterval);
       this.refreshInterval = undefined;
     }
-    if (this.closeTimeout !== undefined) {
-      window.clearTimeout(this.closeTimeout);
-      this.closeTimeout = undefined;
-    }
     this.onLockChange(false);
   };
 
@@ -156,7 +178,7 @@ export class KeypadUI {
   };
 
   private submitEntry = (): void => {
-    if (this.puzzle.getState().lockoutMilliseconds > 0) {
+    if (this.puzzle.isSolved || this.puzzle.getState().lockoutMilliseconds > 0) {
       return;
     }
 
@@ -165,7 +187,9 @@ export class KeypadUI {
     this.render();
 
     if (result === 'correct' || result === 'solved') {
-      this.closeTimeout = window.setTimeout(this.close, 900);
+      // Door unlock and its gameplay callback already ran synchronously above.
+      // Close now so the keypad does not keep movement/pointer input locked.
+      this.close();
     }
   };
 

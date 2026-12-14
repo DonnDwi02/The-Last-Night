@@ -1,0 +1,138 @@
+# AI Project Handoff
+
+Last reviewed: 2026-12-14
+
+## TASK 16 — Critical Gameplay Blocker Investigation & Fix
+
+Source fixes and automated verification completed; browser verification unavailable. Confirmed the camera-mounted SpotLight was outside the rendered scene graph and no held flashlight mesh existed; added a scene-reachable flashlight rig and connected pickup/F state. Confirmed the old Bedroom Wardrobe exit landed in the bed and there was no capsule clearance check; moved hiding exits and added Octree capsule validation. Confirmed the Floor 2/3 north stair openings were centered over the stairwell shaft, and the previous test bypassed Bedroom A and those landings; moved both openings onto the north landing and added a spawn-to-Floor-1 route regression. Confirmed the keypad already opened synchronously, while a 150 ms keypad/input lock remained; success now closes synchronously. `npm run build`, `npm test` (8 files), and `git diff --check` pass. No browser executable/automation was available, so actual beam rendering, visual stair discovery, and manual gameplay remain UNKNOWN. See `docs/ai/TASK16_GAMEPLAY_BLOCKER_FIX_REPORT.md`.
+
+## TASK 15 — Final Mansion GLB Integration Readiness
+
+Documentation-only readiness work completed. Added `docs/ai/FINAL_MANSION_INTEGRATION_GUIDE.md` and `docs/ai/BLENDER_EXPORT_CHECKLIST.md`, and updated this handoff plus `docs/ai/DEVELOPMENT_STATUS.md`. Source code, runtime collision/movement, gameplay, GLB/assets, and configuration were not changed; no commit was created. The only mansion GLB present remains the legacy `public/assets/models/files/The_Last_Night_Mansion_HD.glb` (14,730,708 bytes), actively loaded at `MANSION_MODEL_URL`. The teammate's final GLB is absent and has not been integrated. Build/tests were not run because there were no source changes. `git diff --check` passed for the documentation edits.
+
+Verified contract notes: the legacy loader has an exterior-only branch and source-specific geometry/name adaptations, builds the playable interior through `MansionInteriorBuilder`, and does not resolve a general `ANCHOR_*` contract. Existing runtime integration depends on named objects, `root.userData` properties, collision eligibility filtering, door callback wiring, and stable gameplay/save IDs. Recommended anchors are future contract only, not current functionality. Final asset bounds, hierarchy, transforms, floor heights, anchors, and whether it contains a full interior remain UNKNOWN.
+
+## 1. Current development phase
+
+TASK 16 source fixes are the latest gameplay work; full browser/gameplay and visual acceptance remain unverified. The final teammate model is still absent. TASK 13's MVP release status is not re-certified. See `docs/ai/TASK16_GAMEPLAY_BLOCKER_FIX_REPORT.md` and TASK 15 integration docs.
+
+## 2. Last completed task
+
+Completed TASK 16 — fixed scene attachment/held model for flashlight, runtime hide exits and capsule clearance, Floor 2/3 north stair landing access, and synchronous keypad success close. Added flashlight, hiding, keypad, stair visual-node, and Bedroom A-to-Floor-1 route regressions. `npm run build`, full `npm test` (8 files), and `git diff --check` pass. Browser behavior remains unverified. See `docs/ai/TASK16_GAMEPLAY_BLOCKER_FIX_REPORT.md`.
+
+## 3. Current project state
+
+- Browser-based 3D horror game foundation using Three.js, TypeScript, and Vite.
+- Runtime game, player controls, collision, interaction, puzzle, ghost AI, UI, mansion layout/interior, and model-loading modules exist under `src/`.
+- Project design and mansion layout are documented in `docs/gdd.md`, `docs/mansion-floor-plan.md`, and `docs/day-5-mansion-audit.md`.
+- Mansion audit found the current 14.7 MB GLB is an exterior showcase; the four-floor playable interior, stairs, doors, furniture, and gameplay props are built at runtime. The existing `MansionModelLoader` has an explicit exterior-only path.
+- TASK 04 moved Bedroom A's desk to generated bounds `x=[-2.975,-1.925]`, `z=[-2.70,-2.20]`; it remains collision eligible and stays inside the declared room bounds. TASK 05's Octree regression confirms the tested opened-door capsule route passes. Visual quality and normal-control browser confirmation remain pending.
+- Runtime stair traversal passes the TASK 14 headless capsule tests for all three flights up/down and tested Floor 2/3 approaches. Browser traversal and lateral fall behavior remain unverified. The ghost uses a waypoint graph without collision-constrained movement; clipping is structurally possible.
+- Requested `docs/ai/PROJECT_CONTEXT.md` and `docs/ai/ARCHITECTURE.md` do not exist. `docs/ai/DEVELOPMENT_STATUS.md` was created during TASK 04 and records verified results.
+- Current implementation completeness against the full GDD and whether the game is playable end to end: UNKNOWN.
+- The Bedroom A issue is addressed at source level; visual appearance and normal browser traversal remain UNKNOWN.
+- Latest recorded `npm test` passes: 7 test files, 0 failures. `CollisionSystem.test.mjs` maps Three.js imports from its generated data modules and covers Bedroom A and saved-door collision behavior.
+- Stair traversal is now covered by a headless capsule simulation for all three runtime flights up/down. Browser traversal, side-fall behavior, ghost collision/path validity, window visuals, full playthrough, and target-device performance remain unverified.
+- TASK 14 prototype uses invisible tread-top walkable probes and a 0.38 m forward stair probe; tread box sides are excluded from capsule collision and existing rails participate in the Octree. Final-team mansion compatibility remains unknown.
+- TASK 14 opens the formerly sealed Floor 1 landing and clears Bedroom C/E lower stair approaches in the runtime prototype; these changes must be rechecked against the final mansion asset.
+- The active builder has one stair core and no alternate vertical route. Initial spawn is floor 2, Storage checkpoint is floor 3; there are no floor-specific spawn markers for floors 1 and 4.
+- TASK 07 records actual source room names and naming gaps: Study (possible Work Room), Master Bedroom (possible Primary Bedroom), Bedroom C (possible Guest Room); no explicit Guest Room exists. Family Room on floor 1 and Living Room on floor 3 are distinct.
+- Runtime code has solid perimeter walls with glow panels in front on upper floors, rather than true runtime window apertures. The effect against the exterior shell remains visually unverified.
+- Interior layout redesign is only a plan. The configured GLB identity and metadata are measured, but whether it is the final target, visual alignment, and room aliases remain UNKNOWN.
+- TASK 08 confirms the configured GLB path and measured metadata. The repository contains no alternate mansion GLB; whether the configured GLB is the final/latest intended shell remains UNKNOWN. Browser alignment is still unverified.
+- GLB root transform is identity; mesh geometry is baked. Shell scaling is 10/8.24 with Z translation about +2.626 and rear wing extended to world Z=-6. Exterior/runtime horizontal footprints are close by bounds; candidate embedded floor planes [0.62, 3.54, 5.56, 7.76] differ from active runtime floors [0.65, 3.1, 5.55, 8.0]. Source floors are hidden in active branch, so this is an alignment risk rather than proven gameplay collision mismatch.
+- GDD says Storage is accessed through Kitchen; the Game Director decision in TASK 09 supersedes that requirement: Storage is freely accessed via stairs/hall, Kitchen is story/exploration, not a prerequisite. Runtime currently already allows Master Key pickup without a Kitchen visit; preserve existing Fuse/Key/panel/exit progression.
+- TASK 09 visual verification remains incomplete: local HTTP serving was confirmed, but no browser rendered the game and no in-game screenshot was saved. See `docs/ai/MANSION_VISUAL_VERIFICATION.md` for the manual capture checklist.
+- TASK 10 source implementation is present, but rendered lighting/readability and furniture/frame results remain UNKNOWN pending browser review. Six new Floor 1 PointLights have `castShadow=false`; target-device performance is unmeasured.
+- TASK 11 interaction wiring, keypad position/visibility from source transforms, and actual geometry raycast/collision simulations pass. Keyboard DOM event delivery, actual keypad rendering, pointer behavior, and a normal browser playthrough are UNKNOWN pending manual verification. Manual steps are in `docs/ai/TASK11_INTERACTION_DEBUG_REPORT.md`.
+- TASK 12 save validation and plain-data round-trip tests pass. Real browser localStorage persistence, save button wiring, restore into a live `Game`, safe-position fallback, ending UI, and New Game reload are not browser-tested. Manual sequence is in `docs/ai/TASK12_ENDING_SAVE_REPORT.md`.
+- Room alias decisions remain pending: Study/Work Room, Bedroom C/Guest Room, and Master Bedroom/Primary Bedroom.
+
+## 4. Files changed
+
+- `src/ui/KeypadUI.ts`, `src/game/Player.ts`, `src/world/MansionInteriorBuilder.ts` — TASK 14 keypad wait, local stair snap, sealed landing, Bedroom C/E approach, and stair collision corrections; these source files also contain earlier task changes.
+- `tests/StairTraversal.test.mjs` — production Player/CollisionSystem headless tests for three stair flights in both directions and floor approaches.
+- `docs/ai/TASK14_GAMEPLAY_BLOCKER_REPORT.md`, `docs/ai/HANDOFF.md`, `docs/ai/DEVELOPMENT_STATUS.md` — TASK 14 evidence and integration limitations.
+- `docs/ai/FINAL_MANSION_INTEGRATION_GUIDE.md`, `docs/ai/BLENDER_EXPORT_CHECKLIST.md`, `docs/ai/HANDOFF.md`, `docs/ai/DEVELOPMENT_STATUS.md` — TASK 15 integration contract, export checklist, verified state, and unknowns.
+- `src/game/FlashlightRig.ts`, `src/core/Game.ts`, `src/systems/Collision.ts`, `src/world/MansionInteriorBuilder.ts`, `src/ui/KeypadUI.ts`, `tests/GameplayBlockerRegression.test.mjs`, `tests/StairTraversal.test.mjs`, `docs/ai/TASK16_GAMEPLAY_BLOCKER_FIX_REPORT.md`, `docs/ai/HANDOFF.md`, `docs/ai/DEVELOPMENT_STATUS.md` — TASK 16 fixes, regressions, and evidence. These files contain earlier task changes as documented above.
+- `docs/ai/TASK13_FINAL_QA_REPORT.md` — final QA matrix, evidence limits, unresolved issues, verification results, and manual acceptance sequence.
+- `docs/ai/HANDOFF.md`, `docs/ai/DEVELOPMENT_STATUS.md` — updated with TASK 13's release-readiness status and verified results.
+
+- `docs/ai/MANSION_AUDIT.md` — static GLB and Three.js integration audit.
+- `docs/ai/RUNTIME_MANSION_AUDIT.md` — static audit with TASK 04 resolution and verification follow-up.
+- `src/world/MansionInteriorBuilder.ts` — moved only the Bedroom A writing desk away from the hall opening; retained collision.
+- `tests/CollisionSystem.test.mjs` — fixed Three.js module resolution and added an Octree-backed doorway regression test.
+- `docs/ai/DEVELOPMENT_STATUS.md` — added verified TASK 04 state and open validation items.
+- `docs/ai/HANDOFF.md` — updated with TASK 04 results and next recommended action.
+- `docs/ai/BEDROOM_A_QA.md` — TASK 05 results, test evidence, and browser limitation.
+- `docs/ai/STAIRCASE_AUDIT.md` — TASK 06 stair geometry, navigation/collision audit, findings, and verification limits.
+- `docs/ai/INTERIOR_REDESIGN_PLAN.md` — TASK 07 interior audit findings, four-floor concept, gameplay mapping, lighting standards, implementation scope, risks, and staged recommendation.
+- `docs/ai/EXTERIOR_ASSET_AND_CONTRACT_AUDIT.md` — TASK 08 GLB metadata/bounds, runtime alignment, gameplay contract, naming map, GDD differences, limits and recommendations.
+- `docs/ai/INTERIOR_REDESIGN_PLAN.md` — Stage 0 asset measurements and remaining decisions added after TASK 08.
+- `docs/ai/MANSION_VISUAL_VERIFICATION.md` — TASK 09 verification limits, source-confirmed per-floor findings, P0/P1/P2 priorities, and manual screenshot capture checklist.
+- `docs/ai/INTERIOR_REDESIGN_PLAN.md` — updated with TASK 09 Kitchen/Storage decision.
+- `docs/ai/HANDOFF.md` — updated with TASK 09 result and next action.
+- `src/world/Scene.ts`, `src/core/Renderer.ts`, `src/core/Game.ts`, `src/world/MansionInteriorBuilder.ts` — TASK 10 lighting and Floor 1 prototype changes. `MansionInteriorBuilder.ts` also contains the earlier Bedroom A fix; do not attribute that older change to TASK 10.
+- `docs/ai/TASK10_VISUAL_OVERHAUL_REPORT.md`, `docs/ai/DEVELOPMENT_STATUS.md`, `docs/ai/HANDOFF.md` — TASK 10 evidence, limitations and follow-up.
+- `src/core/Game.ts`, `src/ui/KeypadUI.ts`, `src/systems/Puzzle.ts`, `src/world/MansionInteriorBuilder.ts` — TASK 11 keypad target wiring/keyboard entry and keypad repositioning. `Game.ts` and `MansionInteriorBuilder.ts` also include earlier TASK 10 visual changes.
+- `tests/Interaction.test.mjs`, `tests/Puzzle.test.mjs`, `tests/CollisionSystem.test.mjs` — TASK 11 target/range, digit correction, and closed/open runtime door collision coverage. `CollisionSystem.test.mjs` already contained earlier task changes.
+- `docs/ai/TASK11_INTERACTION_DEBUG_REPORT.md`, `docs/ai/DEVELOPMENT_STATUS.md`, `docs/ai/HANDOFF.md` — TASK 11 findings, test evidence, limits, and manual test steps.
+- `src/systems/Ending.ts`, `src/systems/GameSave.ts` — TASK 12 ending state and validated versioned storage.
+- `src/core/Game.ts`, `src/systems/Collision.ts`, `src/systems/Puzzle.ts`, `src/game/Player.ts`, `src/systems/GhostAI.ts`, `src/style.css` — TASK 12 ending/save integration, door restore collision, movement reset, and HUD controls. These files also retain earlier task changes.
+- `tests/GameSave.test.mjs`, `tests/Ending.test.mjs`, `tests/Puzzle.test.mjs`, `tests/CollisionSystem.test.mjs` — TASK 12 storage, ending, progress, and door restore coverage. Some test files contain earlier task coverage.
+- `docs/ai/TASK12_ENDING_SAVE_REPORT.md`, `docs/ai/DEVELOPMENT_STATUS.md`, `docs/ai/HANDOFF.md` — TASK 12 design choices, validation evidence, limitations, and manual browser steps.
+
+## 5. Important technical decisions
+
+- Technology: Three.js, TypeScript, and Vite; `npm run build` runs TypeScript checking followed by a Vite production build.
+- GDD v5.0 defines the gameplay design; the four-floor layout in `docs/mansion-floor-plan.md` adapts the GDD's original single-floor topology.
+- Mansion interior additions are generated with runtime TypeScript/Three.js geometry. The mansion audit notes that the source GLB remains unchanged and roof/entry cuts rely on authored mesh names and coordinates.
+- Do not infer further implementation or design decisions beyond what is recorded in the repository.
+- TASK 10 keeps Kitchen as exploration/story content and does not add a Kitchen prerequisite for Storage. Existing progression/object names remain in place. Floors 2–4 room layouts were not redesigned.
+- TASK 11 routes both the Bedroom Door leaf and separate Keypad group through the same existing puzzle callback. `8714`, clue state, inventory, checkpoint behavior, ghost activation, and the collision Octree API remain unchanged.
+- TASK 12 save slot key is `the-last-night.save`, schema version 1. Loading is explicit; no automatic load at startup. Regular saves are manual; Escape completion saves once. Checkpoints are serialized as stable IDs and reconstructed from the loaded mansion. Position is restored only after bounds and walkable-surface ray validation; otherwise use checkpoint.
+- GDD v5.0 section 3.3 defines one main MVP ending and excludes multiple endings. TASK 12 implements Escape only; an alternate ending needs Game Director story approval.
+
+## 6. Known bugs and unresolved issues
+
+- Specific open bugs: UNKNOWN; no maintained issue/status list was found.
+- Full end-to-end playability, visual alignment, general collision quality, and target-device performance: UNKNOWN pending runtime verification. All three current runtime stair flights now pass headless up/down traversal.
+- Bedroom A desk blockage was corrected; the Octree-backed capsule traversal passes. In-browser visual/controls confirmation is still pending.
+- `npm test` passes after repairing the data-module resolver and adding the route regression test.
+- Browser stair traversal and side-fall behavior remain unverified; ghost collision/path validity also remain unknown.
+- GLB asset is 14,730,708 bytes and embeds 40 images; browser load, decode, and GPU costs have not been measured.
+- Replacing/re-exporting the exterior asset requires reviewing geometry cuts because the loader uses source mesh names and coordinate ranges.
+- TASK 10 rendered results and target-device performance are unverified. Runtime window apertures remain unresolved; the existing perimeter construction was retained.
+- TASK 11 has no real-browser verification yet. In particular, keyboard event delivery while the modal is open, keypad visuals, movement after closing pointer lock, and full checkpoint/ghost playthrough need manual browser testing.
+- TASK 12 has no browser verification. Save version migrations are not implemented; unknown/corrupt versions fail safely. Keypad input buffer, active time-based lockout, AI transient state, and flashlight toggle are not serialized. Alternate ending remains undecided/unimplemented.
+- TASK 13 did not demonstrate the full start-to-Escape campaign. Stair traversal, live controls/keypad, item reachability, checkpoint/respawn, live Game save restoration, ending UI/freeze, all visual checks, browser console, and target-device performance remain UNKNOWN. GDD v5.0 main menu/difficulty and dedicated inventory UI are not present in the active app. See `docs/ai/TASK13_FINAL_QA_REPORT.md`.
+- TASK 14 reduced the keypad success close delay from 900 ms to 150 ms; the door callback itself was already synchronous, and no animation existed. UI timing and keyboard/button response still need live browser confirmation. Runtime stair and room-access fixes need integration against the final mansion being built by the other teammate.
+
+## 7. Pending tasks
+
+- Verify the Bedroom A keypad-to-hallway route and the fixed runtime stair flights in a browser when a browser runtime is available.
+- Continue the broader mansion visual and performance pass from `docs/ai/MANSION_AUDIT.md` and `docs/ai/RUNTIME_MANSION_AUDIT.md`.
+- Obtain manual browser screenshots for every floor/exterior and complete gameplay traversal before approving visual readiness.
+- Manually inspect TASK 10 Floor 1 prototype, capture identical flashlight-off/on views, verify room/stair readability and traversal, then await Game Director approval before touching Floors 2–4.
+- Manually verify the TASK 11 keypad prompt/UI/input/success path and walk through Bedroom A's doorway using the steps in `docs/ai/TASK11_INTERACTION_DEBUG_REPORT.md`.
+- Manually verify TASK 12 save/reload progression, corrupt/old save handling, ending restore/freeze, and New Game clearing using `docs/ai/TASK12_ENDING_SAVE_REPORT.md`.
+- Complete the browser campaign and regression/visual checklist in `docs/ai/TASK13_FINAL_QA_REPORT.md`; do not sign off MVP before the full route and regression checks pass.
+- Revalidate the TASK 14 stair openings, Bedroom C/E approach clearance, and collision proxies against the final mansion before carrying these prototype adjustments forward.
+- Resolve the final-shell decision and room aliases before interior redesign implementation.
+- Establish the overall project milestone; it remains UNKNOWN despite the new task status document.
+
+## 8. Exact next recommended action
+
+Run the app in a real desktop browser and capture: (1) pickup flashlight, press F off/on and confirm the held model/beam, (2) exit Bedroom A and reach floors 1–4 using normal controls, (3) enter/leave all hiding spots and confirm no collision lock, (4) enter a wrong code then `8714` and verify instant door/collision/input response. Record screenshots/console and update TASK 16 report before claiming browser acceptance. Browser verification is currently unavailable in this workspace. When the final GLB arrives, follow the separate measured integration sequence in `docs/ai/FINAL_MANSION_INTEGRATION_GUIDE.md`.
+
+## 9. Commands to verify the project
+
+From the repository root:
+
+```sh
+npm run build
+npm test
+npm run dev
+```
+
+Latest TASK 16 run: `npm run build` PASS (670.40 kB minified chunk advisory); `npm test` PASS (8 files, 0 failures, including flashlight/hide/keypad regressions and headless Bedroom A-to-Floor-1 plus stair traversal); `git diff --check` PASS. Tests do not establish rendered beam quality, visual stair discoverability, browser controls, full campaign, final mansion integration, visual alignment, or target-device performance. Browser verification remains pending because no browser executable or automation package is available.

@@ -48,6 +48,20 @@ export class GhostAI {
     this.transition('PATROL');
   }
 
+  deactivate(): void {
+    this.active = false;
+    this.state = 'PATROL';
+    this.currentWaypoint = 'hall-center-1';
+    this.patrolTarget = 'hall-north-1';
+    this.returnTarget = 'hall-center-1';
+    this.route = [];
+    this.searchTimer = 0;
+    this.stunTimer = 0;
+    this.root.position.copy(WAYPOINT_BY_NAME.get(this.currentWaypoint)!.position);
+    this.root.visible = false;
+    if (this.stunGlow) this.stunGlow.visible = false;
+  }
+
   stun(duration = 4): boolean {
     if (!this.active) return false;
     this.stunTimer = Math.max(this.stunTimer, duration);

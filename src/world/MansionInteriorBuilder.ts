@@ -45,6 +45,14 @@ export function buildMansionInterior(
     brass: new THREE.MeshStandardMaterial({ color: 0x8b704a, metalness: 0.55, roughness: 0.56 }),
     stone: new THREE.MeshStandardMaterial({ color: 0x4b4a46, roughness: 0.94 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x17222b, emissive: 0x223440, roughness: 0.3, metalness: 0.12 }),
+    windowGlass: new THREE.MeshPhysicalMaterial({
+      color: 0x71808a,
+      roughness: 0.22,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+    }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x34412d, roughness: 0.96 }),
     rug: new THREE.MeshStandardMaterial({ color: 0x372b29, roughness: 1 }),
     lamp: new THREE.MeshStandardMaterial({ color: 0x9e805c, emissive: 0x38200e, roughness: 0.8 }),
@@ -52,6 +60,7 @@ export function buildMansionInterior(
   const walkable: THREE.Mesh[] = [];
   const doors: THREE.Object3D[] = [];
   const collisionMeshes: THREE.Mesh[] = [];
+  const stairSurfaceMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
   const box = (
     name: string,
@@ -131,13 +140,12 @@ export function buildMansionInterior(
   wallZ('L1 stair hall partition', 1.85, -5.85, 5.85, y1, [-0.8, 3.25], material.wall);
   wallX('L1 kitchen bathroom divider', -1.8, -4.85, -1.55, y1, [], material.wall);
   wallX('L1 bathroom living divider', 1.05, -4.85, -1.55, y1, [-2.6], material.wornWall);
-  wallX('L1 front foyer return', 3.55, 1.85, 4.85, y1, [], material.wall);
+  wallX('L1 front foyer return', 3.55, 1.85, 4.85, y1, [STAIR.centerX], material.wall);
   furnishKitchen(box, y1, material);
   furnishDining(box, y1, material);
   furnishBathroom(box, y1, material, 'Ground floor bathroom', -3.15, -0.35);
   furnishLivingRoom(box, y1, material, -3.2, 3.25, 'Ground floor family room');
-  addDoorwayFrame(box, 'Kitchen doorway', -1.55, -2.8, y1, material);
-  addDoorwayFrame(box, 'Dining doorway', 1.55, -2.8, y1, material);
+  addFloorOneInteriorDetails(box, root, y1, material);
 
   // Lantai 2: two bedrooms at the back, bathroom and study to the west,
   // bedroom C and staircase to the east. Bedroom A is the GDD start room.
@@ -147,7 +155,9 @@ export function buildMansionInterior(
   wallZ('L2 study corridor partition', -1.25, 1.15, 5.85, y2, [3.15], material.wornWall);
   wallZ('L2 east bedroom corridor partition', 1.65, -5.85, -1.55, y2, [-3.35], material.wall);
   wallZ('L2 stair east wall', STAIR.maxX, STAIR.minZ, STAIR.maxZ, y2, [], material.wornWall);
-  wallZ('L2 stair west screen', STAIR.minX, STAIR.minZ, STAIR.maxZ, y2, [-0.8, 3.25], material.wall);
+  // The north opening must overlap the upper landing beyond the stairwell
+  // slab cut; a doorway at z=-0.8 opened directly over the shaft.
+  wallZ('L2 stair west screen', STAIR.minX, STAIR.minZ, STAIR.maxZ, y2, [-1.9, 3.25], material.wall);
   wallX('L2 bedroom A B divider', -1.55, -4.85, -1.25, y2, [-3.35], material.wornWall);
   wallX('L2 bathroom study divider', 1.15, -4.85, -1.25, y2, [-2.8], material.wall);
   wallX('L2 bedroom C north wall', 3.65, 1.65, 4.85, y2, [2.65], material.wornWall);
@@ -166,7 +176,7 @@ export function buildMansionInterior(
   wallZ('L3 bedroom D hall partition', -1.4, 1.75, 5.85, y3, [3.6], material.wornWall);
   wallZ('L3 master hall partition', 1.4, -5.85, -1.45, y3, [-3.4], material.wornWall);
   wallZ('L3 stair east wall', STAIR.maxX, STAIR.minZ, STAIR.maxZ, y3, [], material.wall);
-  wallZ('L3 stair west screen', STAIR.minX, STAIR.minZ, STAIR.maxZ, y3, [-0.8, 3.25], material.wornWall);
+  wallZ('L3 stair west screen', STAIR.minX, STAIR.minZ, STAIR.maxZ, y3, [-1.9, 3.25], material.wornWall);
   wallX('L3 living master divider', -1.45, -4.85, -1.4, y3, [-3.35], material.wall);
   wallX('L3 storage bedroom D divider', 1.75, -4.85, -1.4, y3, [-2.8], material.wornWall);
   wallX('L3 bedroom E north wall', 3.65, 1.4, 4.85, y3, [3.0], material.wornWall);
@@ -203,10 +213,20 @@ export function buildMansionInterior(
       tread.position.set(STAIR.centerX, topY - 0.0525, 3.38 - step * 0.35);
       tread.castShadow = true;
       tread.receiveShadow = true;
-      tread.userData.collisionEligible = true;
+      tread.userData.collisionEligible = false;
       root.add(tread);
-      collisionMeshes.push(tread);
-      walkable.push(tread);
+      const stairSurface = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.42, 0.3),
+        stairSurfaceMaterial,
+      );
+      stairSurface.name = tread.name;
+      stairSurface.rotation.x = -Math.PI / 2;
+      stairSurface.position.set(STAIR.centerX, topY, 3.38 - step * 0.35);
+      // These invisible top faces drive Player's walkable-surface probe. Keeping
+      // their vertical riser faces out of the Octree avoids capsule lock-up.
+      stairSurface.userData.collisionEligible = false;
+      root.add(stairSurface);
+      walkable.push(stairSurface);
     }
     addStairRail(box, `Flight ${flight + 1} handrail left`, STAIR.centerX - 0.79, baseY + 0.18, 3.3,
       STAIR.centerX - 0.79, baseY + rise - 0.2, -0.68, material.metal);
@@ -244,7 +264,9 @@ export function buildMansionInterior(
   addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -4.62, y2 + 1.5, -2.0, material.brass, Math.PI / 2);
   addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -4.62, y2 + 1.5, -2.8, material.brass, Math.PI / 2);
   addClue(root, 'Calendar', 'OCTOBER', '14 circled', -4.62, y2 + 1.5, -3.6, material.brass, Math.PI / 2);
-  addKeypad(root, -1.13, y2 + 1.35, -3.35, material);
+  // Mount the keypad on Bedroom A's side of the closed leaf so it can be seen
+  // and targeted before the player unlocks the door.
+  addKeypad(root, -1.38, y2 + 1.35, -3.35, material);
   addObjective(box, 'Fuse', -3.7, y3 + 0.92, -2.2, material.brass, 0.32, 0.12, 0.12);
   addObjective(box, 'Flashlight', -2.8, y2 + 0.82, -1.95, material.metal, 0.24, 0.1, 0.1);
   addObjective(box, 'Stun Device', -2.1, y2 + 0.82, -2.0, material.brass, 0.2, 0.12, 0.12);
@@ -334,10 +356,72 @@ function addLevelLighting(root: THREE.Group, floorY: number, level: number): voi
   root.add(fixture);
 }
 
+function addFloorOneInteriorDetails(
+  box: (name: string, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, options?: { collision?: boolean; walkable?: boolean; castShadow?: boolean }) => THREE.Mesh,
+  root: THREE.Group,
+  floorY: number,
+  m: Record<string, THREE.Material>,
+): void {
+  // Room-local practicals keep the existing horror fill while making the
+  // first-floor layout legible. These lights do not cast shadows.
+  const practicals = [
+    { name: 'Kitchen pendant', x: -3.25, z: -3.35, color: 0xffc987, intensity: 8, distance: 6.8 },
+    { name: 'Dining pendant', x: 3.15, z: -3.75, color: 0xffd6a1, intensity: 8, distance: 6.6 },
+    { name: 'Bathroom wall light', x: -3.15, z: -0.25, color: 0xffd6ae, intensity: 5.5, distance: 4.5 },
+    { name: 'Family Room floor lamp', x: -3.15, z: 3.05, color: 0xffc987, intensity: 7, distance: 6.2 },
+    { name: 'First floor hall sconce', x: 0.65, z: 1.55, color: 0xffd6a1, intensity: 8, distance: 7.2 },
+    { name: 'First floor stair sconce', x: 3.25, z: 1.15, color: 0xffc987, intensity: 7, distance: 6.5 },
+  ];
+
+  for (const practical of practicals) {
+    const light = new THREE.PointLight(
+      practical.color,
+      practical.intensity,
+      practical.distance,
+      2,
+    );
+    light.name = practical.name;
+    light.position.set(practical.x, floorY + 2.02, practical.z);
+    light.castShadow = false;
+    root.add(light);
+
+    const shade = new THREE.MeshStandardMaterial({
+      color: 0x9b805f,
+      emissive: practical.color,
+      emissiveIntensity: 0.7,
+      roughness: 0.8,
+    });
+    const fixture = box(
+      `${practical.name} visible fixture`,
+      shade,
+      0.32,
+      0.09,
+      0.32,
+      practical.x,
+      floorY + 2.34,
+      practical.z,
+      { collision: false, castShadow: false },
+    );
+    fixture.receiveShadow = false;
+  }
+
+  // Warm edge trim makes room transitions readable when viewed from the hall.
+  for (const [name, x, z] of [
+    ['Kitchen', -1.55, -2.8],
+    ['Dining', 1.55, -2.8],
+    ['Bathroom', -1.55, -0.3],
+    ['Family Room', -1.55, 3.0],
+    ['Stair lower hall', 1.85, 3.25],
+    ['Stair upper hall', 1.85, -0.8],
+  ] as const) {
+    addDoorwayFrame(box, `${name} prototype doorway`, x, z, floorY, m);
+  }
+}
+
 function furnishKitchen(box: (name: string, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, options?: { collision?: boolean; walkable?: boolean; castShadow?: boolean }) => THREE.Mesh, y: number, m: Record<string, THREE.Material>): void {
   box('Kitchen long cabinet', m.wood, 2.7, 0.9, 0.62, -3.35, y + 0.47, -4.8);
   box('Kitchen stone counter', m.stone, 2.82, 0.1, 0.7, -3.35, y + 0.98, -4.8, { collision: false });
-  box('Kitchen island cabinet', m.wood, 0.65, 0.9, 2.8, -4.42, y + 0.47, -3.2);
+  box('Kitchen island cabinet', m.wood, 0.65, 0.9, 2.8, -4.25, y + 0.47, -3.2);
   box('Kitchen range', m.metal, 0.55, 0.12, 0.62, -3.85, y + 1.04, -4.8);
   box('Kitchen pantry', m.darkWood, 0.82, 2.05, 0.62, -1.98, y + 1.06, -5.15);
   box('Kitchen rug', m.rug, 1.45, 0.025, 1.0, -3.35, y + 0.012, -2.65, { collision: false, castShadow: false });
@@ -345,7 +429,7 @@ function furnishKitchen(box: (name: string, mat: THREE.Material, w: number, h: n
 
 function furnishDining(box: (name: string, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, options?: { collision?: boolean; walkable?: boolean; castShadow?: boolean }) => THREE.Mesh, y: number, m: Record<string, THREE.Material>): void {
   box('Dining table', m.wood, 1.85, 0.14, 1.15, 3.15, y + 0.8, -3.85);
-  for (const [x, z] of [[2.15, -3.85], [4.15, -3.85], [3.15, -4.58], [3.15, -3.1]] as const) {
+  for (const [x, z] of [[1.95, -3.85], [4.35, -3.85], [3.15, -4.68], [3.15, -3.02]] as const) {
     box('Dining chair seat', m.fabric, 0.45, 0.16, 0.45, x, y + 0.48, z);
     box('Dining chair back', m.wood, 0.45, 0.72, 0.12, x, y + 0.83, z - 0.2);
   }
@@ -368,22 +452,33 @@ function furnishLivingRoom(box: (name: string, mat: THREE.Material, w: number, h
   box(`${label} sofa back`, m.fabric, 2.2, 0.85, 0.22, x, y + 0.72, z - 0.34);
   box(`${label} coffee table`, m.wood, 1.35, 0.12, 0.72, x + 0.15, y + 0.48, z + 1.25);
   box(`${label} rug`, m.rug, 2.7, 0.025, 2.15, x + 0.1, y + 0.012, z + 0.55, { collision: false, castShadow: false });
-  box(`${label} side cabinet`, m.darkWood, 0.62, 0.72, 0.52, x - 1.55, y + 0.36, z - 0.3);
+  const sideCabinetX = label === 'Ground floor family room' ? x - 1.05 : x - 1.55;
+  box(`${label} side cabinet`, m.darkWood, 0.62, 0.72, 0.52, sideCabinetX, y + 0.36, z - 0.3);
   box(`${label} portrait frame`, m.brass, 0.08, 0.78, 0.6, x + 0.25, y + 1.65, z - 1.85, { collision: false });
   box(`${label} portrait canvas`, m.darkWood, 0.035, 0.62, 0.45, x + 0.3, y + 1.65, z - 1.82, { collision: false });
 }
 
 function furnishBedroom(box: (name: string, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number, options?: { collision?: boolean; walkable?: boolean; castShadow?: boolean }) => THREE.Mesh, y: number, m: Record<string, THREE.Material>, x: number, z: number, name: string, style = 'standard'): void {
   const bedWidth = style === 'compact' ? 1.15 : style === 'suite' ? 1.8 : 1.55;
-  box(`${name} bed frame`, m.darkWood, bedWidth + 0.16, 0.32, 2.05, x, y + 0.22, z);
-  box(`${name} mattress`, m.fabric, bedWidth, 0.22, 1.9, x, y + 0.49, z);
-  box(`${name} headboard`, m.wood, bedWidth + 0.16, 1.0, 0.12, x, y + 0.6, z - 0.96);
-  box(`${name} nightstand`, m.darkWood, 0.48, 0.62, 0.42, x - bedWidth * 0.72, y + 0.31, z - 0.72);
+  const isStairAccessBedroom = name === 'Bedroom C' || name === 'Bedroom E';
+  const bedX = name === 'Bedroom C' ? x + 0.6 : name === 'Bedroom E' ? x + 0.7 : x;
+  const nightstandX = name === 'Bedroom C'
+    ? x + 1.44
+    : name === 'Bedroom E'
+      ? x + 1.54
+      : x - bedWidth * 0.72;
+  box(`${name} bed frame`, m.darkWood, bedWidth + 0.16, 0.32, 2.05, bedX, y + 0.22, z);
+  box(`${name} mattress`, m.fabric, bedWidth, 0.22, 1.9, bedX, y + 0.49, z);
+  box(`${name} headboard`, m.wood, bedWidth + 0.16, 1.0, 0.12, bedX, y + 0.6, z - 0.96);
+  box(`${name} nightstand`, m.darkWood, isStairAccessBedroom ? 0.32 : 0.48, 0.62, 0.42, nightstandX, y + 0.31, z - 0.72);
   box(`${name} dresser`, m.wood, 0.82, 1.15, 0.42, x + 1.5, y + 0.58, z - 1.15);
   box(`${name} room rug`, m.rug, 1.2, 0.025, 1.25, x + 0.2, y + 0.014, z + 1.35, { collision: false, castShadow: false });
   if (style === 'start' || style === 'suite') {
     box(`${name} reading chair`, m.fabric, 0.58, 0.72, 0.58, x - 1.15, y + 0.36, z + 1.25);
-    box(`${name} writing desk`, m.wood, 1.05, 0.78, 0.5, x + 1.3, y + 0.39, z + 1.25);
+    // Keep Bedroom A's solid desk clear of the only hallway doorway.
+    const deskX = style === 'start' ? x + 0.55 : x + 1.3;
+    const deskZ = style === 'start' ? z + 2.25 : z + 1.25;
+    box(`${name} writing desk`, m.wood, 1.05, 0.78, 0.5, deskX, y + 0.39, deskZ);
   }
 }
 
@@ -519,7 +614,15 @@ function addHideSpot(root: THREE.Group, box: (name: string, mat: THREE.Material,
   group.add(body);
   group.userData.isHidingSpot = true;
   group.userData.hidePosition = new THREE.Vector3(x, floorY + 1.65, z);
-  group.userData.hideExitPosition = new THREE.Vector3(x + (name === 'Storage Cover' ? -1 : 1), floorY + 1.65, z);
+  const exitPositions: Record<string, THREE.Vector3> = {
+    // Bedroom A's previous +X exit landed inside its bed footprint.
+    'Bedroom Wardrobe': new THREE.Vector3(-3.55, floorY + 1.65, -2.65),
+    'Hallway Cabinet': new THREE.Vector3(-0.25, floorY + 1.65, 0.6),
+    // Exit through the existing Storage/hall opening, clear of the work table.
+    'Storage Cover': new THREE.Vector3(-0.2, floorY + 1.65, 0.1),
+  };
+  group.userData.hideExitPosition = exitPositions[name] ??
+    new THREE.Vector3(x + 1, floorY + 1.65, z);
   root.add(group);
 }
 
@@ -539,7 +642,7 @@ function addStairRail(box: (name: string, mat: THREE.Material, w: number, h: num
   rail.name = name;
   rail.position.copy(start).add(end).multiplyScalar(0.5);
   rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
-  rail.userData.collisionEligible = false;
+  rail.userData.collisionEligible = true;
   rootAdd(box, rail);
 }
 

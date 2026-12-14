@@ -46,6 +46,16 @@ test('keypad entry supports Clear and submits a four digit code with Enter', () 
   assert.equal(entry.value, '');
 });
 
+test('keypad entry supports correcting the last typed digit', () => {
+  const entry = new KeypadEntry();
+  for (const digit of '8715') entry.appendDigit(digit);
+
+  entry.removeLast();
+  assert.equal(entry.value, '871');
+  entry.appendDigit('4');
+  assert.equal(entry.value, '8714');
+});
+
 test('Easy difficulty allows unlimited incorrect attempts', () => {
   const puzzle = new PuzzleSystem();
   puzzle.setDifficulty('easy');
@@ -70,6 +80,16 @@ test('Normal difficulty locks after five failures and resets after ten seconds',
   assert.equal(puzzle.submitCode('8714', 10_000), 'locked');
   assert.equal(puzzle.submitCode('0000', 11_004), 'incorrect');
   assert.equal(puzzle.getState(11_004).attemptsRemaining, 4);
+});
+
+test('wrong keypad attempts remain progress when puzzle state is restored', () => {
+  const beforeLoad = new PuzzleSystem();
+  beforeLoad.submitCode('0000');
+  beforeLoad.submitCode('1111');
+
+  const afterLoad = new PuzzleSystem();
+  afterLoad.restoreProgress(beforeLoad.exportProgress());
+  assert.equal(afterLoad.getState().attemptsRemaining, 3);
 });
 
 test('Hard difficulty locks after three failures', () => {

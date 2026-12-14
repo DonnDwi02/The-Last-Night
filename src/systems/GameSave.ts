@@ -1,0 +1,195 @@
+import type { Difficulty, PuzzleClueId } from './Puzzle';
+
+export const GAME_SAVE_KEY = 'the-last-night.save';
+export const GAME_SAVE_VERSION = 1;
+
+export type InventoryItemId = 'Fuse' | 'Master Key' | 'Flashlight' | 'Stun Device';
+export type CheckpointId = 'bedroom' | 'storage';
+export type EndingId = 'none' | 'escape';
+
+export interface Vector3Save {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export interface GameSaveData {
+  readonly version: typeof GAME_SAVE_VERSION;
+  readonly savedAt: number;
+  readonly player: {
+    readonly position: Vector3Save | null;
+    readonly pitch: number;
+    readonly yaw: number;
+  };
+  readonly inventory: readonly InventoryItemId[];
+  readonly fuseInstalled: boolean;
+  readonly masterKeyOwned: boolean;
+  readonly puzzle: {
+    readonly difficulty: Difficulty;
+    readonly solved: boolean;
+    readonly examinedClues: readonly PuzzleClueId[];
+    readonly attemptsUsed: number;
+  };
+  readonly checkpoint: CheckpointId;
+  readonly lives: number;
+  readonly stunCharges: number;
+  readonly doors: {
+    readonly bedroomOpen: boolean;
+    readonly mainExitOpen: boolean;
+  };
+  readonly ending: EndingId;
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export type LoadSaveResult =
+  | { readonly status: 'ok'; readonly data: GameSaveData }
+  | { readonly status: 'missing' }
+  | { readonly status: 'invalid' }
+  | { readonly status: 'unavailable' };
+
+const INVENTORY_ITEMS = new Set<InventoryItemId>([
+  'Fuse',
+  'Master Key',
+  'Flashlight',
+  'Stun Device',
+]);
+const CLUE_IDS = new Set<PuzzleClueId>(['note', 'photograph', 'calendar']);
+const DIFFICULTIES = new Set<Difficulty>(['easy', 'normal', 'hard']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isVector(value: unknown): value is Vector3Save {
+  if (!isRecord(value)) return false;
+  return isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z) &&
+    Math.abs(value.x) <= 20 && value.y >= -2 && value.y <= 20 && Math.abs(value.z) <= 30;
+}
+
+/** Validate and copy plain JSON data before any runtime state is mutated. */
+export function validateGameSave(value: unknown): GameSaveData | undefined {
+  if (!isRecord(value) || value.version !== GAME_SAVE_VERSION || !isFiniteNumber(value.savedAt)) {
+    return undefined;
+  }
+  if (!isRecord(value.player) ||
+      (value.player.position !== null && !isVector(value.player.position)) ||
+      !isFiniteNumber(value.player.pitch) || Math.abs(value.player.pitch) > Math.PI / 2 + 0.1 ||
+      !isFiniteNumber(value.player.yaw) || Math.abs(value.player.yaw) > 10_000) {
+    return undefined;
+  }
+  if (!Array.isArray(value.inventory) || value.inventory.length > INVENTORY_ITEMS.size ||
+      value.inventory.some((item) => typeof item !== 'string' || !INVENTORY_ITEMS.has(item as InventoryItemId)) ||
+      new Set(value.inventory).size !== value.inventory.length) {
+    return undefined;
+  }
+  if (!isRecord(value.puzzle) || typeof value.puzzle.solved !== 'boolean' ||
+      typeof value.puzzle.difficulty !== 'string' || !DIFFICULTIES.has(value.puzzle.difficulty as Difficulty) ||
+      !Array.isArray(value.puzzle.examinedClues) || value.puzzle.examinedClues.length > CLUE_IDS.size ||
+      !Number.isInteger(value.puzzle.attemptsUsed) || (value.puzzle.attemptsUsed as number) < 0 ||
+      (value.puzzle.attemptsUsed as number) > (value.puzzle.difficulty === 'hard' ? 3 : value.puzzle.difficulty === 'normal' ? 5 : 10_000) ||
+      value.puzzle.examinedClues.some((clue) => typeof clue !== 'string' || !CLUE_IDS.has(clue as PuzzleClueId)) ||
+      new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
+    return undefined;
+  }
+  if (typeof value.fuseInstalled !== 'boolean' || typeof value.masterKeyOwned !== 'boolean' ||
+      (value.checkpoint !== 'bedroom' && value.checkpoint !== 'storage') ||
+      !Number.isInteger(value.lives) || (value.lives as number) < 0 || (value.lives as number) > 5 ||
+      !Number.isInteger(value.stunCharges) || (value.stunCharges as number) < 0 || (value.stunCharges as number) > 3 ||
+      !isRecord(value.doors) || typeof value.doors.bedroomOpen !== 'boolean' ||
+      typeof value.doors.mainExitOpen !== 'boolean' ||
+      (value.ending !== 'none' && value.ending !== 'escape')) {
+    return undefined;
+  }
+
+  const solved = value.puzzle.solved;
+  const ended = value.ending === 'escape';
+  if (value.doors.bedroomOpen !== solved || value.doors.mainExitOpen !== ended ||
+      value.masterKeyOwned !== value.inventory.includes('Master Key') ||
+      (ended && (!value.fuseInstalled || !value.masterKeyOwned))) {
+    return undefined;
+  }
+
+  return {
+    version: GAME_SAVE_VERSION,
+    savedAt: value.savedAt,
+    player: {
+      position: value.player.position === null ? null : {
+        x: value.player.position.x,
+        y: value.player.position.y,
+        z: value.player.position.z,
+      },
+      pitch: value.player.pitch,
+      yaw: value.player.yaw,
+    },
+    inventory: [...value.inventory] as InventoryItemId[],
+    fuseInstalled: value.fuseInstalled,
+    masterKeyOwned: value.masterKeyOwned,
+    puzzle: {
+      difficulty: value.puzzle.difficulty as Difficulty,
+      solved,
+      examinedClues: [...value.puzzle.examinedClues] as PuzzleClueId[],
+      attemptsUsed: value.puzzle.attemptsUsed as number,
+    },
+    checkpoint: value.checkpoint,
+    lives: value.lives as number,
+    stunCharges: value.stunCharges as number,
+    doors: {
+      bedroomOpen: value.doors.bedroomOpen,
+      mainExitOpen: value.doors.mainExitOpen,
+    },
+    ending: value.ending,
+  };
+}
+
+export class GameSaveStore {
+  constructor(
+    private readonly getStorage: () => StorageLike = () => window.localStorage,
+    private readonly key = GAME_SAVE_KEY,
+  ) {}
+
+  save(value: unknown): boolean {
+    const data = validateGameSave(value);
+    if (!data) return false;
+    try {
+      this.getStorage().setItem(this.key, JSON.stringify(data));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  load(): LoadSaveResult {
+    let raw: string | null;
+    try {
+      raw = this.getStorage().getItem(this.key);
+    } catch {
+      return { status: 'unavailable' };
+    }
+    if (raw === null) return { status: 'missing' };
+
+    try {
+      const data = validateGameSave(JSON.parse(raw) as unknown);
+      return data ? { status: 'ok', data } : { status: 'invalid' };
+    } catch {
+      return { status: 'invalid' };
+    }
+  }
+
+  clear(): boolean {
+    try {
+      this.getStorage().removeItem(this.key);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
