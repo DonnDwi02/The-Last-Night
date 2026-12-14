@@ -12,6 +12,7 @@ export class Scene {
   private porchFlickerTime = 0;
   private nextPorchFlicker = 0;
   private porchFlickerIntensity = 1;
+  private readonly interiorLights: { light: THREE.PointLight; baseIntensity: number; timer: number; flicker: number }[] = [];
 
   constructor() {
     this.instance = new THREE.Scene();
@@ -31,7 +32,10 @@ export class Scene {
       this.mansionRoot = result.root;
       result.root.name = 'PartnerMansionModel';
       this.findPorchLantern(result.root);
-      const yardSurfaces = this.addExteriorYard(result.root);
+      this.findInteriorLights(result.root);
+      const yardSurfaces = result.root.userData.authoredMansion === true
+        ? []
+        : this.addExteriorYard(result.root);
       result.root.userData.modelDoors = result.doors;
       result.root.userData.modelColliders = result.colliders;
       result.root.userData.walkableSurfaces = [
@@ -47,22 +51,43 @@ export class Scene {
   }
 
   updateEffects(deltaTime: number): void {
-    if (!this.porchLantern || !this.porchFlameMaterials.length) return;
-    this.nextPorchFlicker -= deltaTime;
-    if (this.nextPorchFlicker <= 0) {
-      this.porchFlickerIntensity = Math.random() < 0.2
-        ? 0.06 + Math.random() * 0.12
-        : 0.62 + Math.random() * 0.5;
-      this.nextPorchFlicker = 0.035 + Math.random() * 0.16;
+    if (this.porchLantern && this.porchFlameMaterials.length) {
+      this.nextPorchFlicker -= deltaTime;
+      if (this.nextPorchFlicker <= 0) {
+        this.porchFlickerIntensity = Math.random() < 0.2
+          ? 0.06 + Math.random() * 0.12
+          : 0.62 + Math.random() * 0.5;
+        this.nextPorchFlicker = 0.035 + Math.random() * 0.16;
+      }
+
+      this.porchFlickerTime += deltaTime;
+      const flicker = this.porchFlickerIntensity *
+        (0.94 + Math.sin(this.porchFlickerTime * 29) * 0.06);
+      this.porchLantern.intensity = this.porchLanternBaseIntensity * flicker;
+      for (const material of this.porchFlameMaterials) {
+        material.emissiveIntensity = this.porchFlameBaseIntensity * flicker;
+      }
     }
 
-    this.porchFlickerTime += deltaTime;
-    const flicker = this.porchFlickerIntensity *
-      (0.94 + Math.sin(this.porchFlickerTime * 29) * 0.06);
-    this.porchLantern.intensity = this.porchLanternBaseIntensity * flicker;
-    for (const material of this.porchFlameMaterials) {
-      material.emissiveIntensity = this.porchFlameBaseIntensity * flicker;
+    for (const state of this.interiorLights) {
+      state.timer -= deltaTime;
+      if (state.timer <= 0) {
+        // Mostly low, uneven output with occasional brief brown-outs.
+        state.flicker = Math.random() < 0.16
+          ? 0.08 + Math.random() * 0.12
+          : 0.42 + Math.random() * 0.38;
+        state.timer = 0.045 + Math.random() * 0.22;
+      }
+      state.light.intensity = state.baseIntensity * state.flicker;
     }
+  }
+
+  private findInteriorLights(root: THREE.Group): void {
+    root.traverse((object) => {
+      if (!/^Interior room light \d+$/.test(object.name) || !(object as THREE.PointLight).isPointLight) return;
+      const light = object as THREE.PointLight;
+      this.interiorLights.push({ light, baseIntensity: light.intensity, timer: Math.random() * 0.2, flicker: 0.55 });
+    });
   }
 
   private findPorchLantern(root: THREE.Group): void {
