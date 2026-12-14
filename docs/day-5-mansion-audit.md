@@ -1,24 +1,21 @@
-# Day 5 Mansion integration audit
+# Mansion integration audit
 
-## Status
+## Runtime layout
 
-The runtime integration now loads `/assets/models/The_Last_Night_Mansion.glb` with `GLTFLoader`. The original GLB is never edited. The former six-room `House` visual is no longer instantiated by the game. If the file is absent, the scene logs a clear warning and does not silently replace the partner mansion with the old greybox.
+- Loads `The_Last_Night_Mansion_HD.glb` from `public/assets/models/files`. The GLB stays unchanged; entry and roof cuts, the rear extension, interiors, and set dressing are generated at runtime.
+- Scales the facade uniformly to a 10 m width and extends the rear shell so each of the four floors measures 10 × 12 m externally. Clear interior dimensions are approximately 9.7 × 11.7 m.
+- Removes the reversed source entrance stairs, opens the front entry, removes the pitched roof, and creates a walkable rooftop terrace.
+- Follows the attached four-floor plan: Floor 1 has Kitchen, Dining Room, Bathroom, Family Room, Hallway and Main Exit; Floor 2 has Bedrooms A–C, Bathroom, Study, Hallway and stairs; Floor 3 has Living Room, Master Bedroom, Storage Room, Bedrooms D–E and Hallway; Floor 4 has Rooftop Terrace and Lounge.
+- Maps the GDD start and objectives onto the plan: Bedroom A/keypad and CP1 on Floor 2, Fuse in the Floor 3 Living Room, Master Key and CP2 in Floor 3 Storage, and fuse panel/Main Exit on Floor 1. The stair graph links all four floors for the player and ghost.
+- Adds furniture landmarks, room-specific props, tile and wood surfaces, wainscoting, window glow, practical lighting, planters, low-poly stair treads, and rails. Design direction follows real-world scale, modular layout, dark/gritty wear, restrained practical lights, and repeated-geometry optimization from the supplied skill archive.
+- Normal mode retains three lives, the 8714 bedroom puzzle, flashlight, hiding spots, and three stun charges. Ghost states remain Patrol, Investigate, Chase, Search, and Return.
 
-## Audit findings
+## GDD layout adaptation
 
-- The project already had modular movement, raycast interaction, wall collision, Bedroom keypad logic, and six room IDs in `HouseLayout`.
-- The project did not previously load GLB assets.
-- The supplied GLB is now present at `public/assets/models/The_Last_Night_Mansion.glb`: 1,202 nodes/meshes and 21 materials; no embedded texture images were identified in its metadata.
-- The model contains Bedroom bed/desk/wardrobe, Living Room sofa, Kitchen counters/sink, Storage shelves/boxes, family photograph, electrical panel, stairs, and two named entrance door leaves. No keypad, note, calendar, fuse, or master-key nodes are named in the GLB.
-- Its authored coordinates span approximately X `-7.4..7.4`, Y `-0.21..14.55`, Z `-5..5`; the Bedroom interior node is on the upper entry level around Y `3.48`, while the house includes multiple storeys. The player now spawns in the Bedroom and follows named floor/stair surfaces.
-- The runtime mansion is scaled 1.25× vertically to improve room clearance on floors 2–4; the horizontal floor plan is unchanged. Spawn and generated stair heights are derived from the scaled floor slabs. The GLB file itself is not rewritten.
-- Runtime collision uses a double-sided triangle Octree and a capsule for the complete GLB, so one-sided wall/facade meshes block movement from either side. Horizontal movement is subdivided and resolved per axis to reduce tunneling at corners. `HouseLayout` remains only for compatibility unit tests.
-- The GLB floors were solid slabs, the 2→3 and 3→4 stairs did not meet the slabs, and the ground→Bedroom flight was absent. Runtime now creates a connected shaft, floor cutouts, and 15-step flights between all four authored floor levels. The Bedroom chair is shifted 0.5 m away from the shaft for clearance. These are gameplay adaptations only; the source GLB remains unchanged and the designer should replace them with authored Blender geometry.
+GDD v5.0 describes a six-area one-floor gameplay blockout. The supplied image describes four 10 × 12 m floors, so the room adjacency changes to follow that image. The escape objectives, keypad sequence, two checkpoints, lives, room themes, and ending remain mapped into the new vertical plan. Storage is reached from the Floor 3 hallway/stair route because the image places it on a different floor from Kitchen.
 
-## Ready / pending
+## Verification and asset limits
 
-Ready: modular loader using the workspace asset path, material preservation, model-first scene, full triangle collision, floor/stair support, runtime openings and 15-step connections between the four storeys, entrance door keypad interaction, Bedroom keypad rules, clue state persistence, and clue feedback.
+`npm run build` passes and `git diff --check` is clean. Blender and a browser renderer are unavailable in this environment, so the supplied GLB was not edited and the finished scene could not be visually inspected in-browser. The generated interior is TypeScript/Three.js runtime geometry.
 
-Pending: the designer should review the generated shaft position against furniture, add/name the Bedroom door and required clue/objective props (note, calendar, keypad, fuse, master key), and confirm whether the multi-storey layout is intentional for GDD v5.0, whose gameplay map is specified as one floor. The runtime stairs/openings should be replaced by authored Blender geometry when the designer revises the source.
-
-The keypad and clue objects are therefore not claimed as final GLB assets until their names and positions are confirmed by the designer.
+The exterior GLB groups geometry by material. Roof and entry cuts use the authored mesh names and coordinates, so replacing the exterior asset will require a new geometry review.

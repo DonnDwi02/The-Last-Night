@@ -5,11 +5,18 @@ export class Scene {
   readonly instance: THREE.Scene;
   readonly modelReady: Promise<boolean>;
   private mansionRoot: THREE.Object3D | undefined;
+  private porchLantern: THREE.PointLight | undefined;
+  private porchLanternBaseIntensity = 0;
+  private readonly porchFlameMaterials: THREE.MeshStandardMaterial[] = [];
+  private porchFlameBaseIntensity = 0;
+  private porchFlickerTime = 0;
+  private nextPorchFlicker = 0;
+  private porchFlickerIntensity = 1;
 
   constructor() {
     this.instance = new THREE.Scene();
-    this.instance.background = new THREE.Color(0x080a0e);
-    this.instance.fog = new THREE.Fog(0x07080c, 16, 42);
+    this.instance.background = new THREE.Color(0x151a23);
+    this.instance.fog = new THREE.Fog(0x151a23, 28, 72);
     this.addLighting();
     this.modelReady = this.loadPartnerModel();
   }
@@ -23,6 +30,7 @@ export class Scene {
       const result = await new MansionModelLoader().load(MANSION_MODEL_URL);
       this.mansionRoot = result.root;
       result.root.name = 'PartnerMansionModel';
+      this.findPorchLantern(result.root);
       const yardSurfaces = this.addExteriorYard(result.root);
       result.root.userData.modelDoors = result.doors;
       result.root.userData.modelColliders = result.colliders;
@@ -38,15 +46,58 @@ export class Scene {
     }
   }
 
+  updateEffects(deltaTime: number): void {
+    if (!this.porchLantern || !this.porchFlameMaterials.length) return;
+    this.nextPorchFlicker -= deltaTime;
+    if (this.nextPorchFlicker <= 0) {
+      this.porchFlickerIntensity = Math.random() < 0.2
+        ? 0.06 + Math.random() * 0.12
+        : 0.62 + Math.random() * 0.5;
+      this.nextPorchFlicker = 0.035 + Math.random() * 0.16;
+    }
+
+    this.porchFlickerTime += deltaTime;
+    const flicker = this.porchFlickerIntensity *
+      (0.94 + Math.sin(this.porchFlickerTime * 29) * 0.06);
+    this.porchLantern.intensity = this.porchLanternBaseIntensity * flicker;
+    for (const material of this.porchFlameMaterials) {
+      material.emissiveIntensity = this.porchFlameBaseIntensity * flicker;
+    }
+  }
+
+  private findPorchLantern(root: THREE.Group): void {
+    root.traverse((object) => {
+      if (object.name === 'PorchLantern' && (object as THREE.PointLight).isPointLight) {
+        this.porchLantern = object as THREE.PointLight;
+        this.porchLanternBaseIntensity = this.porchLantern.intensity;
+      }
+      if (object.name !== 'Entrance_MAT_Lantern_Flame' || !(object as THREE.Mesh).isMesh) {
+        return;
+      }
+      const materials = Array.isArray((object as THREE.Mesh).material)
+        ? (object as THREE.Mesh).material as THREE.Material[]
+        : [(object as THREE.Mesh).material as THREE.Material];
+      for (const material of materials) {
+        if (!(material as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
+        const standardMaterial = material as THREE.MeshStandardMaterial;
+        this.porchFlameMaterials.push(standardMaterial);
+        this.porchFlameBaseIntensity = standardMaterial.emissiveIntensity;
+      }
+    });
+  }
+
   private addExteriorYard(root: THREE.Group): THREE.Mesh[] {
+    const yard = new THREE.Group();
+    yard.name = 'Runtime Yard';
+    yard.scale.set(8.24 / 10, 1, 5.94 / 12);
+    root.add(yard);
     const lawn = new THREE.Mesh(
       new THREE.PlaneGeometry(100, 100),
       new THREE.MeshStandardMaterial({ color: 0x293323, roughness: 1 }),
     );
     lawn.name = 'Runtime yard ground';
     lawn.rotation.x = -Math.PI / 2;
-    lawn.position.set(0, -0.2, 0);
-    lawn.layers.disable(0);
+    lawn.position.set(0, 0.26, 0);
     lawn.layers.enable(1);
     lawn.receiveShadow = true;
 
@@ -56,38 +107,30 @@ export class Scene {
     );
     entrancePath.name = 'Runtime yard entrance path';
     entrancePath.rotation.x = -Math.PI / 2;
-    entrancePath.position.set(0, -0.175, 7.4);
-    entrancePath.layers.disable(0);
+    entrancePath.position.set(0, 0.36, 13.2);
     entrancePath.layers.enable(1);
     entrancePath.receiveShadow = true;
 
-    root.add(lawn, entrancePath);
+    yard.add(lawn, entrancePath);
     return [lawn, entrancePath];
   }
 
   private addLighting(): void {
-    const ambientLight = new THREE.HemisphereLight(0x596a85, 0x1a1518, 0.52);
-    const moonlight = new THREE.DirectionalLight(0x71819d, 0.58);
+    const ambientLight = new THREE.HemisphereLight(0xb7c4d2, 0x2d292e, 1.4);
+    const moonlight = new THREE.DirectionalLight(0x9aaecd, 1.25);
 
-    moonlight.position.set(-5, 9, 4);
+    moonlight.position.set(-7, 14, 8);
     moonlight.castShadow = true;
     moonlight.shadow.mapSize.set(1024, 1024);
     moonlight.shadow.camera.near = 0.5;
     moonlight.shadow.camera.far = 28;
+    moonlight.shadow.camera.left = -12;
+    moonlight.shadow.camera.right = 12;
+    moonlight.shadow.camera.top = 12;
+    moonlight.shadow.camera.bottom = -12;
     moonlight.shadow.bias = -0.0003;
-    const floorLampHeights = [2.5, 6.15, 8.65, 11.4];
-    const roomLights = floorLampHeights.map((height, index) => {
-      const light = new THREE.PointLight(
-        index === 0 ? 0xffc58a : 0xd5b78e,
-        4,
-        7,
-        2,
-      );
-      light.name = `Warm room fill ${index + 1}`;
-      light.position.set(0, height, -0.35);
-      return light;
-    });
-    this.instance.add(ambientLight, moonlight, ...roomLights);
+    moonlight.shadow.normalBias = 0.025;
+    this.instance.add(ambientLight, moonlight);
   }
 
 }

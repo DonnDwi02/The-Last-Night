@@ -14,6 +14,11 @@ const PLAYER_RADIUS = 0.28;
 const MODEL_PLAYER_RADIUS = 0.24;
 const COLLISION_EPSILON = 1e-6;
 
+interface DoorCollisionTree {
+  readonly octree: Octree;
+  blocking: boolean;
+}
+
 export class CollisionSystem {
   private bedroomDoorOpen = false;
   private colliders: Aabb2D[] = [];
@@ -21,6 +26,8 @@ export class CollisionSystem {
   private readonly useGreyboxLayout: boolean;
   private modelRoot: THREE.Object3D | undefined;
   private modelOctree: Octree | undefined;
+  private readonly doorCollisionTrees = new Map<THREE.Object3D, DoorCollisionTree>();
+  private readonly modelLayerSet = new THREE.Layers();
   private readonly playerCapsule = new Capsule();
   private readonly axisDisplacement = new THREE.Vector3();
 
@@ -111,7 +118,31 @@ export class CollisionSystem {
     );
   }
 
+  /** Checks whether the standing player capsule can occupy a proposed camera position. */
+  isModelPositionClear(
+    position: THREE.Vector3,
+    bodyHeight = 1.65,
+    radius = MODEL_PLAYER_RADIUS,
+  ): boolean {
+    if (!this.modelOctree) return true;
+    const capsule = new Capsule(
+      // Lift the probe slightly so exact floor contact is not mistaken for an
+      // obstacle; authored exit coordinates still remain at the floor level.
+      new THREE.Vector3(position.x, position.y - bodyHeight + radius + 0.04, position.z),
+      new THREE.Vector3(position.x, position.y - radius + 0.04, position.z),
+      radius,
+    );
+    if (this.modelOctree.capsuleIntersect(capsule)) return false;
+    for (const { octree, blocking } of this.doorCollisionTrees.values()) {
+      if (blocking && octree.capsuleIntersect(capsule)) return false;
+    }
+    return true;
+  }
+
   openModelDoor(doorId: string): void {
+    for (const [door, entry] of this.doorCollisionTrees) {
+      if (door.uuid === doorId) entry.blocking = false;
+    }
     if (!this.modelColliders) return;
     this.modelColliders = this.modelColliders.filter(
       ({ id, ownerId }) => id !== doorId && ownerId !== doorId,
@@ -120,21 +151,81 @@ export class CollisionSystem {
   }
 
   removeDoorFromModelCollision(door: THREE.Object3D): void {
-    door.traverse((object) => object.layers.disable(0));
-    this.rebuildModelOctree();
+    this.setModelDoorBlocking(door, false);
+  }
+
+  setModelDoorBlocking(door: THREE.Object3D, blocking: boolean): void {
+    door.traverse((object) => {
+      object.userData.collisionIgnore = !blocking;
+      if (blocking) object.layers.enable(0);
+      else object.layers.disable(0);
+    });
+    const collisionTree = this.doorCollisionTrees.get(door);
+    if (collisionTree) {
+      collisionTree.blocking = blocking;
+    } else if (this.modelRoot) {
+      // Unknown/non-authored doors retain the conservative legacy behavior.
+      this.rebuildModelOctree();
+    }
   }
 
   private rebuildModelOctree(): void {
     if (!this.modelRoot) return;
     this.modelRoot.updateWorldMatrix(true, true);
+    const staticMeshes: THREE.Mesh[] = [];
+    const doorMeshes = new Map<THREE.Object3D, THREE.Mesh[]>();
+
+    this.modelRoot.traverse((object) => {
+      if (!(object as THREE.Mesh).isMesh || !this.modelLayerSet.test(object.layers)) return;
+      const mesh = object as THREE.Mesh;
+      if (mesh.userData.collisionIgnore === true) return;
+      const exteriorOnly = this.modelRoot?.userData.exteriorOnly === true;
+      if (
+        exteriorOnly &&
+        mesh.userData.collisionEligible !== true
+      ) return;
+      const door = this.findGameplayDoor(mesh);
+      if (door) {
+        const meshes = doorMeshes.get(door) ?? [];
+        meshes.push(mesh);
+        doorMeshes.set(door, meshes);
+      } else {
+        staticMeshes.push(mesh);
+      }
+    });
+
+    this.modelOctree = this.buildOctree(staticMeshes);
+    this.doorCollisionTrees.clear();
+    for (const [door, meshes] of doorMeshes) {
+      this.doorCollisionTrees.set(door, {
+        octree: this.buildOctree(meshes),
+        blocking: door.userData.collisionIgnore !== true,
+      });
+    }
+  }
+
+  private findGameplayDoor(mesh: THREE.Mesh): THREE.Object3D | undefined {
+    let owner = mesh.parent;
+    while (owner && owner !== this.modelRoot) {
+      if (
+        owner.userData.isBedroomDoor === true ||
+        owner.userData.isMainExit === true ||
+        /^(Bedroom Door|Main Exit Door)$/i.test(owner.name)
+      ) {
+        return owner;
+      }
+      owner = owner.parent;
+    }
+    return undefined;
+  }
+
+  private buildOctree(meshes: readonly THREE.Mesh[]): Octree {
     const octree = new Octree();
     const pointA = new THREE.Vector3();
     const pointB = new THREE.Vector3();
     const pointC = new THREE.Vector3();
 
-    this.modelRoot.traverse((object) => {
-      if (!(object as THREE.Mesh).isMesh || !octree.layers.test(object.layers)) return;
-      const mesh = object as THREE.Mesh;
+    for (const mesh of meshes) {
       const geometry = mesh.geometry.index
         ? mesh.geometry.toNonIndexed()
         : mesh.geometry;
@@ -145,25 +236,37 @@ export class CollisionSystem {
         pointB.fromBufferAttribute(positions, index + 1).applyMatrix4(mesh.matrixWorld);
         pointC.fromBufferAttribute(positions, index + 2).applyMatrix4(mesh.matrixWorld);
         octree.addTriangle(new THREE.Triangle(pointA.clone(), pointB.clone(), pointC.clone()));
-        // Octree's capsule test is front-face sensitive. Add the reverse winding
-        // too, so thin/open GLB wall meshes block the player from both sides.
+        // Preserve two-sided collision for the thin shell and runtime rooms.
         octree.addTriangle(new THREE.Triangle(pointA.clone(), pointC.clone(), pointB.clone()));
       }
 
       if (geometry !== mesh.geometry) geometry.dispose();
-    });
+    }
 
-    this.modelOctree = octree.build();
+    return octree.build();
   }
 
   private resolveModelPenetration(): void {
     if (!this.modelOctree) return;
     for (let pass = 0; pass < 6; pass += 1) {
-      const hit = this.modelOctree.capsuleIntersect(this.playerCapsule);
-      if (!hit) break;
-      this.playerCapsule.translate(
-        hit.normal.multiplyScalar(hit.depth + COLLISION_EPSILON),
-      );
+      let collided = false;
+      const staticHit = this.modelOctree.capsuleIntersect(this.playerCapsule);
+      if (staticHit) {
+        collided = true;
+        this.playerCapsule.translate(
+          staticHit.normal.multiplyScalar(staticHit.depth + COLLISION_EPSILON),
+        );
+      }
+      for (const { octree, blocking } of this.doorCollisionTrees.values()) {
+        if (!blocking) continue;
+        const hit = octree.capsuleIntersect(this.playerCapsule);
+        if (!hit) continue;
+        collided = true;
+        this.playerCapsule.translate(
+          hit.normal.multiplyScalar(hit.depth + COLLISION_EPSILON),
+        );
+      }
+      if (!collided) break;
     }
   }
 

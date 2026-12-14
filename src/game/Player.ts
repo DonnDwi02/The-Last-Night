@@ -10,6 +10,7 @@ const CROUCH_HEIGHT = 1.05;
 const EYE_HEIGHT = 1.65;
 const MAX_STEP_UP = 0.32;
 const MAX_FALL_SNAP = 0.9;
+const STAIR_STEP_PROBE_DISTANCE = 0.38;
 
 export class Player {
   private readonly camera: THREE.PerspectiveCamera;
@@ -102,7 +103,7 @@ export class Player {
       this.camera.position.x = resolved.x;
       this.camera.position.z = resolved.z;
     }
-    this.followWalkableSurface(crouching);
+    this.followWalkableSurface(crouching, this.displacement);
   }
 
   setWalkableSurfaces(surfaces: readonly THREE.Mesh[]): void {
@@ -113,7 +114,8 @@ export class Player {
           surface.name,
         )
       ) {
-        surface.layers.disable(0);
+        // Keep physical surfaces visible to the camera's default layer while
+        // also making them available to the walkable-surface raycaster.
         surface.layers.enable(1);
       }
       surface.updateMatrixWorld(true);
@@ -121,7 +123,12 @@ export class Player {
     this.downRay.layers.enable(1);
   }
 
-  private followWalkableSurface(crouching: boolean): void {
+  resetMotion(): void {
+    this.verticalVelocity = 0;
+    this.previousCrouching = false;
+  }
+
+  private followWalkableSurface(crouching: boolean, movement: THREE.Vector3): void {
     if (this.walkableSurfaces.length === 0) return;
     const eyeHeight = crouching ? CROUCH_HEIGHT : EYE_HEIGHT;
     const currentFloor = this.camera.position.y - eyeHeight;
@@ -135,7 +142,7 @@ export class Player {
     );
     this.downRay.far = MAX_STEP_UP + MAX_FALL_SNAP + 0.08;
 
-    const floorHit = this.downRay
+    let floorHit = this.downRay
       .intersectObjects(this.walkableSurfaces, false)
       .find((hit) => {
         if (!hit.face) return false;
@@ -148,6 +155,29 @@ export class Player {
           hit.point.y <= currentFloor + MAX_STEP_UP
         );
       });
+
+    const horizontalLength = Math.hypot(movement.x, movement.z);
+    if (horizontalLength > 1e-5) {
+      const probeX = this.camera.position.x + movement.x / horizontalLength * STAIR_STEP_PROBE_DISTANCE;
+      const probeZ = this.camera.position.z + movement.z / horizontalLength * STAIR_STEP_PROBE_DISTANCE;
+      this.downRay.set(
+        new THREE.Vector3(probeX, currentFloor + MAX_STEP_UP + 0.02, probeZ),
+        new THREE.Vector3(0, -1, 0),
+      );
+      const stairHit = this.downRay
+        .intersectObjects(this.walkableSurfaces, false)
+        .find((hit) => {
+          if (!hit.face || !/^Floor \d+ to \d+ stair \d+$/.test(hit.object.name)) return false;
+          const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+          return normal.y > 0.65 &&
+            hit.point.y >= currentFloor - MAX_FALL_SNAP &&
+            hit.point.y <= currentFloor + MAX_STEP_UP;
+        });
+      if (stairHit && (!floorHit || stairHit.point.y > floorHit.point.y + 0.02)) {
+        floorHit = stairHit;
+      }
+    }
+
     if (floorHit) {
       this.camera.position.y = floorHit.point.y + eyeHeight;
       this.verticalVelocity = 0;

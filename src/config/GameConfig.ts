@@ -3,8 +3,8 @@ export const GAME_CONFIG = {
     fieldOfView: 78,
     near: 0.1,
     far: 100,
-    // Bedroom floor (3.54 authored units × 1.25 runtime vertical scale) + eye height.
-    initialPosition: { x: 0.45, y: 6.075, z: -0.4 },
+    // GDD CP1: Bedroom spawn.
+    initialPosition: { x: -3.55, y: 2.2, z: 2.05 },
   },
   renderer: {
     maxPixelRatio: 1.5,

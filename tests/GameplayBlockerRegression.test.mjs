@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import ts from 'typescript';
+
+const compile = async (relativePath, replacements = []) => {
+  const source = await readFile(new URL(relativePath, import.meta.url), 'utf8');
+  let { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      verbatimModuleSyntax: true,
+    },
+  });
+  for (const [specifier, url] of replacements) {
+    outputText = outputText.replaceAll(`'${specifier}'`, JSON.stringify(url));
+  }
+  return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
+};
+
+const threeUrl = import.meta.resolve('three');
+const builderUrl = await compile('../src/world/MansionInteriorBuilder.ts', [['three', threeUrl]]);
+const collisionUrl = await compile('../src/systems/Collision.ts', [
+  ['../world/HouseLayout', await compile('../src/world/HouseLayout.ts')],
+  ['./CollisionMath', await compile('../src/systems/CollisionMath.ts')],
+  ['three', threeUrl],
+  ['three/addons/math/Capsule.js', import.meta.resolve('three/addons/math/Capsule.js')],
+  ['three/addons/math/Octree.js', import.meta.resolve('three/addons/math/Octree.js')],
+]);
+const puzzleUrl = await compile('../src/systems/Puzzle.ts');
+const keypadUrl = await compile('../src/ui/KeypadUI.ts', [['../systems/Puzzle', puzzleUrl]]);
+const flashlightUrl = await compile('../src/game/FlashlightRig.ts', [['three', threeUrl]]);
+const pointerLockStubUrl = `data:text/javascript;base64,${Buffer.from(
+  'export class PointerLockControls { constructor(camera, domElement) { this.camera = camera; this.domElement = domElement; this.isLocked = false; } lock() { this.isLocked = true; } unlock() { this.isLocked = false; } dispose() {} }',
+).toString('base64')}`;
+const controlsUrl = await compile('../src/game/Controls.ts', [
+  ['three', threeUrl],
+  ['three/addons/controls/PointerLockControls.js', pointerLockStubUrl],
+]);
+const [{ buildMansionInterior }, { CollisionSystem }, { PuzzleSystem }, { KeypadUI }, { FlashlightRig }, { Controls }, THREE] =
+  await Promise.all([
+    import(builderUrl), import(collisionUrl), import(puzzleUrl), import(keypadUrl), import(flashlightUrl), import(controlsUrl), import(threeUrl),
+  ]);
+
+const installCanvasStub = () => {
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', font: '',
+        fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+      }),
+    }),
+  };
+};
+
+test('flashlight pickup reveals a held model and F-toggle controls a scene-reachable SpotLight', () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(camera);
+  const rig = new FlashlightRig(camera);
+  assert.equal(rig.model.visible, false);
+  assert.equal(rig.light.visible, false);
+  assert.equal(rig.toggle(), false, 'beam must stay off until flashlight is owned');
+
+  rig.setOwned(true);
+  assert.equal(rig.model.visible, true);
+  assert.equal(rig.model.rotation.x, 0, 'flashlight body points along the camera forward axis');
+  assert.equal(rig.light.castShadow, false, 'avoid a costly moving spotlight shadow map');
+  assert.equal(rig.toggle(), true);
+  assert.equal(rig.light.visible, true);
+  assert.equal(rig.toggle(), false);
+  assert.equal(rig.light.visible, false);
+  const sceneNodes = [];
+  scene.traverse((node) => sceneNodes.push(node));
+  assert.ok(sceneNodes.includes(rig.light), 'beam must be in the rendered scene graph');
+  assert.ok(sceneNodes.includes(rig.model), 'held flashlight mesh must be in the rendered scene graph');
+});
+
+test('Controls delivers a single F press and clears it while gameplay input is locked', () => {
+  const windowHandlers = new Map();
+  globalThis.window = {
+    addEventListener: (type, callback) => windowHandlers.set(type, callback),
+    removeEventListener: (type) => windowHandlers.delete(type),
+  };
+  const canvas = { title: '', addEventListener() {}, removeEventListener() {} };
+  const controls = new Controls(new THREE.PerspectiveCamera(), canvas);
+  const dispatch = (repeat = false) => windowHandlers.get('keydown')({
+    code: 'KeyF', repeat, preventDefault() {},
+  });
+
+  dispatch();
+  assert.equal(controls.consumeFlashlightPressed(), true);
+  dispatch(true);
+  assert.equal(controls.consumeFlashlightPressed(), false);
+  dispatch();
+  controls.setGameplayInputLocked(true);
+  assert.equal(controls.consumeFlashlightPressed(), false);
+  controls.dispose();
+});
+
+test('all runtime hiding exits are clear for the actual standing player capsule', () => {
+  installCanvasStub();
+  const mansion = new THREE.Group();
+  mansion.userData.exteriorOnly = true;
+  buildMansionInterior(mansion, new THREE.Vector3(1, 1, 1));
+  mansion.updateMatrixWorld(true);
+  const collision = new CollisionSystem(false);
+  collision.setModelRoot(mansion);
+
+  const formerBedroomExit = new THREE.Vector3(-3.35, 4.75, -4.35);
+  assert.equal(collision.isModelPositionClear(formerBedroomExit), false,
+    'previous Bedroom Wardrobe exit should reproduce its collision with the bed');
+
+  for (const name of ['Bedroom Wardrobe', 'Hallway Cabinet', 'Storage Cover']) {
+    const spot = mansion.getObjectByName(name);
+    assert.ok(spot, `${name} should exist`);
+    const exit = spot.userData.hideExitPosition;
+    assert.ok(exit, `${name} should define an exit position`);
+    assert.equal(collision.isModelPositionClear(exit), true,
+      `${name} exit intersects at ${exit.toArray()}`);
+    const moved = collision.movePlayerInModel(exit, new THREE.Vector3(0.12, 0, 0), 1.65);
+    assert.ok(moved.x > exit.x + 0.05,
+      `${name} exit did not restore clear player movement: ${moved.toArray()}`);
+  }
+});
+
+class FakeElement {
+  children = [];
+  handlers = new Map();
+  hidden = false;
+  disabled = false;
+  value = '';
+  textContent = '';
+  append(...children) { this.children.push(...children); }
+  setAttribute() {}
+  addEventListener(type, callback) { this.handlers.set(type, callback); }
+  focus() {}
+  remove() {}
+}
+
+test('correct keypad code opens the door and releases gameplay input synchronously', () => {
+  const documentHandlers = new Map();
+  const body = new FakeElement();
+  globalThis.document = {
+    body,
+    createElement: () => new FakeElement(),
+    addEventListener: (type, callback) => documentHandlers.set(type, callback),
+    removeEventListener: (type) => documentHandlers.delete(type),
+  };
+  globalThis.window = { setInterval: () => 1, clearInterval() {} };
+
+  const puzzle = new PuzzleSystem();
+  let doorOpen = false;
+  let inputLocked = false;
+  const keypad = new KeypadUI(puzzle, (code) => {
+    const result = puzzle.submitCode(code);
+    if (result === 'correct') doorOpen = true;
+    return result;
+  }, (locked) => { inputLocked = locked; });
+  keypad.open();
+  assert.equal(inputLocked, true);
+
+  const sendKey = (key, code) => documentHandlers.get('keydown')({
+    key,
+    code,
+    preventDefault() {},
+  });
+  for (const digit of '8714') sendKey(digit, `Digit${digit}`);
+  const submitTime = performance.now();
+  sendKey('Enter', 'Enter');
+  const responseTime = performance.now() - submitTime;
+
+  assert.equal(doorOpen, true);
+  assert.equal(inputLocked, false);
+  assert.equal(body.children[0].hidden, true);
+  assert.ok(responseTime < 25, `synchronous keypad response took ${responseTime.toFixed(2)} ms`);
+  keypad.dispose();
+});
