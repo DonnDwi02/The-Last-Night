@@ -30,12 +30,9 @@ const collisionUrl = await compile('../src/systems/Collision.ts', [
 const puzzleUrl = await compile('../src/systems/Puzzle.ts');
 const keypadUrl = await compile('../src/ui/KeypadUI.ts', [['../systems/Puzzle', puzzleUrl]]);
 const flashlightUrl = await compile('../src/game/FlashlightRig.ts', [['three', threeUrl]]);
-const pointerLockStubUrl = `data:text/javascript;base64,${Buffer.from(
-  'export class PointerLockControls { constructor(camera, domElement) { this.camera = camera; this.domElement = domElement; this.isLocked = false; } lock() { this.isLocked = true; } unlock() { this.isLocked = false; } dispose() {} }',
-).toString('base64')}`;
 const controlsUrl = await compile('../src/game/Controls.ts', [
   ['three', threeUrl],
-  ['three/addons/controls/PointerLockControls.js', pointerLockStubUrl],
+  ['three/addons/controls/PointerLockControls.js', import.meta.resolve('three/addons/controls/PointerLockControls.js')],
 ]);
 const [{ buildMansionInterior }, { CollisionSystem }, { PuzzleSystem }, { KeypadUI }, { FlashlightRig }, { Controls }, THREE] =
   await Promise.all([
@@ -84,7 +81,8 @@ test('Controls delivers a single F press and clears it while gameplay input is l
     addEventListener: (type, callback) => windowHandlers.set(type, callback),
     removeEventListener: (type) => windowHandlers.delete(type),
   };
-  const canvas = { title: '', addEventListener() {}, removeEventListener() {} };
+  globalThis.document = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), { ownerDocument: document });
   const controls = new Controls(new THREE.PerspectiveCamera(), canvas);
   const dispatch = (repeat = false) => windowHandlers.get('keydown')({
     code: 'KeyF', repeat, preventDefault() {},
@@ -177,4 +175,37 @@ test('correct keypad code opens the door and releases gameplay input synchronous
   assert.equal(body.children[0].hidden, true);
   assert.ok(responseTime < 25, `synchronous keypad response took ${responseTime.toFixed(2)} ms`);
   keypad.dispose();
+});
+
+test('pointer capture ignores a synthetic origin jump and clears motion on unlock', () => {
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), {
+    ownerDocument: document,
+    requestPointerLock() {
+      document.pointerLockElement = canvas;
+      document.dispatchEvent(new Event('pointerlockchange'));
+    },
+  });
+  document.exitPointerLock = () => {
+    document.pointerLockElement = null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  };
+  const camera = new THREE.PerspectiveCamera();
+  camera.rotation.set(0, Math.PI, 0, 'YXZ');
+  const controls = new Controls(camera, canvas);
+  canvas.dispatchEvent(Object.assign(new Event('click'), { clientX: 450, clientY: 265 }));
+  const move = (movementX, movementY) =>
+    document.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY }));
+  const initial = camera.quaternion.clone();
+  move(-450, -265);
+  assert.ok(camera.quaternion.angleTo(initial) < 1e-7);
+  move(55, 35);
+  assert.ok(camera.quaternion.angleTo(initial) > 0.1);
+  assert.ok(Math.abs(camera.rotation.z) < 1e-8);
+  window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
+  assert.equal(controls.forwardAxis, 1);
+  document.exitPointerLock();
+  assert.equal(controls.forwardAxis, 0);
+  controls.dispose();
 });

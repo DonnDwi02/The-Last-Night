@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildMansionInterior } from './MansionInteriorBuilder';
+import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
 
 export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion%20(1).glb';
 
@@ -33,8 +33,6 @@ const COLLISION_NAME_PATTERN = /wall|partition|door/i;
 const NON_COLLISION_NAME_PATTERN = /floor|roof|furniture|lamp|picture|frame|handle|grass|tree|window|trim|board|panel|cabinet|sofa|table|chair|bed|wardrobe|shelf|box|crate/i;
 const WALKABLE_SURFACE_PATTERN =
   /ground floor interior|upper floor bedroom interior|third floor interior slab|fourth floor interior slab|interior.*floor|landscape_mat_stone_dirty|runtime floor|staircase .* step|broad entrance stair|runtime staircase/i;
-const AUTHORED_MANSION_NODES = /^(Exterior_Walls|Exterior_Details|Exterior_Roofs|B1_Entrance|B1_Prison|B2_Source|D4_Stair|B1_Vault|B2_Tunnel|B2_Cavern|L1_Hall|L2_Hall|L1_Architecture|L2_Architecture|L1_West|L1_East|L2_West|L2_East)$/;
-
 /** Loads the partner GLB and applies runtime-only gameplay adaptations. */
 export class MansionModelLoader {
   private readonly loader = new GLTFLoader();
@@ -55,8 +53,8 @@ export class MansionModelLoader {
           const colliders: ModelCollider[] = [];
           const walkableSurfaces: THREE.Mesh[] = [...generatedSurfaces];
           if (authoredMansion) {
-            // Its rooms, stairs, and exterior are already authored in the GLB.
-            // Do not lay the old four-floor runtime mansion over this asset.
+            doors.push(...bindPrisonStart(gltf.scene));
+            interactiveNodes.set('mainExit', doors[1]);
           } else if (gltf.scene.userData.exteriorOnly) {
             // Preserve the source facade proportions and extend its rear wing
             // to produce a true 10 × 12 m footprint without stretching it.
@@ -81,19 +79,18 @@ export class MansionModelLoader {
             if ((object as THREE.Mesh).isMesh) {
               const mesh = object as THREE.Mesh;
               meshes.push(mesh);
-              if (gltf.scene.userData.exteriorOnly) {
+              if (!authoredMansion && gltf.scene.userData.exteriorOnly) {
                 // Keep Octree construction limited to the building shell.
                 // Grass, roof trim, props, and the yard are visual detail.
                 mesh.userData.collisionEligible =
                   mesh.userData.collisionEligible === true ||
-                  (authoredMansion
-                    ? AUTHORED_MANSION_NODES.test(mesh.name)
-                    : /^(Walls|Entrance)_/i.test(mesh.name));
+                  /^(Walls|Entrance)_/i.test(mesh.name);
               }
               mesh.receiveShadow = true;
               const bounds = new THREE.Box3().setFromObject(mesh);
               const size = bounds.getSize(new THREE.Vector3());
               mesh.castShadow =
+                (!authoredMansion || !/^(Grounds|Exterior_Details|Sky)/.test(mesh.name)) &&
                 Math.max(size.x, size.y, size.z) > 0.8 &&
                 size.y > 0.3 &&
                 !/grass|branch|picket|window|stain|trim|rail/i.test(mesh.name);
@@ -124,11 +121,10 @@ export class MansionModelLoader {
               }
             }
             if (
-              (/door/i.test(object.name) || (authoredMansion && object.name === 'LUX.Pintu')) &&
+              !authoredMansion && /door/i.test(object.name) &&
               !/frame|handle|panel|wardrobe|cabinet/i.test(object.name) &&
               (object.userData.locked === true ||
-                /locked|keypad|bedroom|main.?exit|storage|entrance door/i.test(object.name) ||
-                (authoredMansion && object.name === 'LUX.Pintu'))
+                /locked|keypad|bedroom|main.?exit|storage|entrance door/i.test(object.name))
             ) {
               doors.push(object);
             }
@@ -136,12 +132,6 @@ export class MansionModelLoader {
               if (!interactiveNodes.has(id) && pattern.test(object.name)) {
                 interactiveNodes.set(id, object);
               }
-            }
-            if (authoredMansion && !interactiveNodes.has('bedroomDoor') && object.name === 'LUX.L2.Kamar utama') {
-              interactiveNodes.set('bedroomDoor', object);
-            }
-            if (authoredMansion && !interactiveNodes.has('mainExit') && object.name === 'LUX.Pintu') {
-              interactiveNodes.set('mainExit', object);
             }
           });
           resolve({
@@ -175,28 +165,31 @@ export class MansionModelLoader {
     // Keep collision generation focused on the building; the GLB also contains
     // a large ground plane, sky, and distant environment props.
     root.userData.exteriorOnly = true;
-    for (const hiddenName of ['Sky__sky', 'Grounds__ground', 'Grounds__stone']) {
-      const environment = root.getObjectByName(hiddenName);
-      if (environment) {
-        environment.visible = false;
-        environment.layers.disable(0);
-      }
-    }
-
+    const sky = root.getObjectByName('Sky__sky');
+    if (sky) sky.visible = false;
     const walkable: THREE.Mesh[] = [];
-    root.traverse((object) => {
-      if (!(object as THREE.Mesh).isMesh) return;
-      const mesh = object as THREE.Mesh;
-      if (/^(L1_Hall|L2_Hall|L1_Architecture|L2_Architecture|D4_Stair)$/.test(mesh.name)) {
-        mesh.layers.enable(1);
-        walkable.push(mesh);
-      }
+    // Each named glTF node contains multiple material primitives. Match the
+    // parent, then select solid structure separately from tread tops and decor.
+    root.children.forEach((section) => {
+      section.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const mat = object.material.name;
+        const zone = section.name;
+        object.userData.collisionEligible =
+          (zone === 'B1_Prison' && ['stone', 'concrete', 'planks'].includes(mat)) ||
+          (/^L[12]_Architecture$/.test(zone) && mat === 'siding');
+        const surface =
+          (/^Grounds__/.test(zone)) ||
+          (zone === 'B1_Prison' && ['concrete', 'tile'].includes(mat)) ||
+          (zone === 'B1_Entrance' && mat === 'concrete') ||
+          (zone === 'Exterior_Details' && ['planks', 'stone'].includes(mat)) ||
+          (zone === 'Porch' && mat === 'tile') ||
+          (/^L[12]_(Architecture|Hall)$/.test(zone) && ['planks', 'tile'].includes(mat)) ||
+          (zone === 'D4_Stair' && mat === 'tile') ||
+          (zone === 'B2_Source' && ['concrete', 'stone'].includes(mat));
+        if (surface) walkable.push(object);
+      });
     });
-
-    // The supplied model is authored around the origin with its front entry on
-    // +Z. Start just outside that entry instead of at the old greybox bedroom.
-    // The authored first-floor deck is at about Y=1.25; spawn uses eye height.
-    root.userData.playerSpawnPosition = new THREE.Vector3(0, 2.9, 15.5);
     return walkable;
   }
 

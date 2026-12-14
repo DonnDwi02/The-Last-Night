@@ -2,6 +2,29 @@
 
 Last reviewed: 2026-12-14
 
+## Current — Play Mode camera and gameplay audit
+
+See [audit and before/after evidence](PLAY_MODE_AUDIT.md) and [roadmap](ROADMAP.md). Pre-load mouse input could leave roll in the XYZ camera after spawn and invalidate pitch on Save. Player now uses YXZ, resets the full view and moves by yaw. Also updated pointer capture, recovery below the map, Ghost pursuit and hiding, lamp transitions, latch audio and UI.
+
+Build, 9 test files and diff check passed. Chromium with normal frames and automated input reached the corridor from the cell via 8714. Assisted tests covered Save/Load in-page, three hiding places and respawn. Full Escape, rapid mouse recapture, B2, side collisions, real chase, audio and device performance remain open. Next run `npm run dev` and record the complete route from spawn via B1 crossing to the courtyard, L1, L2 and Escape, then repeat with reload. Verify using `npm run build`, `npm test` and `git diff --check`.
+
+Changed in this audit — src/core/Game.ts, src/game/{Player,Controls}.ts, src/systems/{GhostAI,Ambience}.ts, src/world/MansionAtmosphere.ts, src/ui/InteractionPrompt.ts, src/style.css, tests/{GameplayBlockerRegression,StairTraversal,Prison}.test.mjs, PLAY_MODE_AUDIT, ROADMAP, HANDOFF, DEVELOPMENT_STATUS and screenshots/upright. Existing uncommitted prison integration retained. No GLB or GDD changes. No commit.
+
+## Previous handoff — prison start and horror atmosphere
+
+- **Phase and latest work** — partner GLB integration and assisted QA. Start in B1 facing the locked cell gate. The old four-floor layout below is historical. See [evidence and manual route](TASK16_1_GAMEPLAY_REFINEMENT_REPORT.md) and [roadmap](ROADMAP.md).
+- **State** — active asset is `The_Last_Night_Mansion (1).glb`. Reuse 8714, original IDs, inventory and Escape conditions. CP1 is the prison. Temporary bindings put Fuse and panel in L1 foyer, Master Key and CP2 on L2 landing and Main Exit on the garden path. Kitchen and B2 optional. Save layout mismatch falls back to checkpoints.
+- **Changed files** — src/core/Game.ts, src/world/{MansionInteriorBuilder,MansionModelLoader,MansionAtmosphere,Scene}.ts, src/systems/{Ambience,Collision,GameSave,GhostAI,Interaction}.ts, tests/{GameSave,Prison,StairTraversal}.test.mjs, this handoff, DEVELOPMENT_STATUS, ROADMAP, TASK16_1_GAMEPLAY_REFINEMENT_REPORT and screenshots/prison. No GLB or GDD edits. No commit.
+- **Verification** — production build and GLB capsule route tested. Chromium captured assisted views and keypad interaction. See report for results. This does not certify a full campaign.
+- **Open** — review temporary placements with artist and Director. Full Ghost pursuit, B2, side paths, railings, monitor readability and audio mix remain UNKNOWN.
+- **Next action** — run `npm run dev`, click the canvas and record a normal New Game from the cell through the crossing to the outdoor stairs without flashlight, then proceed to the foyer, L2 and Escape. Repeat with Save/Load. Verify with `npm run build`, `npm test` and `git diff --check`.
+
+---
+
+# Historical handoffs through TASK 16
+
+The following sections describe earlier revisions. Current asset, priorities and next steps are above.
+
 ## TASK 16 — Critical Gameplay Blocker Investigation & Fix
 
 Source fixes and automated verification completed; browser verification unavailable. Confirmed the camera-mounted SpotLight was outside the rendered scene graph and no held flashlight mesh existed; added a scene-reachable flashlight rig and connected pickup/F state. Confirmed the old Bedroom Wardrobe exit landed in the bed and there was no capsule clearance check; moved hiding exits and added Octree capsule validation. Confirmed the Floor 2/3 north stair openings were centered over the stairwell shaft, and the previous test bypassed Bedroom A and those landings; moved both openings onto the north landing and added a spawn-to-Floor-1 route regression. Confirmed the keypad already opened synchronously, while a 150 ms keypad/input lock remained; success now closes synchronously. `npm run build`, `npm test` (8 files), and `git diff --check` pass. No browser executable/automation was available, so actual beam rendering, visual stair discovery, and manual gameplay remain UNKNOWN. See `docs/ai/TASK16_GAMEPLAY_BLOCKER_FIX_REPORT.md`.
