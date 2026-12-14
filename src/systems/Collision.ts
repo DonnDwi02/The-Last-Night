@@ -243,6 +243,13 @@ export class CollisionSystem {
       if (geometry !== mesh.geometry) geometry.dispose();
     }
 
+    // Large coplanar GLB faces otherwise get copied down to millimetre-sized
+    // cells. Keep six subdivisions and the same exact triangle narrow phase.
+    if (this.modelRoot?.userData.authoredMansion && meshes.length > 1) {
+      octree.calcBox();
+      octree.split(Math.max(0, octree.maxLevel - 5));
+      return octree;
+    }
     return octree.build();
   }
 

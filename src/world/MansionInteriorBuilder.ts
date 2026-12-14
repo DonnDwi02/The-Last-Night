@@ -62,29 +62,7 @@ export function buildMansionInterior(
   const collisionMeshes: THREE.Mesh[] = [];
   const stairSurfaceMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
-  const box = (
-    name: string,
-    mat: THREE.Material,
-    width: number,
-    height: number,
-    depth: number,
-    x: number,
-    y: number,
-    z: number,
-    options: { collision?: boolean; walkable?: boolean; castShadow?: boolean } = {},
-  ): THREE.Mesh => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
-    mesh.name = name;
-    mesh.position.set(x, y, z);
-    mesh.castShadow = options.castShadow ?? height > 0.32;
-    mesh.receiveShadow = true;
-    mesh.userData.collisionEligible = options.collision ?? true;
-    root.add(mesh);
-    if (options.collision !== false) collisionMeshes.push(mesh);
-    if (options.walkable) walkable.push(mesh);
-    return mesh;
-  };
-  Object.assign(box, { __root: root });
+  const box = createBox(root, walkable, collisionMeshes);
 
   for (let stepIndex = 0; stepIndex < 3; stepIndex += 1) {
     const top = 0.66 - stepIndex * 0.1;
@@ -585,11 +563,11 @@ function addClue(root: THREE.Group, name: string, heading: string, text: string,
   root.add(clue);
 }
 
-function addKeypad(root: THREE.Group, x: number, y: number, z: number, m: Record<string, THREE.Material>): void {
+function addKeypad(root: THREE.Group, x: number, y: number, z: number, m: Record<string, THREE.Material>, rotation = -Math.PI / 2): void {
   const keypad = new THREE.Group();
   keypad.name = 'Keypad';
   keypad.position.set(x, y, z);
-  keypad.rotation.y = -Math.PI / 2;
+  keypad.rotation.y = rotation;
   const face = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.38, 0.08), m.metal);
   face.name = 'Bedroom keypad face';
   face.userData.collisionEligible = false;
@@ -679,4 +657,92 @@ function rootAdd<T extends THREE.Object3D>(box: unknown, object: T): T {
   const root = (box as { __root?: THREE.Group }).__root;
   root?.add(object);
   return object;
+}
+
+function createBox(root: THREE.Group, walkable: THREE.Mesh[], collisionMeshes: THREE.Mesh[]) {
+  const box = (
+    name: string,
+    mat: THREE.Material,
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    options: { collision?: boolean; walkable?: boolean; castShadow?: boolean } = {},
+  ): THREE.Mesh => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    mesh.castShadow = options.castShadow ?? height > 0.32;
+    mesh.receiveShadow = true;
+    mesh.userData.collisionEligible = options.collision ?? true;
+    root.add(mesh);
+    if (options.collision !== false) collisionMeshes.push(mesh);
+    if (options.walkable) walkable.push(mesh);
+    return mesh;
+  };
+  Object.assign(box, { __root: root });
+
+  return box;
+}
+
+// The partner GLB has baked rooms and props but no independently usable game nodes.
+export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
+  const box = createBox(root, [], []);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x433326, roughness: 0.89 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x565d5b, roughness: 0.55 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xddac61, emissive: 0x442509 });
+  const materials = { wood, darkWood: wood, metal, brass };
+  const floor = -4.5;
+  const spawn = new THREE.Vector3(-17.6, floor + 1.65, -3.55);
+  root.userData.playerSpawnPosition = spawn;
+  root.userData.checkpoints = { bedroom: spawn.clone(), storage: new THREE.Vector3(0, 6.39, 3.5) };
+  root.userData.floorHeights = [-9, floor, 0, 1.27, 4.74];
+  root.userData.roomBounds = {
+    'Storage Room': { minX: -2.8, maxX: 2.8, minZ: 2.4, maxZ: 6.4, minY: 4.74, maxY: 7.75 },
+  };
+
+  // Keep save and puzzle IDs stable while presenting the first door as a cell gate.
+  const gate = addDoor(root, box, 'Bedroom Door', -17.61, floor, -1.3, materials, 0);
+  gate.userData.isBedroomDoor = gate.userData.locked = true;
+  addKeypad(root, -17.61, floor + 1.42, -1.42, materials, Math.PI);
+  const keypad = root.getObjectByName('Keypad')!;
+  const glow = new THREE.MeshBasicMaterial({ color: 0xb3d8cb });
+  for (let key = 0; key < 12; key++) {
+    const button = box('Keypad button', glow, 0.038, 0.03, 0.01,
+      (key % 3 - 1) * 0.065, 0.065 - Math.floor(key / 3) * 0.061, 0.043, { collision: false });
+    keypad.add(button);
+  }
+  keypad.add(box('Keypad display', glow, 0.17, 0.035, 0.01, 0, 0.137, 0.043, { collision: false }));
+  for (const x of [-19.0, -16.44]) {
+    const bars = box('Fixed cell bars', metal, 1.34, 3.6, 0.07, x, floor + 1.8, -1.3);
+    bars.visible = false;
+  }
+  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -19.25, -3, -2.5, brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -19.25, -3, -3.55, brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -19.25, -3, -4.6, brass, Math.PI / 2);
+  box('Cell shelf', wood, 0.4, 0.09, 1.35, -16.12, -3.54, -2.7);
+  addObjective(box, 'Flashlight', -16.2, -3.44, -2.5, metal, 0.24, 0.1, 0.1);
+  addObjective(box, 'Stun Device', -16.2, -3.44, -3, brass, 0.2, 0.1, 0.12);
+
+  // Use the existing paired foyer consoles on L1 and the landing cabinet on L2.
+  addObjective(box, 'Fuse', -2.25, 2.25, 5.8, brass, 0.32, 0.12, 0.12);
+  addObjective(box, 'Master Key', 2.1, 5.09, 5.38, brass, 0.24, 0.08, 0.13);
+  addObjective(box, 'Fuse Panel', 1.65, 2.75, 6.39, metal, 0.64, 0.9, 0.2);
+  const exit = addDoor(root, box, 'Main Exit Door', 0, 0.05, 24, materials, 0);
+  exit.userData.isMainExit = true;
+  for (const x of [-1, 1]) {
+    box('Exit pillar', metal, 0.24, 2.5, 0.4, x, 1.25, 24);
+    box('Exit cap', brass, 0.32, 0.12, 0.46, x, 2.55, 24);
+  }
+  for (const [name, x, y, z, exitX] of [
+    ['Bedroom Wardrobe', -16.5, floor, -4.8, -17.6],
+    ['Hallway Cabinet', -2.48, 1.27, 4.48, -1.35],
+    ['Storage Cover', -2.45, 4.74, 3.6, -1.25],
+  ] as const) {
+    addHideSpot(root, box, name, x, y, z, materials);
+    root.getObjectByName(name)!.userData.hideExitPosition = new THREE.Vector3(exitX, y + 1.65, z);
+  }
+  return [gate, exit];
 }

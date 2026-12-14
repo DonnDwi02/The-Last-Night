@@ -46,7 +46,7 @@ export class InteractionSystem {
 
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.screenCenter, this.camera);
-    const roots = [...this.interactables.keys()];
+    const roots = [...this.interactables.keys()].filter((root) => root.visible);
     const intersections = this.raycaster.intersectObjects(roots, true);
 
     for (const intersection of intersections) {

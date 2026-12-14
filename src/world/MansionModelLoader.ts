@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildMansionInterior } from './MansionInteriorBuilder';
+import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
 
-export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion_HD.glb';
+export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion%20(1).glb';
 
 export interface MansionModelResult {
   readonly root: THREE.Group;
@@ -33,7 +33,6 @@ const COLLISION_NAME_PATTERN = /wall|partition|door/i;
 const NON_COLLISION_NAME_PATTERN = /floor|roof|furniture|lamp|picture|frame|handle|grass|tree|window|trim|board|panel|cabinet|sofa|table|chair|bed|wardrobe|shelf|box|crate/i;
 const WALKABLE_SURFACE_PATTERN =
   /ground floor interior|upper floor bedroom interior|third floor interior slab|fourth floor interior slab|interior.*floor|landscape_mat_stone_dirty|runtime floor|staircase .* step|broad entrance stair|runtime staircase/i;
-
 /** Loads the partner GLB and applies runtime-only gameplay adaptations. */
 export class MansionModelLoader {
   private readonly loader = new GLTFLoader();
@@ -44,13 +43,19 @@ export class MansionModelLoader {
         url,
         (gltf) => {
           gltf.scene.updateMatrixWorld(true);
-          const generatedSurfaces = this.createPlayableStairwells(gltf.scene);
+          const authoredMansion = this.isAuthoredMansion(gltf.scene);
+          const generatedSurfaces = authoredMansion
+            ? this.configureAuthoredMansion(gltf.scene)
+            : this.createPlayableStairwells(gltf.scene);
           const meshes: THREE.Mesh[] = [];
           const interactiveNodes = new Map<string, THREE.Object3D>();
           const doors: THREE.Object3D[] = [];
           const colliders: ModelCollider[] = [];
           const walkableSurfaces: THREE.Mesh[] = [...generatedSurfaces];
-          if (gltf.scene.userData.exteriorOnly) {
+          if (authoredMansion) {
+            doors.push(...bindPrisonStart(gltf.scene));
+            interactiveNodes.set('mainExit', doors[1]);
+          } else if (gltf.scene.userData.exteriorOnly) {
             // Preserve the source facade proportions and extend its rear wing
             // to produce a true 10 × 12 m footprint without stretching it.
             const uniformScale = 10 / 8.24;
@@ -74,7 +79,7 @@ export class MansionModelLoader {
             if ((object as THREE.Mesh).isMesh) {
               const mesh = object as THREE.Mesh;
               meshes.push(mesh);
-              if (gltf.scene.userData.exteriorOnly) {
+              if (!authoredMansion && gltf.scene.userData.exteriorOnly) {
                 // Keep Octree construction limited to the building shell.
                 // Grass, roof trim, props, and the yard are visual detail.
                 mesh.userData.collisionEligible =
@@ -85,10 +90,15 @@ export class MansionModelLoader {
               const bounds = new THREE.Box3().setFromObject(mesh);
               const size = bounds.getSize(new THREE.Vector3());
               mesh.castShadow =
+                (!authoredMansion || !/^(Grounds|Exterior_Details|Sky)/.test(mesh.name)) &&
                 Math.max(size.x, size.y, size.z) > 0.8 &&
                 size.y > 0.3 &&
                 !/grass|branch|picket|window|stain|trim|rail/i.test(mesh.name);
-              if (mesh.visible && WALKABLE_SURFACE_PATTERN.test(mesh.name)) {
+              if (
+                mesh.visible &&
+                (WALKABLE_SURFACE_PATTERN.test(mesh.name) ||
+                  (authoredMansion && /^(L1_Hall|L2_Hall|L1_Architecture|L2_Architecture|D4_Stair)$/i.test(mesh.name)))
+              ) {
                 if (!walkableSurfaces.includes(mesh)) walkableSurfaces.push(mesh);
               }
               if (
@@ -111,7 +121,7 @@ export class MansionModelLoader {
               }
             }
             if (
-              /door/i.test(object.name) &&
+              !authoredMansion && /door/i.test(object.name) &&
               !/frame|handle|panel|wardrobe|cabinet/i.test(object.name) &&
               (object.userData.locked === true ||
                 /locked|keypad|bedroom|main.?exit|storage|entrance door/i.test(object.name))
@@ -139,6 +149,50 @@ export class MansionModelLoader {
     });
   }
 
+  private isAuthoredMansion(root: THREE.Group): boolean {
+    let hasFirstFloor = false;
+    let hasSecondFloor = false;
+    root.traverse((object) => {
+      if (object.name === 'L1_Architecture') hasFirstFloor = true;
+      if (object.name === 'L2_Architecture') hasSecondFloor = true;
+    });
+    return hasFirstFloor && hasSecondFloor;
+  }
+
+  /** Preserve the new asset's authored house and prepare only gameplay metadata. */
+  private configureAuthoredMansion(root: THREE.Group): THREE.Mesh[] {
+    root.userData.authoredMansion = true;
+    // Keep collision generation focused on the building; the GLB also contains
+    // a large ground plane, sky, and distant environment props.
+    root.userData.exteriorOnly = true;
+    const sky = root.getObjectByName('Sky__sky');
+    if (sky) sky.visible = false;
+    const walkable: THREE.Mesh[] = [];
+    // Each named glTF node contains multiple material primitives. Match the
+    // parent, then select solid structure separately from tread tops and decor.
+    root.children.forEach((section) => {
+      section.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const mat = object.material.name;
+        const zone = section.name;
+        object.userData.collisionEligible =
+          (zone === 'B1_Prison' && ['stone', 'concrete', 'planks'].includes(mat)) ||
+          (/^L[12]_Architecture$/.test(zone) && mat === 'siding');
+        const surface =
+          (/^Grounds__/.test(zone)) ||
+          (zone === 'B1_Prison' && ['concrete', 'tile'].includes(mat)) ||
+          (zone === 'B1_Entrance' && mat === 'concrete') ||
+          (zone === 'Exterior_Details' && ['planks', 'stone'].includes(mat)) ||
+          (zone === 'Porch' && mat === 'tile') ||
+          (/^L[12]_(Architecture|Hall)$/.test(zone) && ['planks', 'tile'].includes(mat)) ||
+          (zone === 'D4_Stair' && mat === 'tile') ||
+          (zone === 'B2_Source' && ['concrete', 'stone'].includes(mat));
+        if (surface) walkable.push(object);
+      });
+    });
+    return walkable;
+  }
+
   /** Build matching stair openings/flights at runtime; the source GLB stays intact. */
   private createPlayableStairwells(root: THREE.Group): THREE.Mesh[] {
     const floorNames = [
@@ -149,7 +203,9 @@ export class MansionModelLoader {
     ];
     const floorMeshes = new Map<string, THREE.Mesh>();
     const oldStairMeshes: THREE.Mesh[] = [];
+    let hasNewInteriorLayout = false;
     root.traverse((object) => {
+      if (/^(L1|L2)_Architecture$/.test(object.name)) hasNewInteriorLayout = true;
       if (!(object as THREE.Mesh).isMesh) return;
       const mesh = object as THREE.Mesh;
       if (floorNames.includes(mesh.name) || /interior.*floor/i.test(mesh.name)) {
@@ -162,6 +218,15 @@ export class MansionModelLoader {
         oldStairMeshes.push(mesh);
       }
     });
+
+    // The replacement GLB has a furnished two-level interior (L1/L2), rather
+    // than the four individually named floor slabs used by the previous asset.
+    // Keep its own architecture and stairs instead of treating it as an
+    // exterior-only showcase and building a second shell around it.
+    if (hasNewInteriorLayout) {
+      root.userData.exteriorOnly = false;
+      return [];
+    }
 
     const floors = floorNames.map((name) => floorMeshes.get(name));
     if (floors.some((floor) => !floor)) {
@@ -515,7 +580,8 @@ export class MansionModelLoader {
   }
 
   private addRoomLight(root: THREE.Group, index: number, floorY: number): void {
-    const light = new THREE.PointLight(0xffc184, 13, 7.5, 2);
+    // Keep the rooms dim; Scene.updateEffects adds the irregular flicker.
+    const light = new THREE.PointLight(0xffa45f, 5.2, 6.2, 2);
     light.name = `Interior room light ${index + 1}`;
     light.position.set(-0.5, floorY + 2.05, -0.65);
     root.add(light);

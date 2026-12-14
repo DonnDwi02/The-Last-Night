@@ -14,6 +14,7 @@ export interface Vector3Save {
 }
 
 export interface GameSaveData {
+  readonly layout?: 'prison';
   readonly version: typeof GAME_SAVE_VERSION;
   readonly savedAt: number;
   readonly player: {
@@ -72,7 +73,7 @@ function isFiniteNumber(value: unknown): value is number {
 function isVector(value: unknown): value is Vector3Save {
   if (!isRecord(value)) return false;
   return isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z) &&
-    Math.abs(value.x) <= 20 && value.y >= -2 && value.y <= 20 && Math.abs(value.z) <= 30;
+    Math.abs(value.x) <= 55 && value.y >= -9 && value.y <= 20 && Math.abs(value.z) <= 30;
 }
 
 /** Validate and copy plain JSON data before any runtime state is mutated. */
@@ -120,6 +121,7 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(value.layout === 'prison' ? { layout: 'prison' as const } : {}),
     savedAt: value.savedAt,
     player: {
       position: value.player.position === null ? null : {

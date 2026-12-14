@@ -243,3 +243,9 @@ canvas {
   color: #eee8dc;
   cursor: pointer;
 }
+
+/* Keep keypad controls reachable on short windows and landscape screens. */
+.keypad-dialog {
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+}

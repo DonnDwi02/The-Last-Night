@@ -1,3 +1,4 @@
+import { Ambience } from '../systems/Ambience';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
@@ -22,6 +23,7 @@ import {
 } from '../systems/GameSave';
 
 export class Game {
+  private readonly ambience = new Ambience();
   private readonly hud = document.createElement('aside');
   private readonly flashlight: FlashlightRig;
   private readonly saveGroundRay = new THREE.Raycaster();
@@ -71,6 +73,8 @@ export class Game {
     this.scene.instance.add(this.camera);
     this.flashlight = new FlashlightRig(this.camera);
     this.renderer = new Renderer(container, this.camera);
+    this.renderer.instance.domElement.addEventListener('click', this.ambience.start);
+    document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
     container.appendChild(this.hud);
     this.controls = new Controls(this.camera, this.renderer.instance.domElement);
@@ -87,7 +91,8 @@ export class Game {
         if (result === 'correct') {
           this.unlockActiveDoor();
           this.ghost?.activate();
-          this.showMessage('The Bedroom Unlocked', 'A sound moves somewhere in the hallway.');
+          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
+          this.updateHud();
         }
         return result;
       },
@@ -104,6 +109,8 @@ export class Game {
           .playerSpawnPosition as THREE.Vector3 | undefined;
         if (spawnPosition) {
           this.camera.position.copy(spawnPosition);
+          this.player.setView(this.prisonStart ? Math.PI : 0);
+          this.player.resetMotion();
         } else {
           const bedroomFloor = this.findModelNode(/upper floor bedroom interior/i);
           if (bedroomFloor) {
@@ -119,6 +126,7 @@ export class Game {
       });
       this.scene.instance.add(this.ghost.root);
       this.registerModelInteractions();
+      this.updateFloorIndicator();
       this.updateHud();
     });
   }
@@ -154,8 +162,15 @@ export class Game {
     this.clueFeedback.dispose();
     this.hud.remove();
     this.controls.dispose();
+    this.renderer.instance.domElement.removeEventListener('click', this.ambience.start);
+    document.removeEventListener('visibilitychange', this.updateAmbience);
+    this.ambience.dispose();
     this.renderer.dispose();
   }
+
+  private readonly updateAmbience = (): void => {
+    this.ambience.update(this.camera.position.y < 0, this.ended || document.hidden);
+  };
 
   private readonly renderFrame = (time: number): void => {
     if (!this.running) {
@@ -168,6 +183,7 @@ export class Game {
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
 
+    this.updateAmbience();
     if (this.ended) {
       this.renderer.render(this.scene.instance, this.camera);
       this.frameId = requestAnimationFrame(this.renderFrame);
@@ -175,8 +191,13 @@ export class Game {
     }
 
     if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
+    const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
+    if (floors?.length && this.camera.position.y < floors[0] - 2) {
+      this.returnToCheckpoint();
+      this.showMessage('Back at checkpoint', 'You fell outside the playable area.');
+    }
     this.updateFloorIndicator();
-    this.scene.updateEffects(this.currentDeltaTime);
+    this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
     this.updateStorageCheckpoint();
     this.safeRespawnTime = Math.max(0, this.safeRespawnTime - this.currentDeltaTime);
     if (this.ghost && this.safeRespawnTime === 0) {
@@ -193,13 +214,14 @@ export class Game {
       if (result.caught) this.handlePlayerCaught();
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
-    const interactionTarget = this.interaction.update();
-    this.interactionPrompt.update(interactionTarget);
+    const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
+    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot);
     if (this.controls.consumeInteractPressed()) {
       if (this.hiddenSpot) {
         const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
-        if (exit && this.collision.isModelPositionClear(exit)) {
+        if (exit && this.collision.isModelPositionClear(exit) && this.isSafeSavePosition(exit)) {
           this.camera.position.copy(exit);
+          this.player.resetMotion();
           this.hiddenSpot = undefined;
           this.showMessage('Hiding Place', 'You left the hiding place.');
         } else {
@@ -215,7 +237,7 @@ export class Game {
     }
     if (this.controls.consumeStunPressed()) {
       if (!this.inventory.has('Stun Device')) {
-        this.showMessage('Stun Device', 'Find the device in the Bedroom first.');
+        this.showMessage('Stun Device', 'Find the device near your starting point.');
       } else if (this.stunCooldown > 0) {
         this.showMessage('Stun Device Cooling', `${this.stunCooldown.toFixed(0)} seconds until ready.`);
       } else if (this.stunCharges > 0) {
@@ -244,7 +266,7 @@ export class Game {
       if (this.puzzle.isSolved) {
         this.unlockActiveDoor();
       } else {
-        this.keypad.setDoorName('Bedroom Door');
+        this.keypad.setDoorName(this.prisonStart ? 'Cell Door' : 'Bedroom Door');
         this.keypad.open();
       }
     };
@@ -332,11 +354,11 @@ export class Game {
         prompt: 'Press E to Install Fuse',
         onInteract: () => {
           if (!this.inventory.has('Fuse')) {
-            this.showMessage('Fuse Panel', 'Find the Fuse in the Living Room first.');
+            this.showMessage('Fuse Panel', this.prisonStart ? 'Find the Fuse on the foyer console.' : 'Find the Fuse in the Living Room first.');
             return;
           }
           this.fuseInstalled = true;
-          this.showMessage('Objective Updated', 'Fuse installed. Find the Master Key in Storage.');
+          this.showMessage('Objective Updated', this.prisonStart ? 'Fuse installed.' : 'Fuse installed. Find the Master Key in Storage.');
           this.updateHud();
         },
       });
@@ -349,10 +371,6 @@ export class Game {
         object: spot,
         prompt: 'Press E to Hide',
         onInteract: () => {
-          if (this.hiddenSpot === spot) {
-            this.hiddenSpot = undefined;
-            return;
-          }
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
           if (position) this.camera.position.copy(position);
           this.hiddenSpot = spot;
@@ -378,22 +396,36 @@ export class Game {
     if (!checkpoints?.storage) return;
     this.checkpoint.copy(checkpoints.storage);
     this.checkpointName = 'Storage Room';
-    this.showMessage('Checkpoint Reached', 'Storage Room checkpoint activated.');
+    this.showMessage('Checkpoint Reached', this.prisonStart ? 'L2 landing checkpoint activated.' : 'Storage Room checkpoint activated.');
     this.updateHud();
   }
 
   private updateFloorIndicator(): void {
     const levels = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (!levels?.length) return;
-    const feetY = this.camera.position.y - 1.65;
+    const feetY = this.camera.position.y - (this.controls.crouching ? 1.05 : 1.65);
     let floor = 1;
     for (let index = 0; index < levels.length; index += 1) {
       if (feetY >= levels[index] - 0.1) floor = index + 1;
     }
-    const label = `Floor ${floor}`;
+    const label = this.prisonStart
+      ? ['B2 · Tunnels', 'B1 · Prison', 'Courtyard', 'L1 · Mansion', 'L2 · Mansion'][floor - 1]
+      : `Floor ${floor}`;
     if (label === this.currentFloorLabel) return;
     this.currentFloorLabel = label;
     this.updateHud();
+  }
+
+  private get prisonStart(): boolean {
+    return this.scene.mansionModel?.userData.authoredMansion === true;
+  }
+
+  private prisonObjective(): string {
+    if (!this.puzzle.isSolved) return 'Unlock the cell • Find three clues';
+    if (this.camera.position.y < 0) return 'Take the prison stairs to the courtyard';
+    if (!this.inventory.has('Fuse')) return 'Find the Fuse on the left console in the L1 foyer';
+    if (!this.inventory.has('Master Key')) return 'Find the Master Key on the L2 landing';
+    return this.fuseInstalled ? 'Reach the gate at the end of the front path' : 'Install the Fuse by the L1 front door';
   }
 
   private updateHud(): void {
@@ -409,11 +441,13 @@ export class Game {
     objective.textContent = this.fuseInstalled
       ? 'Objective: Find the Master Key, then leave.'
       : 'Objective: Escape Bedroom • Find Fuse • Find Master Key';
+    if (this.prisonStart) objective.textContent = 'Objective: ' + this.prisonObjective();
     const inventory = document.createElement('span');
     inventory.textContent = `Inventory: ${items}`;
     const progress = document.createElement('span');
     progress.textContent = `${this.currentFloorLabel} • Clues: ${clues}/3 • Lives: ${this.lives} • Checkpoint: ${this.checkpointName}`;
     const light = document.createElement('span');
+    if (this.prisonStart) progress.textContent = progress.textContent.replace('Checkpoint: Bedroom', 'Checkpoint: Prison').replace('Checkpoint: Storage Room', 'Checkpoint: L2 landing');
     light.textContent = flashlight;
     const stun = document.createElement('span');
     stun.textContent = this.inventory.has('Stun Device')
@@ -489,6 +523,7 @@ export class Game {
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
+      ...(this.prisonStart ? { layout: 'prison' as const } : {}),
       savedAt: Date.now(),
       player: {
         position,
@@ -538,6 +573,10 @@ export class Game {
     this.ended = false;
     this.inventory.clear();
     data.inventory.forEach((item) => this.inventory.add(item));
+    for (const name of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
+      const item = model.getObjectByName(name);
+      if (item) item.visible = !this.inventory.has(name);
+    }
     this.flashlight.setOwned(this.inventory.has('Flashlight'));
     this.fuseInstalled = data.fuseInstalled;
     this.lives = data.lives;
@@ -549,26 +588,31 @@ export class Game {
       examinedClues: data.puzzle.examinedClues,
       attemptsUsed: data.puzzle.attemptsUsed,
     });
-    this.checkpoint.copy(checkpointPosition);
-    this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
-    this.camera.position.copy(
-      data.player.position && this.isSafeSavePosition(data.player.position)
-        ? data.player.position
-        : checkpointPosition,
-    );
-    this.camera.rotation.x = data.player.pitch;
-    this.camera.rotation.y = THREE.MathUtils.euclideanModulo(data.player.yaw + Math.PI, Math.PI * 2) - Math.PI;
-    this.camera.rotation.z = 0;
-    this.player.resetMotion();
-    this.endings.restore(data.ending);
-
     bedroomDoor.visible = !data.doors.bedroomOpen;
+    const keypad = model.getObjectByName('Keypad');
+    if (keypad && this.prisonStart) keypad.visible = bedroomDoor.visible;
     bedroomDoor.userData.isOpen = data.doors.bedroomOpen;
     this.collision.setModelDoorBlocking(bedroomDoor, !data.doors.bedroomOpen);
     mainExitDoor.visible = !data.doors.mainExitOpen;
     mainExitDoor.userData.isOpen = data.doors.mainExitOpen;
     this.collision.setModelDoorBlocking(mainExitDoor, !data.doors.mainExitOpen);
+    bedroomDoor.userData.locked = !data.doors.bedroomOpen;
+    this.checkpoint.copy(checkpointPosition);
+    this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
+    this.camera.position.copy(
+      data.player.position && (data.layout === 'prison') === this.prisonStart &&
+        this.isSafeSavePosition(data.player.position) &&
+        this.collision.isModelPositionClear(new THREE.Vector3().copy(data.player.position))
+        ? data.player.position
+        : checkpointPosition,
+    );
+    this.player.setView(data.player.yaw, data.player.pitch);
+    this.updateFloorIndicator();
+    this.player.resetMotion();
+    this.endings.restore(data.ending);
+
     if (this.puzzle.isSolved) {
+      this.safeRespawnTime = 2.5;
       this.ghost?.activate();
       this.ghost?.resetNear(this.checkpoint);
     } else {
@@ -585,10 +629,12 @@ export class Game {
     const model = this.scene.mansionModel;
     const floors = model?.userData.floorHeights as number[] | undefined;
     const walkable = model?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
+    const maxX = this.prisonStart ? 55 : 4.7;
+    const maxZ = this.prisonStart ? 30 : 5.7;
     if (!floors?.length || !walkable?.length ||
-        position.x < -4.7 || position.x > 4.7 ||
-        position.z < -5.7 || position.z > 5.7 ||
-        position.y < floors[0] + 1.0 || position.y > floors[3] + 2.5) {
+        Math.abs(position.x) > maxX ||
+        Math.abs(position.z) > maxZ ||
+        position.y < floors[0] + 1.0 || position.y > floors[floors.length - 1] + 2.5) {
       return false;
     }
 
@@ -611,11 +657,18 @@ export class Game {
       this.showGameOver();
       return;
     }
-    this.camera.position.copy(this.checkpoint);
-    this.safeRespawnTime = 2.5;
-    this.ghost?.resetNear(this.checkpoint);
+    this.returnToCheckpoint();
     this.showMessage('Caught', `You lost a life. ${this.lives} remaining.`);
     this.updateHud();
+  }
+
+  private returnToCheckpoint(): void {
+    this.camera.position.copy(this.checkpoint);
+    this.player.setView(this.prisonStart && this.checkpointName === 'Bedroom' ? Math.PI : 0);
+    this.player.resetMotion();
+    this.safeRespawnTime = 2.5;
+    if (this.puzzle.isSolved) this.ghost?.resetNear(this.checkpoint);
+    this.updateFloorIndicator();
   }
 
   private showGameOver(): void {
@@ -656,8 +709,12 @@ export class Game {
     // The GLB does not expose hinge pivots, so hide the unlocked leaf instead
     // of rotating it around an unverified origin.
     door.visible = false;
+    const keypad = this.scene.mansionModel?.getObjectByName('Keypad');
+    if (keypad && this.prisonStart) keypad.visible = false;
+    door.userData.locked = false;
     door.userData.isOpen = true;
     this.collision.removeDoorFromModelCollision(door);
+    this.ambience.playLatch();
     this.activeDoor = undefined;
   }
 

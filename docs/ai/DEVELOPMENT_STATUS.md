@@ -2,6 +2,22 @@
 
 Last updated: 2026-12-14
 
+## Current — Play Mode camera and gameplay audit
+
+See [audit and before/after evidence](PLAY_MODE_AUDIT.md) and [roadmap](ROADMAP.md). Pre-load mouse input could leave roll in the XYZ camera after spawn and invalidate pitch on Save. Player now uses YXZ, resets the full view and moves by yaw. Also updated pointer capture, recovery below the map, Ghost pursuit and hiding, lamp transitions, latch audio and UI.
+
+Build, 9 test files and diff check passed. Chromium with normal frames and automated input reached the corridor from the cell via 8714. Assisted tests covered Save/Load in-page, three hiding places and respawn. Full Escape, rapid mouse recapture, B2, side collisions, real chase, audio and device performance remain open. Next run `npm run dev` and record the complete route from spawn via B1 crossing to the courtyard, L1, L2 and Escape, then repeat with reload. Verify using `npm run build`, `npm test` and `git diff --check`.
+
+Changed in this audit — src/core/Game.ts, src/game/{Player,Controls}.ts, src/systems/{GhostAI,Ambience}.ts, src/world/MansionAtmosphere.ts, src/ui/InteractionPrompt.ts, src/style.css, tests/{GameplayBlockerRegression,StairTraversal,Prison}.test.mjs, PLAY_MODE_AUDIT, ROADMAP, HANDOFF, DEVELOPMENT_STATUS and screenshots/upright. Existing uncommitted prison integration retained. No GLB or GDD changes. No commit.
+
+## Previous project phase — prison start and atmosphere
+
+- Partner GLB active. MC starts in a B1 cell. Local flicker, fog, cold moonlight, Web Audio and progression bindings implemented. Placement remains provisional pending artist and Director review.
+- Build, 9 test files and diff check passed. Chromium evidence covers assisted views, flashlight, keypad, same-page Save/Load and Escape. Full manual playthrough, chase, all optional spaces and subjective audio quality remain UNKNOWN.
+- See [integration and QA report](TASK16_1_GAMEPLAY_REFINEMENT_REPORT.md) and [current roadmap](ROADMAP.md). Next, record an unassisted run from the cell to the courtyard and mansion.
+
+## Historical status through TASK 16
+
 ## TASK 16 — Critical Gameplay Blocker Investigation & Fix
 
 - **Status:** source fixes, targeted regressions, build, and full tests pass; browser acceptance remains UNKNOWN.
@@ -25,7 +41,7 @@ Last updated: 2026-12-14
 - No source, asset, collision, movement, or gameplay changes were made. No commit was created. Build and tests were not run because this task changed documentation only; `git diff --check` passes.
 - **Next:** when the final file is delivered, add it separately from the legacy GLB and measure hierarchy, transforms, bounds, floor elevations, openings, and marker completeness before selecting an integration strategy.
 
-## Overall project phase
+## Project phase at TASK 16
 
 TASK 16 source blockers addressed and automated checks pass; final MVP status remains **NOT PLAYABLE / not certified** from TASK 13 until browser playthrough and final-mansion integration. Actual flashlight render, visual stair access, normal browser controls, campaign, and final teammate mansion remain unverified.
 
