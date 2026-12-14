@@ -29,6 +29,7 @@ export interface KeypadState {
 export interface PuzzleProgress {
   readonly solved: boolean;
   readonly examinedClues: readonly PuzzleClueId[];
+  readonly attemptsUsed: number;
 }
 
 const CORRECT_CODE = '8714';
@@ -79,6 +80,7 @@ export class PuzzleSystem {
     return {
       solved: this.solved,
       examinedClues: [...this.examinedClues],
+      attemptsUsed: this.attemptsUsed,
     };
   }
 
@@ -90,7 +92,10 @@ export class PuzzleSystem {
         this.examinedClues.add(clueId);
       }
     }
-    this.attemptsUsed = 0;
+    const attemptLimit = ATTEMPT_LIMITS[this.difficulty] ?? 10_000;
+    this.attemptsUsed = Number.isInteger(progress.attemptsUsed)
+      ? Math.max(0, Math.min(progress.attemptsUsed, attemptLimit))
+      : 0;
     this.lockoutUntil = 0;
   }
 
@@ -189,6 +194,10 @@ export class KeypadEntry {
     }
     this.digits += digit;
     return true;
+  }
+
+  removeLast(): void {
+    this.digits = this.digits.slice(0, -1);
   }
 
   clear(): void {

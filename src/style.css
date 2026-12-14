@@ -189,6 +189,28 @@ canvas {
   letter-spacing: 0.12em;
 }
 
+.game-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+
+.game-save-actions button {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid rgb(185 162 129 / 55%);
+  border-radius: 0.2rem;
+  background: #28241f;
+  color: #eee8dc;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.game-save-actions button:hover {
+  background: #453a2c;
+}
+
 .victory-overlay {
   position: fixed;
   z-index: 20;

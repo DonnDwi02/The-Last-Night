@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
 import { Player } from '../game/Player';
+import { FlashlightRig } from '../game/FlashlightRig';
 import { CollisionSystem } from '../systems/Collision';
 import { InteractionSystem } from '../systems/Interaction';
 import { PuzzleSystem } from '../systems/Puzzle';
+import { EndingSystem } from '../systems/Ending';
 import { GhostAI } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
@@ -12,17 +14,26 @@ import { KeypadUI } from '../ui/KeypadUI';
 import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
 import type { PuzzleClueId } from '../systems/Puzzle';
+import {
+  GameSaveStore,
+  type CheckpointId,
+  type GameSaveData,
+  type Vector3Save,
+} from '../systems/GameSave';
 
 export class Game {
   private readonly hud = document.createElement('aside');
-  private readonly flashlight = new THREE.SpotLight(0xd7e6ff, 26, 15, Math.PI / 7, 0.42, 1.4);
-  private readonly flashlightTarget = new THREE.Object3D();
+  private readonly flashlight: FlashlightRig;
+  private readonly saveGroundRay = new THREE.Raycaster();
+  private readonly saveGroundDirection = new THREE.Vector3(0, -1, 0);
   private readonly inventory = new Set<string>();
+  private readonly saveStore = new GameSaveStore();
   private checkpoint = new THREE.Vector3(-3.55, 2.2, 2.05);
   private checkpointName = 'Bedroom';
   private currentFloorLabel = 'Floor 2';
   private fuseInstalled = false;
   private ended = false;
+  private readonly endings = new EndingSystem();
   private ghost: GhostAI | undefined;
   private lives = 3;
   private stunCharges = 0;
@@ -40,6 +51,7 @@ export class Game {
   private readonly unregisterDoors: Array<() => void> = [];
   private activeDoor: THREE.Object3D | undefined;
   private readonly clueFeedback: ClueFeedback;
+  private terminalOverlay: HTMLDivElement | undefined;
   readonly interaction: InteractionSystem;
   readonly puzzle: PuzzleSystem;
   private frameId: number | undefined;
@@ -55,14 +67,12 @@ export class Game {
       GAME_CONFIG.camera.near,
       GAME_CONFIG.camera.far,
     );
+    // A camera's children are rendered only when the camera is part of the scene graph.
+    this.scene.instance.add(this.camera);
+    this.flashlight = new FlashlightRig(this.camera);
     this.renderer = new Renderer(container, this.camera);
     this.hud.className = 'game-hud';
     container.appendChild(this.hud);
-    this.flashlight.visible = false;
-    this.flashlight.position.set(0, 0, 0);
-    this.flashlightTarget.position.set(0, 0, -1);
-    this.camera.add(this.flashlight, this.flashlightTarget);
-    this.flashlight.target = this.flashlightTarget;
     this.controls = new Controls(this.camera, this.renderer.instance.domElement);
     this.collision = new CollisionSystem(false);
     this.player = new Player(this.camera, this.controls, this.collision);
@@ -158,6 +168,12 @@ export class Game {
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
 
+    if (this.ended) {
+      this.renderer.render(this.scene.instance, this.camera);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+
     if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
     this.updateFloorIndicator();
     this.scene.updateEffects(this.currentDeltaTime);
@@ -182,15 +198,19 @@ export class Game {
     if (this.controls.consumeInteractPressed()) {
       if (this.hiddenSpot) {
         const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
-        if (exit) this.camera.position.copy(exit);
-        this.hiddenSpot = undefined;
-        this.showMessage('Hiding Place', 'You left the hiding place.');
+        if (exit && this.collision.isModelPositionClear(exit)) {
+          this.camera.position.copy(exit);
+          this.hiddenSpot = undefined;
+          this.showMessage('Hiding Place', 'You left the hiding place.');
+        } else {
+          this.showMessage('Hiding Place', 'There is no clear space to leave here. Try again.');
+        }
       } else {
         this.interaction.interactCurrent();
       }
     }
     if (this.controls.consumeFlashlightPressed() && this.inventory.has('Flashlight')) {
-      this.flashlight.visible = !this.flashlight.visible;
+      this.flashlight.toggle();
       this.updateHud();
     }
     if (this.controls.consumeStunPressed()) {
@@ -217,20 +237,27 @@ export class Game {
 
   private registerModelInteractions(): void {
     const modelDoors = this.scene.mansionModel?.userData.modelDoors as THREE.Object3D[] | undefined;
+    const bedroomDoor = modelDoors?.find((door) => door.name === 'Bedroom Door');
+    const openBedroomKeypad = (): void => {
+      if (!bedroomDoor) return;
+      this.activeDoor = bedroomDoor;
+      if (this.puzzle.isSolved) {
+        this.unlockActiveDoor();
+      } else {
+        this.keypad.setDoorName('Bedroom Door');
+        this.keypad.open();
+      }
+    };
+
     for (const door of modelDoors ?? []) {
       const unregister = this.interaction.register({
         object: door,
         prompt: door.name === 'Bedroom Door'
-          ? 'Press E to Enter Code'
+          ? 'Press E to Use Keypad'
           : 'Press E to Use',
         onInteract: () => {
           if (door.name === 'Bedroom Door') {
-            this.activeDoor = door;
-            if (this.puzzle.isSolved) this.unlockActiveDoor();
-            else {
-              this.keypad.setDoorName('Bedroom Door');
-              this.keypad.open();
-            }
+            openBedroomKeypad();
             return;
           }
           if (door.name === 'Main Exit Door') {
@@ -244,6 +271,7 @@ export class Game {
               return;
             }
             door.visible = false;
+            door.userData.isOpen = true;
             this.collision.removeDoorFromModelCollision(door);
             this.showVictory();
             return;
@@ -251,6 +279,15 @@ export class Game {
         },
       });
       this.unregisterDoors.push(unregister);
+    }
+
+    const bedroomKeypad = this.findModelNode(/^Keypad$/i);
+    if (bedroomDoor && bedroomKeypad) {
+      this.interaction.register({
+        object: bedroomKeypad,
+        prompt: 'Press E to Use Keypad',
+        onInteract: openBedroomKeypad,
+      });
     }
 
     const clues: [RegExp, PuzzleClueId][] = [
@@ -280,6 +317,7 @@ export class Game {
         onInteract: () => {
           item.visible = false;
           this.inventory.add(name);
+          if (name === 'Flashlight') this.flashlight.setOwned(true);
           if (name === 'Stun Device') this.stunCharges = 3;
           this.showMessage('Item Collected', `${name} added to inventory.`);
           this.updateHud();
@@ -362,7 +400,7 @@ export class Game {
     const clues = this.puzzle.getState().cluesExamined;
     const items = [...this.inventory].join(', ') || 'Empty';
     const flashlight = this.inventory.has('Flashlight')
-      ? `Flashlight: ${this.flashlight.visible ? 'ON' : 'OFF'} (F)`
+      ? `Flashlight: ${this.flashlight.light.visible ? 'ON' : 'OFF'} (F)`
       : 'Flashlight: not found';
     this.hud.innerHTML = '';
     const title = document.createElement('strong');
@@ -383,7 +421,187 @@ export class Game {
       : 'Stun Device: not found';
     const controls = document.createElement('span');
     controls.textContent = 'WASD Move • Shift Sprint • C Crouch • E Interact • F Flashlight • Q Stun';
-    this.hud.append(title, objective, inventory, progress, light, stun, controls);
+    const saveActions = document.createElement('div');
+    saveActions.className = 'game-save-actions';
+    saveActions.append(
+      this.createHudButton('Save', () => this.saveGame()),
+      this.createHudButton('Load', () => this.loadGame()),
+      this.createHudButton('New Game', () => this.startNewGame()),
+    );
+    this.hud.append(title, objective, inventory, progress, light, stun, controls, saveActions);
+  }
+
+  private createHudButton(label: string, action: () => void): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  private saveGame(): void {
+    if (!this.scene.mansionModel) {
+      this.showMessage('Save Unavailable', 'Wait for the mansion to finish loading.');
+      return;
+    }
+    if (!this.saveStore.save(this.createSaveData())) {
+      this.showMessage('Save Failed', 'Browser storage is unavailable or the game state is invalid.');
+      return;
+    }
+    this.showMessage('Game Saved', 'Progress saved in this browser.');
+  }
+
+  private loadGame(): void {
+    const result = this.saveStore.load();
+    if (result.status === 'missing') {
+      this.showMessage('No Save Found', 'Save a game before loading.');
+      return;
+    }
+    if (result.status === 'invalid') {
+      this.showMessage('Save Could Not Load', 'The save is damaged or uses an unsupported version.');
+      return;
+    }
+    if (result.status === 'unavailable') {
+      this.showMessage('Load Unavailable', 'Browser storage could not be accessed.');
+      return;
+    }
+    if (!this.restoreSaveData(result.data)) {
+      this.showMessage('Load Failed', 'The save does not match the loaded mansion state.');
+      return;
+    }
+    this.showMessage('Game Loaded', 'Saved progress restored.');
+  }
+
+  private startNewGame(): void {
+    if (!window.confirm('Start a new game and delete the saved progress?')) return;
+    if (!this.saveStore.clear()) {
+      this.showMessage('New Game Failed', 'Browser storage could not clear the old save.');
+      return;
+    }
+    window.location.reload();
+  }
+
+  private createSaveData(): GameSaveData {
+    const position = !this.hiddenSpot && this.isSafeSavePosition(this.camera.position)
+      ? { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
+      : null;
+    const progress = this.puzzle.exportProgress();
+    const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      player: {
+        position,
+        pitch: this.camera.rotation.x,
+        yaw: this.camera.rotation.y,
+      },
+      inventory: [...this.inventory] as GameSaveData['inventory'],
+      fuseInstalled: this.fuseInstalled,
+      masterKeyOwned: this.inventory.has('Master Key'),
+      puzzle: {
+        difficulty: this.puzzle.getState().difficulty,
+        solved: progress.solved,
+        examinedClues: progress.examinedClues,
+        attemptsUsed: progress.attemptsUsed,
+      },
+      checkpoint,
+      lives: this.lives,
+      stunCharges: this.stunCharges,
+      doors: {
+        bedroomOpen: progress.solved,
+        mainExitOpen: this.endings.current === 'escape',
+      },
+      ending: this.endings.current,
+    };
+  }
+
+  private restoreSaveData(data: GameSaveData): boolean {
+    const model = this.scene.mansionModel;
+    if (!model) return false;
+    const checkpoints = model.userData.checkpoints as
+      | { bedroom?: THREE.Vector3; storage?: THREE.Vector3 }
+      | undefined;
+    const checkpointPosition = data.checkpoint === 'storage'
+      ? checkpoints?.storage
+      : checkpoints?.bedroom;
+    const doors = model.userData.modelDoors as THREE.Object3D[] | undefined;
+    const bedroomDoor = doors?.find((door) => door.name === 'Bedroom Door');
+    const mainExitDoor = doors?.find((door) => door.name === 'Main Exit Door');
+    if (!checkpointPosition || !bedroomDoor || !mainExitDoor) return false;
+
+    this.keypad.close();
+    this.controls.setGameplayInputLocked(false);
+    this.hiddenSpot = undefined;
+    this.activeDoor = undefined;
+    this.terminalOverlay?.remove();
+    this.terminalOverlay = undefined;
+    this.ended = false;
+    this.inventory.clear();
+    data.inventory.forEach((item) => this.inventory.add(item));
+    this.flashlight.setOwned(this.inventory.has('Flashlight'));
+    this.fuseInstalled = data.fuseInstalled;
+    this.lives = data.lives;
+    this.stunCharges = data.stunCharges;
+    this.stunCooldown = 0;
+    this.puzzle.setDifficulty(data.puzzle.difficulty);
+    this.puzzle.restoreProgress({
+      solved: data.puzzle.solved,
+      examinedClues: data.puzzle.examinedClues,
+      attemptsUsed: data.puzzle.attemptsUsed,
+    });
+    this.checkpoint.copy(checkpointPosition);
+    this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
+    this.camera.position.copy(
+      data.player.position && this.isSafeSavePosition(data.player.position)
+        ? data.player.position
+        : checkpointPosition,
+    );
+    this.camera.rotation.x = data.player.pitch;
+    this.camera.rotation.y = THREE.MathUtils.euclideanModulo(data.player.yaw + Math.PI, Math.PI * 2) - Math.PI;
+    this.camera.rotation.z = 0;
+    this.player.resetMotion();
+    this.endings.restore(data.ending);
+
+    bedroomDoor.visible = !data.doors.bedroomOpen;
+    bedroomDoor.userData.isOpen = data.doors.bedroomOpen;
+    this.collision.setModelDoorBlocking(bedroomDoor, !data.doors.bedroomOpen);
+    mainExitDoor.visible = !data.doors.mainExitOpen;
+    mainExitDoor.userData.isOpen = data.doors.mainExitOpen;
+    this.collision.setModelDoorBlocking(mainExitDoor, !data.doors.mainExitOpen);
+    if (this.puzzle.isSolved) {
+      this.ghost?.activate();
+      this.ghost?.resetNear(this.checkpoint);
+    } else {
+      this.ghost?.deactivate();
+    }
+
+    this.updateHud();
+    if (this.endings.current === 'escape') this.showVictory();
+    else if (this.lives === 0) this.showGameOver();
+    return true;
+  }
+
+  private isSafeSavePosition(position: THREE.Vector3 | Vector3Save): boolean {
+    const model = this.scene.mansionModel;
+    const floors = model?.userData.floorHeights as number[] | undefined;
+    const walkable = model?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
+    if (!floors?.length || !walkable?.length ||
+        position.x < -4.7 || position.x > 4.7 ||
+        position.z < -5.7 || position.z > 5.7 ||
+        position.y < floors[0] + 1.0 || position.y > floors[3] + 2.5) {
+      return false;
+    }
+
+    this.saveGroundRay.layers.enable(1);
+    this.saveGroundRay.far = 0.55;
+    this.saveGroundRay.set(
+      new THREE.Vector3(position.x, position.y - 1.4, position.z),
+      this.saveGroundDirection,
+    );
+    return this.saveGroundRay.intersectObjects(walkable, false).some((hit) =>
+      hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65 &&
+      Math.abs(hit.point.y - (position.y - 1.65)) <= 0.35,
+    );
   }
 
   private handlePlayerCaught(): void {
@@ -401,11 +619,13 @@ export class Game {
   }
 
   private showGameOver(): void {
+    if (this.ended) return;
     this.ended = true;
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
     overlay.innerHTML = '<section><h1>GAME OVER</h1><p>The house took its last chance.</p><button type="button">RETRY</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => window.location.reload());
+    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    this.terminalOverlay = overlay;
     document.body.append(overlay);
     this.controls.setGameplayInputLocked(true);
   }
@@ -416,13 +636,18 @@ export class Game {
 
   private showVictory(): void {
     if (this.ended) return;
+    if (this.endings.current === 'none' &&
+        !this.endings.completeEscape(this.fuseInstalled, this.inventory.has('Master Key'))) return;
+    if (this.endings.current !== 'escape') return;
     this.ended = true;
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
     overlay.innerHTML = '<section><h1>YOU ESCAPED</h1><p>You survived the last night.</p><button type="button">PLAY AGAIN</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => window.location.reload());
+    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    this.terminalOverlay = overlay;
     document.body.append(overlay);
     this.controls.setGameplayInputLocked(true);
+    this.saveStore.save(this.createSaveData());
   }
 
   private unlockActiveDoor(): void {

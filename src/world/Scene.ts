@@ -141,15 +141,20 @@ export class Scene {
   }
 
   private addLighting(): void {
-    const ambientLight = new THREE.HemisphereLight(0x9baeca, 0x39313a, 1.25);
-    const moonlight = new THREE.DirectionalLight(0xa8b7d2, 2.1);
+    const ambientLight = new THREE.HemisphereLight(0xb7c4d2, 0x2d292e, 1.4);
+    const moonlight = new THREE.DirectionalLight(0x9aaecd, 1.25);
 
     moonlight.position.set(-7, 14, 8);
     moonlight.castShadow = true;
     moonlight.shadow.mapSize.set(1024, 1024);
     moonlight.shadow.camera.near = 0.5;
     moonlight.shadow.camera.far = 28;
+    moonlight.shadow.camera.left = -12;
+    moonlight.shadow.camera.right = 12;
+    moonlight.shadow.camera.top = 12;
+    moonlight.shadow.camera.bottom = -12;
     moonlight.shadow.bias = -0.0003;
+    moonlight.shadow.normalBias = 0.025;
     this.instance.add(ambientLight, moonlight);
   }
 
