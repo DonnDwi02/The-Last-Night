@@ -147,6 +147,7 @@ export class Controls {
     this.flashlightPressed = false;
     this.stunPressed = false;
     this.pressedKeys.clear();
+    this.lockOrigin = undefined;
     if (locked && this.pointerLock.isLocked) {
       this.pointerLock.unlock();
     }
