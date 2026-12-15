@@ -78,7 +78,7 @@ test('Bedroom A desk leaves a capsule-clear route through the opened doorway', a
         lineWidth: 0,
         textAlign: '',
         font: '',
-        fillRect() {},
+        fillRect() {}, arc() {}, fill() {},
         beginPath() {},
         moveTo() {},
         lineTo() {},

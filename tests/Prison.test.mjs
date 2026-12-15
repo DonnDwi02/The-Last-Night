@@ -20,8 +20,12 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   });
   const {root, walkableSurfaces, doors} = await new MansionModelLoader().load();
   const collision = new CollisionSystem(false);
-  assert.equal(doors.length, 2);
+  assert.equal(doors.length, 27);
   collision.setModelRoot(root);
+  assert.equal(root.getObjectByName('D4_Stair'), undefined);
+  assert.ok(!root.children.some(o => o.name.startsWith('B2_')));
+  assert.ok(new THREE.Raycaster(new THREE.Vector3(5.6,-4,3.35),new THREE.Vector3(0,-1,0),0,.6).intersectObjects(walkableSurfaces,false).length);
+
   const camera = new THREE.PerspectiveCamera();
   const player = new Player(camera, {isLocked:true, forwardAxis:1, rightAxis:0}, collision);
   player.setWalkableSurfaces(walkableSurfaces);
@@ -45,7 +49,12 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.ok(collision.isModelPositionClear(root.userData.checkpoints.storage), 'L2 checkpoint');
   const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
   const ghost = new GhostAI(root);
+  assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
+  assert.ok(ghost.proximity(ghost.root.position.clone().add(new THREE.Vector3(0,1.65,0))) > .9);
+  assert.equal(atmosphere.warn(.01, 1), true);
+  assert.equal(atmosphere.warn(.01, 1), false);
+  atmosphere.update(2, camera.position);
   assert.ok(ghost.root.position.y < 0);
   ghost.resetNear(root.userData.checkpoints.storage);
   assert.equal(ghost.root.position.y, 4.74);
@@ -58,9 +67,10 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.equal(ghost.update(1 / 60, concealed, false, true, false).caught, true);
   assert.equal(ghost.root.position.y, 4.74);
   assert.equal(ghost.stun(4), true);
+  assert.equal(ghost.proximity(concealed), 0);
   const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
-  const interaction = new InteractionSystem(camera);
-  const targets = ['Flashlight', 'Stun Device', 'Note', 'Calendar', 'Photograph', 'Keypad', 'Fuse', 'Master Key', 'Fuse Panel', 'Main Exit Door'];
+  const interaction = new InteractionSystem(camera, 2.5, (ray, distance) => collision.blocksAim(ray, distance));
+  const targets = ['Flashlight', 'Stun Device', 'Note', 'Calendar', 'Photograph', 'Keypad', 'Fuse', 'Master Key', 'Fuse Panel', 'Main Exit Door', 'Caretaker ledger'];
   for (const name of targets) {
     const object = root.getObjectByName(name);
     assert.ok(object, name);
@@ -69,7 +79,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   function aim(name) {
     const target = root.getObjectByName(name);
     camera.lookAt(new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3()));
-    assert.equal(interaction.update()?.interactable.object, target, name);
+    assert.equal(interaction.update()?.interactable.object.name, target.name, name);
   }
   for (const name of targets.slice(0, 6)) aim(name);
   const closed = collision.movePlayerInModel(camera.position, new THREE.Vector3(0, 0, 3), 1.65);
@@ -97,20 +107,101 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(-18,14,0);
   walk(0,14,0);
   walk(0,4,1.27);
-  walk(-1.3,4,1.27);
-  aim('Fuse');
-  walk(-2.45,1,1.27);
-  walk(-2.45,-2.8,1.27);
-  walk(2.45,-2.8,4.74);
-  walk(2.45,3.5,4.74);
-  aim('Master Key');
-  walk(2.45,-2.8,4.74);
-  walk(-2.45,-2.8,1.27);
-  walk(-2.45,1,1.27);
+  walk(-2.3,4.6,1.27);
+  aim('Caretaker ledger');
   walk(0,4,1.27);
-  walk(0.7,4.7,1.27);
+  walk(0,2,1.27);
+  walk(-2.45,1,1.27);
+  walk(-2.45,-2.8,1.27);
+  walk(2.45,-2.8,4.74);
+  walk(2.45,2.47,4.74);
+  walk(-1,2.47,4.74);
+  walk(-1,4.1,4.74);
+  walk(2.1,4.1,4.74);
+  aim('Master Key');
+  walk(-1,4.1,4.74);
+  walk(-1,2.47,4.74);
+  walk(2.45,2.47,4.74);
+  const study = root.getObjectByName('L2 Upper study');
+  const archive = root.getObjectByName('L2 Archive');
+  assert.ok(archive.userData.requiresKey && root.getObjectByName('L2 Archive passage').userData.requiresKey);
+  for (const door of doors.slice(2)) interaction.register({object:door,prompt:door.name,onInteract() {}});
+  const path = [[2.45,-.2],[4.1,-.2],[4.1,1.47],[6,1.47],[7,.85],[11.5,.85],[12,2.03],[14.26,2.03]];
+  for(const [x,z] of path) {
+    walk(x,z,4.74);
+    const door = x === 4.1 && z > 0 ? study : x === 12 ? archive : null;
+    if (door) assert.ok(collision.rotateDoor(door,door.userData.swing,camera.position));
+  }
+  aim('Fuse');
+  for(const [x,z] of path.reverse()) walk(x,z,4.74);
+  for(const d of [study,archive]) collision.rotateDoor(d,0);
+  walk(2.45,-2.8,4.74);
+  walk(-2.45,-2.8,1.27);
+  walk(-2.45,1,1.27);
+  walk(0,2,1.27);
+  walk(0,4,1.27);
+  walk(1.75,4.55,1.27);
   aim('Fuse Panel');
+  walk(0,4,1.27);
   walk(0,6,1.27);
-  walk(0,23,0.05);
+  walk(0,32.6,0.05);
   aim('Main Exit Door');
+  for (const [x,z,dx,dz] of [[0,32.6,0,3], [-30,32,0,4], [30,32,0,4],
+    [0,-32,0,-4], [-50,0,-4,0], [50,0,4,0]]) {
+    const start = new THREE.Vector3(x,1.65,z);
+    const moved = collision.movePlayerInModel(start, new THREE.Vector3(dx,0,dz), 1.65);
+    assert.ok(moved.distanceTo(start) < 2, 'Perimeter ' + [x,z]);
+  }
+  // The main gate spans the actual opening, including its outer bars.
+  for (const x of [-3.3, 0, 3.3]) {
+    const start = new THREE.Vector3(x, 1.65, 32.8);
+    const step = new THREE.Vector3(0, 0, 2.4);
+    assert.ok(collision.movePlayerInModel(start, step, 1.65).z < 34);
+    collision.setModelDoorBlocking(doors[1], false);
+    assert.ok(collision.movePlayerInModel(start, step, 1.65).z > 34);
+    collision.setModelDoorBlocking(doors[1], true);
+  }
+  for (const door of doors.slice(2)) {
+    for (const side of [-1,1]) {
+      const start = door.localToWorld(new THREE.Vector3(0,1.65,side*0.55));
+      const end = door.localToWorld(new THREE.Vector3(0,1.65,-side*0.55));
+      const delta = end.clone().sub(start);
+      assert.ok(collision.isModelPositionClear(start), door.name);
+      camera.position.copy(start);
+      aim(door.name);
+      assert.ok(collision.movePlayerInModel(start, delta, 1.65).distanceTo(end) > 0.5, door.name);
+      assert.ok(collision.rotateDoor(door, door.userData.swing / 2));
+      assert.equal(collision.rotateDoor(door, 0, door.localToWorld(new THREE.Vector3(0,1.65,0))), false);
+      assert.equal(door.children[0].rotation.y, door.userData.swing / 2);
+      assert.ok(collision.rotateDoor(door, door.userData.swing, start));
+      assert.ok(collision.movePlayerInModel(start, delta, 1.65).distanceTo(end) < 0.04, door.name);
+      collision.rotateDoor(door,0);
+    }
+  }
+  // Check floor connectivity after doors have been opened. Flood from the
+  // hall over standing-capsule samples, not through the narrow central void.
+  for (const d of doors.slice(2)) collision.rotateDoor(d, d.userData.swing);
+  for (const level of [1,2]) {
+    const y = level === 1 ? 2.919 : 6.389;
+    const queue = [[0,16]], visited = new Set(), clear = new Set();
+    const probe = new THREE.Vector3();
+    const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0),0,0.32);
+    const surfaces = walkableSurfaces.filter(o => o.parent.name.startsWith('L'+level+'_'));
+    for(let i=0; i<queue.length; i++) {
+      const [x,z] = queue[i];
+      if (x < -96 || x > 88 || z < -28 || z > 32) continue;
+      const id = x*100+z;
+      if(visited.has(id)) continue;
+      visited.add(id);
+      probe.set(x/4, y, z/4);
+      down.ray.origin.set(probe.x, y-1.5, probe.z);
+      if(!collision.isModelPositionClear(probe) || !down.intersectObjects(surfaces,false).length) continue;
+      clear.add(id);
+      queue.push([x-1,z],[x+1,z],[x,z-1],[x,z+1]);
+    }
+    for(const d of doors.slice(2).filter(d=>d.name.startsWith('L'+level))) {
+      const id = Math.round(d.position.x*4)*100+Math.round(d.position.z*4);
+      assert.ok(clear.has(id), 'No sampled route from hall to ' + d.name);
+    }
+  }
 });

@@ -46,7 +46,7 @@ const installCanvasStub = () => {
       height: 0,
       getContext: () => ({
         fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', font: '',
-        fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+        fillRect() {}, arc() {}, fill() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
       }),
     }),
   };
@@ -63,7 +63,14 @@ test('flashlight pickup reveals a held model and F-toggle controls a scene-reach
 
   rig.setOwned(true);
   assert.equal(rig.model.visible, true);
-  assert.equal(rig.model.rotation.x, 0, 'flashlight body points along the camera forward axis');
+  const bounds = new THREE.Box3().setFromObject(rig.model);
+  assert.ok(bounds.max.z < -.055 && Math.hypot(bounds.max.x,bounds.min.z) < .24);
+  assert.ok(rig.light.position.z < bounds.min.z && rig.light.position.length() < .24);
+  camera.rotation.set(.28, 1.1, 0, 'YXZ');
+  scene.updateMatrixWorld(true);
+  const focus = rig.light.target.getWorldPosition(new THREE.Vector3());
+  assert.ok(focus.distanceTo(camera.localToWorld(new THREE.Vector3(0,0,-4))) < 1e-6);
+  assert.ok(rig.model.position.x > 0 && rig.model.position.y < 0);
   assert.equal(rig.light.castShadow, false, 'avoid a costly moving spotlight shadow map');
   assert.equal(rig.toggle(), true);
   assert.equal(rig.light.visible, true);
@@ -93,7 +100,12 @@ test('Controls delivers a single F press and clears it while gameplay input is l
   dispatch(true);
   assert.equal(controls.consumeFlashlightPressed(), false);
   dispatch();
+  windowHandlers.get('keydown')({code:'Digit4'});
+  assert.equal(controls.consumeSlot(), 3);
+  assert.equal(controls.consumeSlot(), undefined);
   controls.setGameplayInputLocked(true);
+  windowHandlers.get('keydown')({code:'Digit1'});
+  assert.equal(controls.consumeSlot(), undefined);
   assert.equal(controls.consumeFlashlightPressed(), false);
   controls.dispose();
 });

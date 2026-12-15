@@ -7,12 +7,12 @@ const zones = [
   { x: -3.4, y: -2.85, z: 0, radius: 1.8 },
   { x: 0, y: 2.92, z: 4, radius: 2 },
   { x: 2.3, y: 6.39, z: -2.8, radius: 1.5 },
-  { x: -2, y: -7.35, z: -6.18, radius: 2 },
 ];
 
 export class MansionAtmosphere {
   private readonly lamps: { light: THREE.PointLight; power: number; distance: number }[] = [];
   private readonly entered = new Set<number>();
+  private warningDelay = 0;
   private dip?: { light: THREE.PointLight; age: number };
 
   private readonly upper: THREE.Object3D[];
@@ -20,7 +20,7 @@ export class MansionAtmosphere {
 
   constructor(root: THREE.Group) {
     this.upper = root.children.filter(node => /^(L[12]_|Porch|Exterior_Roofs)/.test(node.name));
-    this.basement = root.children.filter(node => /^(B[12]_(?!Entrance)|D4_)/.test(node.name));
+    this.basement = root.children.filter(node => /^B1_(?!Entrance)/.test(node.name));
     root.traverse((light) => {
       if (!(light instanceof THREE.PointLight)) return;
       const outside = light.position.y > 12;
@@ -29,6 +29,18 @@ export class MansionAtmosphere {
       light.castShadow = false;
       this.lamps.push({ light, power, distance: 0 });
     });
+  }
+
+  disturbLight(): void {
+    if (this.lamps.length) this.dip = { light: this.lamps[0].light, age: 0 };
+  }
+
+  warn(dt: number, threat: number): boolean {
+    this.warningDelay = Math.max(0, this.warningDelay - dt);
+    if (threat < 0.12 || this.warningDelay > 0) return false;
+    this.disturbLight();
+    this.warningDelay = 6 - 3.5 * threat;
+    return true;
   }
 
   update(dt: number, eye: THREE.Vector3): void {

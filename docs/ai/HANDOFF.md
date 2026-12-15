@@ -1,8 +1,27 @@
 # AI Project Handoff
 
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 
-## Current — Play Mode camera and gameplay audit
+## Current — archive puzzle and Escape QA, 2026-12-15
+
+[Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)
+
+- B1 prison → 8714 → courtyard → L1 → red chair on L2 landing → Master Key → upper east study → locked archive → Fuse on crate → L1 panel → courtyard gate. Kitchen optional. Both archive entrances require the existing key from outside. Earlier saves keep collected items. D4 and its B2 branch are disabled at runtime. Artist GLB unchanged.
+- 25 hinged room doors with moving collision, relocated L1 hiding cabinet, four slots with persisted selection, adjusted flashlight, proximity-based lamp dips and audio, loading preview from WebGL. The cell gate and ending still use one-shot interactions.
+- Chromium reached Escape with all four items and three lives, including denial before collecting the key, opening and closing the study, same-page Save/Load and two Ghost warnings. Assisted aiming, simulated pointer lock, fixed steps and skipped intermediate renders. Separate position tests confirmed B2 fallback and L1 locker entry, exit and movement. See report for interrupted attempts and coverage.
+- Verified with `npm run build`, `npm test` (9 files passed), and `git diff --check`. Vite still warns about the main bundle exceeding 500 kB.
+- Next run `npm run dev` and record manual Escape via the other archive entrance with a chase and a reload. Full prop clearance, audio balance and target hardware performance remain UNKNOWN. Release awaits Director review.
+
+Files in this iteration include src/config/GameConfig.ts, src/core/Game.ts, src/game/{Controls,FlashlightRig}.ts, src/ui/Hotbar.ts, src/style.css, src/systems/{Ambience,Collision,GameSave,GhostAI}.ts, src/world/{MansionAccess,MansionAtmosphere,MansionInteriorBuilder,MansionModelLoader,Scene}.ts, tests/{GameSave,GameplayBlockerRegression,Prison}.test.mjs, public/assets/models/files/preview_The_Last_Night_Mansion_HD.png, docs/ai/{ARCHIVE_GAMEPLAY_QA,ROADMAP,HANDOFF,DEVELOPMENT_STATUS}.md and screenshots/archive. Earlier uncommitted work retained. No commit.
+
+## Previous — mansion access and Escape, 2026-12-15
+
+- [Audit, evidence and verification](MANSION_ACCESS_QA.md) · [Roadmap](ROADMAP.md). Active GLB unchanged. Corrected clue frames, handheld pickups, bathroom cabinet and collision filters. Removed runtime yard door. Main Exit Door now binds the artist's iron gate at z 34. Added 25 sliding doors and saved open state. Archive requires Master Key from outside and is optional. Kitchen remains optional. Master Key is on the L2 red chair. Fuse is beside the L1 console plant.
+- Build, 9 test files and diff check passed. Chromium completed two automated Escape runs, including one page reload at CP2. Assisted camera, simulated pointer lock and skipped intermediate rendering limit these results. Separate WebGL captures show the new objects and door states. No release certification.
+- Changed src/core/Game.ts, src/systems/{Ambience,Collision,GameSave,GhostAI,Interaction}.ts, src/world/{MansionAccess,MansionAtmosphere,MansionInteriorBuilder,MansionModelLoader,Scene}.ts, tests/{CollisionSystem,GameSave,GameplayBlockerRegression,Interaction,Prison,StairTraversal}.test.mjs, MANSION_ACCESS_QA, screenshots/access, ROADMAP, HANDOFF and DEVELOPMENT_STATUS. No commit.
+- Next run `npm run dev` and record a manual key-first Escape including side rooms, archive, Ghost chase and reload. B2, thin decorative meshes, rail edges, audio quality and device FPS remain open. Verify with `npm run build`, `npm test` and `git diff --check`.
+
+## Previous — Play Mode camera and gameplay audit
 
 See [audit and before/after evidence](PLAY_MODE_AUDIT.md) and [roadmap](ROADMAP.md). Pre-load mouse input could leave roll in the XYZ camera after spawn and invalidate pitch on Save. Player now uses YXZ, resets the full view and moves by yaw. Also updated pointer capture, recovery below the map, Ghost pursuit and hiding, lamp transitions, latch audio and UI.
 
