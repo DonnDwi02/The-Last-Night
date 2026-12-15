@@ -1,5 +1,59 @@
 import * as THREE from 'three';
 
+export interface KeySearchArea {
+  readonly id: string;
+  readonly level: 'B1' | 'L1' | 'L2';
+  readonly label: string;
+  /** Approximate zone center; intentionally offset from the pickup itself. */
+  readonly x: number;
+  readonly z: number;
+  readonly radiusX: number;
+  readonly radiusZ: number;
+  readonly color: string;
+  readonly shape: 'circle' | 'square' | 'diamond';
+}
+
+export const KEY_SEARCH_AREAS: readonly KeySearchArea[] = [
+  {id:'Basement Key',level:'B1',label:'Kunci Basement',x:-11.25,z:-2.55,radiusX:2.75,radiusZ:2.2,color:'#ffcb73',shape:'circle'},
+  {id:'Ivory Key',level:'L1',label:'Kunci L2 • Gading',x:-8.55,z:2.75,radiusX:3.2,radiusZ:2.5,color:'#fff0c9',shape:'square'},
+  {id:'Copper Key',level:'L1',label:'Kunci L2 • Tembaga',x:-9.45,z:-4.15,radiusX:3.2,radiusZ:2.5,color:'#e69b61',shape:'square'},
+  {id:'Cobalt Key',level:'L1',label:'Kunci L2 • Kobalt',x:8.65,z:2.75,radiusX:3.2,radiusZ:2.5,color:'#8ac9ff',shape:'square'},
+  {id:'Master Key',level:'L2',label:'Kunci Utama',x:-16.8,z:-2.1,radiusX:2.8,radiusZ:2.35,color:'#ffc05c',shape:'diamond'},
+];
+
+export interface MasterKeySearchPosition {
+  readonly level: KeySearchArea['level'];
+  readonly x: number;
+  readonly z: number;
+}
+
+export function getVisibleKeySearchAreas(
+  level: string,
+  remainingKeys: ReadonlySet<string>,
+  masterPosition?: MasterKeySearchPosition,
+): KeySearchArea[] {
+  const areas = KEY_SEARCH_AREAS.filter(area => area.id !== 'Master Key' && area.level === level && remainingKeys.has(area.id));
+  if (remainingKeys.has('Master Key')) {
+    if (masterPosition) {
+      if (masterPosition.level === level) {
+        const base = KEY_SEARCH_AREAS.find(area => area.id === 'Master Key')!;
+        areas.push({...base, level: masterPosition.level, x:masterPosition.x, z:masterPosition.z});
+      }
+    } else {
+      const home = KEY_SEARCH_AREAS.find(area => area.id === 'Master Key')!;
+      if (home.level === level) areas.push(home);
+    }
+  }
+  return areas;
+}
+
+const LEVEL_LABELS: Readonly<Record<string, string>> = {
+  B1: 'B1 • Bawah Tanah',
+  courtyard: 'Halaman',
+  L1: 'Lantai 1 • Rumah',
+  L2: 'Lantai 2 • Rumah',
+};
+
 export class RoomMap {
   readonly element = document.createElement('canvas');
   private readonly plans = new Map<string, HTMLCanvasElement>();
@@ -12,9 +66,9 @@ export class RoomMap {
     this.element.hidden = true;
   }
 
-  update(root: THREE.Object3D, camera: THREE.Camera, level: string): void {
-    const yard = level === 'Courtyard';
-    const basement = level.startsWith('B1');
+  update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>): void {
+    const yard = level === 'courtyard';
+    const basement = level === 'B1';
     const scale = yard ? 7 : 12;
     const x = (v: number) => 332 + v * scale;
     const z = (v: number) => (yard ? 72 : basement ? 130 : 174) + v * scale;
@@ -28,20 +82,19 @@ export class RoomMap {
       g.lineWidth = 3;
       g.font = 'bold 21px system-ui';
       g.fillStyle = '#fff2d6';
-      g.fillText(level, 20, 28);
+      g.fillText(LEVEL_LABELS[level] ?? level, 20, 28);
       g.textAlign = 'center';
       const label = (name: string, px: number, pz: number) => g.fillText(name, x(px), z(pz) + 7);
       if (yard) {
         g.strokeRect(x(-24), z(-4), 46 * scale, 11 * scale);
         g.strokeRect(x(-18), z(13), 18 * scale, scale);
         g.strokeRect(x(-1), z(7), 2 * scale, 26 * scale);
-        label('Mansion', 0, 2);
+        label('Rumah', 0, 2);
         label('B1', -22, 13);
-        label('Gate', 6, 33);
+        label('Gerbang', 6, 33);
       } else {
-        // Slice vertical faces once per floor, keeping the GLB doorway gaps.
-        const y = basement ? -3.2 : level.startsWith('L1') ? 2.6 : 6;
-        const sections = basement ? ['B1_Prison', 'B1_Entrance'] : [level.slice(0, 2) + '_Architecture'];
+        const y = basement ? -3.2 : level === 'L1' ? 2.6 : 6;
+        const sections = basement ? ['B1_Prison', 'B1_Entrance'] : [level + '_Architecture'];
         const pts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
         g.beginPath();
         for (const section of sections) root.getObjectByName(section)?.traverse(mesh => {
@@ -64,26 +117,50 @@ export class RoomMap {
         });
         g.stroke();
         if (basement) {
-          label('Cell', -17.6, -3.6);
-          label('Vault', 4, -3);
-          label('Stairs', -13, 10);
+          label('Sel', -17.6, -3.6);
+          label('Ruang Arsip', 4, -3);
+          label('Tangga', -13, 10);
         } else {
-          const rooms = level.startsWith('L1')
-            ? ['Library','Kitchen','Music','Guest','Living','Dining','Study','Lounge']
-            : ['Primary','Bath','Bed 3','Bed 4','Child','Family','Study','Archive'];
+          const rooms = level === 'L1'
+            ? ['Perpustakaan','Dapur','Musik','Tamu','Keluarga','Makan','Kerja','Santai']
+            : ['Utama','Mandi','Kamar 3','Kamar 4','Anak','Keluarga','Kerja','Arsip'];
           rooms.forEach((room,i) => label(room, [-18,-9,9,17.5][i%4], i < 4 ? -4.2 : 3.6));
-          label('Stairs', 0, -2.8);
+          label('Tangga', 0, -2.8);
         }
       }
       this.plans.set(level, plan);
     }
-    if (this.element.hidden || this.element.getAttribute('aria-label') !== level) {
-      this.element.setAttribute('aria-label', level);
+
+    const label = LEVEL_LABELS[level] ?? level;
+    if (this.element.hidden || this.element.getAttribute('aria-label') !== label) {
+      this.element.setAttribute('aria-label', `Peta ruangan: ${label}`);
       this.element.hidden = false;
     }
     const c = this.ctx;
     c.clearRect(0,0,640,320);
     c.drawImage(plan,0,0);
+    let masterPosition: MasterKeySearchPosition | undefined;
+    if (remainingKeys.has('Master Key')) {
+      const key = root.getObjectByName('Master Key');
+      if (key?.visible) {
+        key.getWorldPosition(_masterPosition);
+        const floors = root.userData.floorHeights as number[] | undefined;
+        const masterLevel = floors?.length
+          ? ['B1', 'courtyard', 'L1', 'L2'][floors.reduce((floor, height, index) => _masterPosition.y >= height - 0.1 ? index : floor, 0)]
+          : 'L2';
+        masterPosition = {level:masterLevel as KeySearchArea['level'],x:_masterPosition.x - 1.8,z:_masterPosition.z + 1.3};
+      }
+    }
+    const hints = getVisibleKeySearchAreas(level, remainingKeys, masterPosition);
+    if (hints.length) {
+      c.save();
+      c.textAlign = 'left';
+      c.font = 'bold 14px system-ui';
+      c.fillStyle = '#fff2d6';
+      c.fillText('Area pencarian perkiraan', 20, 305);
+      c.restore();
+      for (const hint of hints) this.drawSearchArea(c, hint, x(hint.x), z(hint.z), scale);
+    }
     c.save();
     c.translate(x(camera.position.x),z(camera.position.z));
     c.rotate(-camera.rotation.y);
@@ -100,4 +177,37 @@ export class RoomMap {
     c.fill();
     c.restore();
   }
+
+  private drawSearchArea(c: CanvasRenderingContext2D, area: KeySearchArea, px: number, pz: number, scale: number): void {
+    c.save();
+    c.beginPath();
+    c.ellipse(px, pz, area.radiusX * scale, area.radiusZ * scale, 0, 0, Math.PI * 2);
+    c.fillStyle = area.color + '38';
+    c.fill();
+    c.setLineDash([7, 5]);
+    c.lineWidth = 3;
+    c.strokeStyle = area.color;
+    c.stroke();
+    c.setLineDash([]);
+    c.translate(px, pz);
+    c.fillStyle = area.color;
+    c.strokeStyle = '#171512';
+    c.lineWidth = 2;
+    c.beginPath();
+    if (area.shape === 'circle') c.arc(0, 0, 9, 0, Math.PI * 2);
+    else if (area.shape === 'square') c.rect(-8, -8, 16, 16);
+    else { c.moveTo(0,-10); c.lineTo(10,0); c.lineTo(0,10); c.lineTo(-10,0); c.closePath(); }
+    c.fill();
+    c.stroke();
+    c.font = 'bold 13px system-ui';
+    c.textAlign = 'center';
+    const width = c.measureText(area.label).width + 12;
+    c.fillStyle = 'rgba(5,7,9,.82)';
+    c.fillRect(-width/2, area.radiusZ * scale + 2, width, 19);
+    c.fillStyle = '#fff2d6';
+    c.fillText(area.label, 0, area.radiusZ * scale + 16);
+    c.restore();
+  }
 }
+
+const _masterPosition = new THREE.Vector3();

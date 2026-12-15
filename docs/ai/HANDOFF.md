@@ -2,6 +2,15 @@
 
 Last reviewed: 2026-12-15
 
+## Gameplay update — Indonesian UI, key map hints, Child patrol · 2026-12-15
+
+- Localized player-facing source text, HUD, hotbar labels, interaction/keypad/menu/save/load/ending messages, static clue-card writing, and page accessibility/description text. Retained internal IDs and the brand/character names.
+- Added floor-specific approximate search zones to the existing minimap for Basement Key, all three L2 room keys, and Master Key. Zones use broad ellipses and category shapes rather than pickup coordinates; the marker filter reads the existing saved key ring and Master Key inventory state, so collected-key markers disappear after pickup and restore from Save/Load. If Master Key is dropped, its remaining search zone follows the dropped prop to its current floor; Load returns it to its authored home as before.
+- Extended Child Slendrina's B1 route through the cell corridor and to a stair-corner waypoint offset from the gate centerline. Added 0.45–0.70 s pauses at three waypoints away from the key search spot and gate opening. Detection/vision, chase, hiding, stun, and GuardPath collision routing remain intact; pause time does not suppress player detection.
+- Changed: `src/core/Game.ts`, `src/game/Controls.ts`, `src/systems/{GhostAI,Puzzle}.ts`, `src/ui/{Hotbar,InteractionPrompt,KeypadUI,PlayerText,RoomMap}.ts`, `src/world/MansionInteriorBuilder.ts`, `index.html`, `tests/{Prison,RoomMap}.test.mjs`, and this handoff plus `DEVELOPMENT_STATUS.md`. No commit.
+- Verified: `npm run build` passes (Vite bundle-size advisory remains); `npm test` passes 11/11, including real-model Child patrol waypoint/capsule/corner checks and map floor/removal/drop-zone checks; `git diff --check` passes. Browser loaded the 51 MB mansion, rendered the Indonesian B1 map with a broad Basement Key search zone (411 exact marker-color pixels), and accepted keypad code 8714/unlocked the cell using a synthetic pointer-lock shim. The embedded browser denies native Pointer Lock, so continuous player-controlled room transitions, pickup/save/load marker changes in the live UI, and a full browser ending run remain UNKNOWN. Existing runtime collision route tests cover the patrol and all previous Prison test routes.
+- Next: play a full unassisted run in a desktop browser with native Pointer Lock, verify L1/L2 marker changes and marker disappearance after collecting keys across Save/Load, and complete Escape to ending. Browser-host pointer lock may need to be enabled for that check.
+
 ## Gameplay refinement · 15 December 2026
 
 - Fast-forwarded the clean branch to existing `origin/mekanik/game` at 7797bd4. Removed stale single-ghost activation, duplicate hotbar and duplicate keypad feedback from that merge. No new commit.

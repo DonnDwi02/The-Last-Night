@@ -90,7 +90,7 @@ export class Controls {
   constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.canvas.title =
-      'Click to control the camera. WASD move, Shift sprint, C crouch, E interact, G drop selected item, Esc release mouse.';
+      'Klik untuk mengendalikan kamera. WASD bergerak, Shift berlari, C merunduk, E berinteraksi, G menjatuhkan barang, Esc melepas kursor.';
     document.addEventListener('mousemove', this.handleFirstMove, true);
     this.pointerLock = new PointerLockControls(camera, this.canvas);
     this.pointerLock.minPolarAngle = 0.01;

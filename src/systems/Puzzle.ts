@@ -45,19 +45,19 @@ const CLUE_CONTENT: ReadonlyArray<
 > = [
   {
     id: 'note',
-    title: 'Note',
+    title: 'Catatan',
     information:
-      'Combine the last two digits of the year in the photograph with the date marked on the calendar.',
+      'Gabungkan dua angka terakhir tahun pada foto dengan tanggal yang ditandai di kalender.',
   },
   {
     id: 'photograph',
-    title: 'Photograph',
-    information: 'The year shown in the photograph is 1987.',
+    title: 'Foto',
+    information: 'Tahun yang tertera pada foto adalah 1987.',
   },
   {
     id: 'calendar',
-    title: 'Calendar',
-    information: 'The marked date on the calendar is 14.',
+    title: 'Kalender',
+    information: 'Tanggal yang dilingkari pada kalender adalah 14.',
   },
 ];
 
@@ -128,7 +128,7 @@ export class PuzzleSystem {
   ): Interactable {
     return {
       object,
-      prompt: 'Press E to Inspect',
+      prompt: 'Tekan E untuk memeriksa',
       onInteract: () => {
         this.examineClue(id);
       },

@@ -239,9 +239,9 @@ export function buildMansionInterior(
   bedroomDoor.userData.locked = true;
   bedroomDoor.userData.isBedroomDoor = true;
   doors.push(bedroomDoor);
-  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -4.62, y2 + 1.5, -2.0, material.brass, Math.PI / 2);
-  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -4.62, y2 + 1.5, -2.8, material.brass, Math.PI / 2);
-  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -4.62, y2 + 1.5, -3.6, material.brass, Math.PI / 2);
+  addClue(root, 'Note', 'CATATAN TERAKHIR', 'Dua angka terakhir dari tahun.\nLalu tanggal yang ditandai.', -4.62, y2 + 1.5, -2.0, material.brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FOTO KELUARGA', 'OKTOBER 1987', -4.62, y2 + 1.5, -2.8, material.brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -4.62, y2 + 1.5, -3.6, material.brass, Math.PI / 2);
   // Mount the keypad on Bedroom A's side of the closed leaf so it can be seen
   // and targeted before the player unlocks the door.
   addKeypad(root, -1.38, y2 + 1.35, -3.35, material);
@@ -748,12 +748,12 @@ export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
     const bars = box('Fixed cell bars', metal, 1.34, 3.6, 0.07, x, floor + 1.8, -1.3);
     bars.visible = false;
   }
-  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -19.265, -2.96, -2.5, brass, Math.PI / 2);
-  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -19.265, -2.96, -3.55, brass, Math.PI / 2);
-  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -19.265, -2.96, -4.6, brass, Math.PI / 2);
+  addClue(root, 'Note', 'CATATAN TERAKHIR', 'Dua angka terakhir dari tahun.\nLalu tanggal yang ditandai.', -19.265, -2.96, -2.5, brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FOTO KELUARGA', 'OKTOBER 1987', -19.265, -2.96, -3.55, brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -19.265, -2.96, -4.6, brass, Math.PI / 2);
   box('Cell shelf', wood, 0.52, 0.09, 1.45, -16.16, -3.54, -2.86);
   // The archive crate top is y=5.884 and the landing chair cushion is y=5.266.
-  addClue(root, 'Caretaker ledger', 'POWER FAILURE', 'Fuse locked in east archive.\nFind the key by the red chair.', -2.3, 2.81, 6.477, brass, Math.PI);
+  addClue(root, 'Caretaker ledger', 'LISTRIK PADAM', 'Sekring terkunci di arsip timur.\nCari kunci di kursi merah.', -2.3, 2.81, 6.477, brass, Math.PI);
   const fuse = new THREE.Group();
   fuse.name = 'Fuse';
   fuse.position.set(14.226, 5.943, 3.55);

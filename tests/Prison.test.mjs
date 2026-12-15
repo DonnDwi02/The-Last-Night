@@ -70,6 +70,27 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   const child = new GhostAI(root,undefined,'child',collision);
   await Promise.all(loads);
   child.activate();
+  const childPatrol = child.waypoints;
+  const childNames = childPatrol.map(point => point.name);
+  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner']);
+  assert.equal(childPatrol.at(-1).position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
+  assert.ok(childPatrol.at(-1).position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
+  assert.ok(childPatrol.filter(point => point.pause).length >= 3, 'Child pauses briefly at multiple hallway waypoints');
+  for (const point of childPatrol) {
+    assert.ok(collision.isModelPositionClear(point.position.clone().setY(point.position.y + 0.82),0.82,0.32), point.name + ' patrol capsule clearance');
+  }
+  let visitedChildStops = new Set();
+  let childPaused = false;
+  const distantBasementPlayer = new THREE.Vector3(0,-2.85,20);
+  for (let i=0;i<1200;i++) {
+    child.update(0.05,distantBasementPlayer,false,false,true);
+    for (const point of childPatrol) if (child.root.position.distanceTo(point.position) < 0.22) visitedChildStops.add(point.name);
+    childPaused ||= child.patrolPauseTimer > 0;
+    assert.ok(collision.isModelPositionClear(child.root.position.clone().setY(child.root.position.y + 0.82),0.82,0.32));
+    assert.ok(child.root.position.distanceTo(new THREE.Vector3(-18.6,-4.48,5.55)) > 1.4, 'Child does not occupy the stair-gate opening');
+  }
+  assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits the hallway and stair corner');
+  assert.equal(childPaused,true,'patrol includes deliberate short rests');
   assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
   assert.ok(ghost.proximity(ghost.root.position.clone().add(new THREE.Vector3(0,1.65,0))) > .9);
