@@ -10,7 +10,7 @@ export const SLOT_COUNT = 4;
 export class Hotbar {
   readonly element = document.createElement('div');
 
-  constructor() {
+  constructor(private readonly select: (index: number) => void) {
     this.element.className = 'hotbar';
     this.element.setAttribute('aria-label', 'Inventory, select with 1 to 4');
   }
@@ -21,13 +21,17 @@ export class Hotbar {
     label.textContent = items[active] ?? 'Empty';
     this.element.append(label);
     for (let i = 0; i < SLOT_COUNT; i++) {
-      const slot = document.createElement('div');
+      const slot = document.createElement('button');
+      slot.type = 'button';
       const name = items[i];
       slot.className = 'slot';
       slot.setAttribute('aria-current', String(i === active));
       slot.setAttribute('aria-label', (i + 1) + ' ' + (name ?? 'Empty'));
       slot.innerHTML = '<small>' + (i + 1) + '</small>';
+      slot.disabled = !name;
       if (name) {
+        slot.title = name;
+        slot.addEventListener('click', () => this.select(i));
         slot.innerHTML += '<svg viewBox="0 0 32 32" aria-hidden="true">' + icons[name] + '</svg>';
         const badge = document.createElement('b');
         badge.textContent = name === 'Stun Device' ? String(charges) :

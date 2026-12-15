@@ -1,3 +1,4 @@
+import { RoomMap } from '../ui/RoomMap';
 import { Hotbar, SLOT_COUNT } from '../ui/Hotbar';
 import { Ambience } from '../systems/Ambience';
 import * as THREE from 'three';
@@ -34,6 +35,14 @@ export class Game {
   private readonly dropDirection = new THREE.Vector3(0, -1, 0);
   private readonly dropForward = new THREE.Vector3();
   private readonly hotbar = new Hotbar();
+  private readonly roomMap = new RoomMap();
+  private readonly handItems = new Map<string, THREE.Object3D>();
+  private readonly hotbar = new Hotbar(index => {
+    if (this.ended) return;
+    this.activeSlot = index;
+    this.updateHud();
+    if (!this.controls.isLocked) this.controls.pointerLock.lock();
+  });
   private activeSlot = 0;
   private threat = 0;
   private readonly inventory = new Set<string>();
@@ -44,7 +53,7 @@ export class Game {
   private fuseInstalled = false;
   private ended = false;
   private readonly endings = new EndingSystem();
-  private ghost: GhostAI | undefined;
+  private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
   private stunCooldown = 0;
@@ -95,7 +104,7 @@ export class Game {
     this.renderer.instance.domElement.addEventListener('click', this.ambience.start);
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
-    container.append(this.hud, this.hotbar.element);
+    container.append(this.hud, this.hotbar.element, this.roomMap.element);
     this.controls = new Controls(this.camera, this.renderer.instance.domElement);
     this.collision = new CollisionSystem(false);
     this.player = new Player(this.camera, this.controls, this.collision);
@@ -112,6 +121,8 @@ export class Game {
           this.unlockActiveDoor();
           this.ghost?.activate();
           this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside.' + (this.pad.active ? '' : ' Click to resume.') : 'A sound moves somewhere in the hallway.');
+          this.enemies.forEach((enemy) => enemy.activate());
+          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
           this.updateHud();
         }
         return result;
@@ -145,11 +156,32 @@ export class Game {
       }
       this.checkpoint.copy(this.camera.position);
       this.collision.setModelRoot(this.scene.mansionModel);
-      this.ghost = new GhostAI(this.scene.mansionModel, (state) => {
-        if (state === 'CHASE') this.showMessage('The Presence', 'It saw you. Run or hide.');
-      });
-      this.scene.instance.add(this.ghost.root);
+      const child = new GhostAI(this.scene.mansionModel, (state) => {
+        if (state === 'CHASE') this.showMessage('The Child', 'It saw you. Run or hide.');
+      }, 'child');
+      const husband = new GhostAI(this.scene.mansionModel, (state) => {
+        if (state === 'CHASE') this.showMessage('The Husband', 'He saw you. Run or hide.');
+      }, 'husband');
+      this.enemies.push(child, husband);
+      this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
+      for (const name of ['Stun Device', 'Master Key', 'Fuse']) {
+        const pickup = this.scene.mansionModel.getObjectByName(name);
+        if (!pickup) continue;
+        const prop = pickup.clone();
+        prop.name = 'Held ' + name;
+        prop.position.set(0.079, -0.066, -0.15);
+        prop.scale.setScalar(0.26);
+        if (name === 'Stun Device') prop.rotation.set(-0.78, Math.PI + 0.4, 0.12, 'YXZ');
+        else prop.rotation.set(Math.PI / 2, 0, name === 'Master Key' ? 2.25 : 0.95, 'ZXY');
+        prop.traverse(part => {
+          if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) return;
+          part.material = part.material.clone();
+          part.material.emissive.add(part.material.color.clone().multiplyScalar(0.38));
+        });
+        this.camera.add(prop);
+        this.handItems.set(name, prop);
+      }
       this.updateFloorIndicator();
       this.updateHud();
     });
@@ -185,6 +217,7 @@ export class Game {
     this.interactionPrompt.dispose();
     this.clueFeedback.dispose();
     this.hud.remove();
+    this.roomMap.element.remove();
     this.hotbar.element.remove();
     this.padMenu.remove();
     this.controls.dispose();
@@ -231,7 +264,7 @@ export class Game {
       }
     }
     this.threat = this.hiddenSpot || this.safeRespawnTime > 0 || this.ended ? 0 :
-      this.ghost?.proximity(this.camera.position) ?? 0;
+      Math.max(0, ...this.enemies.map((enemy) => enemy.proximity(this.camera.position)));
     if (this.scene.warn(this.currentDeltaTime, this.threat)) this.ambience.knock();
     this.updateAmbience();
     if (this.ended) {
@@ -250,18 +283,20 @@ export class Game {
     this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
     this.updateStorageCheckpoint();
     this.safeRespawnTime = Math.max(0, this.safeRespawnTime - this.currentDeltaTime);
-    if (this.ghost && this.safeRespawnTime === 0) {
-      const result = this.ghost.update(
-        this.currentDeltaTime,
-        this.camera.position,
-        this.controls.sprinting,
-        this.controls.crouching,
-        this.hiddenSpot !== undefined,
-      );
-      if (result.alerted && this.ghost.currentState === 'INVESTIGATE') {
-        this.showMessage('Noise Heard', 'The presence is investigating your footsteps.');
+    if (this.controls.isLocked && this.safeRespawnTime === 0) {
+      for (const enemy of this.enemies) {
+        const result = enemy.update(
+          this.currentDeltaTime,
+          this.camera.position,
+          this.controls.sprinting,
+          this.controls.crouching,
+          this.hiddenSpot !== undefined,
+        );
+        if (result.alerted && enemy.currentState === 'INVESTIGATE') {
+          this.showMessage('Noise Heard', `${enemy.root.name} is investigating your footsteps.`);
+        }
+        if (result.caught) { this.handlePlayerCaught(); break; }
       }
-      if (result.caught) this.handlePlayerCaught();
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
     const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
@@ -297,14 +332,16 @@ export class Game {
       } else if (this.stunCooldown > 0) {
         this.showMessage('Stun Device Cooling', `${this.stunCooldown.toFixed(0)} seconds until ready.`);
       } else if (this.stunCharges > 0) {
-        if (this.ghost?.stun(4)) {
+        const distance = (enemy: GhostAI) => enemy.distanceToPlayer(this.camera.position, this.controls.crouching);
+        const nearestEnemy = [...this.enemies].sort((a,b) => distance(a) - distance(b))[0];
+        if (!this.hiddenSpot && nearestEnemy?.stun(this.camera.position, this.controls.crouching)) {
           this.activeSlot = [...this.inventory].indexOf('Stun Device');
           this.stunCharges -= 1;
           this.stunCooldown = 8;
-          this.showMessage('Presence Stunned', 'The device stopped it briefly. Keep moving.');
+          this.showMessage('Enemy Stunned', 'The nearby enemy is stopped briefly. Keep moving.');
           this.updateHud();
         } else {
-          this.showMessage('Stun Device', 'The presence has not appeared yet.');
+          this.showMessage('Stun Device', 'Move within 3.2 m with a clear view of the enemy.');
         }
       } else {
         this.showMessage('Stun Device Empty', 'No charges remain.');
@@ -585,6 +622,7 @@ export class Game {
     const label = this.prisonStart
       ? ['B1 · Prison', 'Courtyard', 'L1 · Mansion', 'L2 · Mansion'][floor - 1]
       : `Floor ${floor}`;
+    if (this.prisonStart) this.roomMap.update(this.scene.mansionModel!, this.camera, label);
     if (label === this.currentFloorLabel) return;
     this.currentFloorLabel = label;
     this.updateHud();
@@ -672,7 +710,13 @@ export class Game {
 
   private updateHud(): void {
     const clues = this.puzzle.getState().cluesExamined;
-    this.hotbar.render([...this.inventory], this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.fuseInstalled);
+    const items = [...this.inventory];
+    const held = items[this.activeSlot];
+    this.flashlight.model.visible = held === 'Flashlight';
+    for (const [name, prop] of this.handItems) {
+      prop.visible = name === held && !(name === 'Fuse' && this.fuseInstalled);
+    }
+    this.hotbar.render(items, this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.fuseInstalled);
     this.hud.innerHTML = '';
     const title = document.createElement('strong');
     title.textContent = 'THE LAST NIGHT';
@@ -858,10 +902,9 @@ export class Game {
 
     if (this.puzzle.isSolved) {
       this.safeRespawnTime = 2.5;
-      this.ghost?.activate();
-      this.ghost?.resetNear(this.checkpoint);
+      this.enemies.forEach(enemy => enemy.restartPatrol());
     } else {
-      this.ghost?.deactivate();
+      this.enemies.forEach((enemy) => enemy.deactivate());
     }
 
     this.updateHud();
@@ -912,7 +955,7 @@ export class Game {
     this.player.setView(this.prisonStart && this.checkpointName === 'Bedroom' ? Math.PI : 0);
     this.player.resetMotion();
     this.safeRespawnTime = 2.5;
-    if (this.puzzle.isSolved) this.ghost?.resetNear(this.checkpoint);
+    if (this.puzzle.isSolved) this.enemies.forEach(enemy => enemy.restartPatrol());
     this.updateFloorIndicator();
   }
 

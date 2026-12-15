@@ -156,15 +156,14 @@ export class KeypadUI {
   }
 
   close = (): void => {
-    if (this.root.hidden) {
-      return;
-    }
-
+    const wasOpen = !this.root.hidden;
     this.root.hidden = true;
     if (this.refreshInterval !== undefined) {
       window.clearInterval(this.refreshInterval);
       this.refreshInterval = undefined;
     }
+    // Always release the gameplay lock. This also repairs stale lock state if
+    // another UI path hid the overlay before close() was called.
     this.onLockChange(false);
     this.padHint.hidden = true;
     this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
