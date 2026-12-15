@@ -29,7 +29,10 @@ export class Game {
   private readonly hud = document.createElement('aside');
   private readonly flashlight: FlashlightRig;
   private readonly saveGroundRay = new THREE.Raycaster();
+  private readonly dropGroundRay = new THREE.Raycaster();
   private readonly saveGroundDirection = new THREE.Vector3(0, -1, 0);
+  private readonly dropDirection = new THREE.Vector3(0, -1, 0);
+  private readonly dropForward = new THREE.Vector3();
   private readonly hotbar = new Hotbar();
   private activeSlot = 0;
   private threat = 0;
@@ -107,13 +110,8 @@ export class Game {
         const result = this.puzzle.submitCode(code);
         if (result === 'correct') {
           this.unlockActiveDoor();
-<<<<<<< Updated upstream
           this.ghost?.activate();
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
-=======
-          this.enemies.forEach((enemy) => enemy.activate());
           this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside.' + (this.pad.active ? '' : ' Click to resume.') : 'A sound moves somewhere in the hallway.');
->>>>>>> Stashed changes
           this.updateHud();
         }
         return result;
@@ -312,6 +310,7 @@ export class Game {
         this.showMessage('Stun Device Empty', 'No charges remain.');
       }
     }
+    if (this.controls.consumeDropPressed()) this.dropSelectedItem();
     this.renderer.render(this.scene.instance, this.camera);
     this.frameId = requestAnimationFrame(this.renderFrame);
   };
@@ -320,6 +319,64 @@ export class Game {
     this.fuseInstalled = installed;
     const indicator = this.scene.mansionModel?.getObjectByName('Panel indicator');
     if (indicator instanceof THREE.Mesh) indicator.material.color.setHex(installed ? 0x94d9aa : 0xe95b36);
+  }
+
+  private dropSelectedItem(): void {
+    const items = [...this.inventory];
+    const name = items[this.activeSlot];
+    if (!name) {
+      this.showMessage('Inventory Empty', 'Select an item before dropping it.');
+      return;
+    }
+    if (name === 'Fuse' && this.fuseInstalled) {
+      this.showMessage('Fuse Installed', 'The installed Fuse cannot be removed.');
+      return;
+    }
+
+    const item = this.scene.mansionModel?.getObjectByName(name);
+    const parent = item?.parent;
+    const surfaces = this.scene.mansionModel?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
+    if (!item || !parent || !surfaces?.length) {
+      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      return;
+    }
+
+    this.camera.getWorldDirection(this.dropForward);
+    this.dropForward.y = 0;
+    if (this.dropForward.lengthSq() < 0.001) {
+      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      return;
+    }
+    this.dropForward.normalize();
+    const x = this.camera.position.x + this.dropForward.x * 0.85;
+    const z = this.camera.position.z + this.dropForward.z * 0.85;
+    this.dropGroundRay.layers.enable(1);
+    this.dropGroundRay.far = 5;
+    this.dropGroundRay.set(new THREE.Vector3(x, this.camera.position.y, z), this.dropDirection);
+    const floor = this.dropGroundRay.intersectObjects(surfaces, false).find(hit =>
+      hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65);
+    if (!floor) {
+      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      return;
+    }
+
+    const playerPosition = new THREE.Vector3(x, floor.point.y + 1.65, z);
+    if (!this.isSafeSavePosition(playerPosition) || !this.collision.isModelPositionClear(playerPosition)) {
+      this.showMessage('Cannot Drop Item', 'The space ahead is blocked.');
+      return;
+    }
+
+    item.updateWorldMatrix(true, false);
+    parent.updateWorldMatrix(true, false);
+    const dropPosition = new THREE.Vector3(x, floor.point.y + 0.18, z);
+    item.position.copy(parent.worldToLocal(dropPosition));
+    item.visible = true;
+    if (name === 'Stun Device') item.userData.stunCharges = this.stunCharges;
+    this.inventory.delete(name);
+    if (name === 'Flashlight') this.flashlight.setOwned(false);
+    this.activeSlot = Math.min(this.activeSlot, Math.max(0, this.inventory.size - 1));
+    this.showMessage('Item Dropped', `${name} dropped nearby. Press E to pick it up again.`);
+    this.updateHud();
   }
 
   private setRoomOpen(door: THREE.Object3D, open: boolean): void {
@@ -450,7 +507,10 @@ export class Game {
           this.inventory.add(name);
           this.activeSlot = this.inventory.size - 1;
           if (name === 'Flashlight') this.flashlight.setOwned(true);
-          if (name === 'Stun Device') this.stunCharges = 3;
+          if (name === 'Stun Device') {
+            this.stunCharges = typeof item.userData.stunCharges === 'number' ? item.userData.stunCharges : 3;
+            delete item.userData.stunCharges;
+          }
           this.showMessage('Item Collected', `${name} added to inventory.`);
           this.updateHud();
         },
@@ -626,8 +686,8 @@ export class Game {
     if (this.prisonStart) progress.textContent = progress.textContent.replace('Checkpoint: Bedroom', 'Checkpoint: Prison').replace('Checkpoint: Storage Room', 'Checkpoint: L2 landing');
     const controls = document.createElement('span');
     controls.textContent = this.pad.active
-      ? 'LS Move • RS Look • A Interact • X Light • RT Stun • LT/L3 Sprint • B Crouch • LB/RB Item • Start Menu'
-      : '1–4 Select • E Interact • F Light • Q Stun • Shift Sprint • C Crouch • Press a controller button to play';
+      ? 'LS Move • RS Look • A Interact • X Light • RT Stun • R3 Drop • LT/L3 Sprint • B Crouch • LB/RB Item • Start Menu'
+      : '1–4 Select • E Interact • G Drop Item • F Light • Q Stun • Shift Sprint • C Crouch • Press a controller button to play';
     const saveActions = document.createElement('div');
     saveActions.className = 'game-save-actions';
     saveActions.append(

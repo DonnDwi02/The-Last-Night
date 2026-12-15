@@ -166,13 +166,8 @@ export class KeypadUI {
       this.refreshInterval = undefined;
     }
     this.onLockChange(false);
-<<<<<<< Updated upstream
-=======
-    if (wasOpen) {
-      this.padHint.hidden = true;
-      this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
-    }
->>>>>>> Stashed changes
+    this.padHint.hidden = true;
+    this.root.querySelector('.pad-selected')?.classList.remove('pad-selected');
   };
 
   dispose(): void {
