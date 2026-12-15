@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GamepadInput } from './GamepadInput';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
 export class Controls {
@@ -11,6 +12,7 @@ export class Controls {
   private flashlightPressed = false;
   private stunPressed = false;
   private slotPressed?: number;
+  private pad?: GamepadInput;
 
   private lockOrigin?: { x: number; y: number };
 
@@ -27,6 +29,7 @@ export class Controls {
   };
 
   private readonly handleCanvasClick = (event: MouseEvent): void => {
+    if (this.pad) this.pad.active = false;
     if (!this.gameplayInputLocked && !this.pointerLock.isLocked) {
       this.lockOrigin = { x: event.clientX, y: event.clientY };
       this.pointerLock.lock();
@@ -34,6 +37,9 @@ export class Controls {
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (this.pad && (this.isMovementKey(event.code) || /^(Key[EQF]|Digit[1-4]|Escape)$/.test(event.code))) {
+      this.pad.active = false;
+    }
     if (this.gameplayInputLocked) {
       return;
     }
@@ -90,30 +96,44 @@ export class Controls {
   }
 
   get isLocked(): boolean {
-    return this.pointerLock.isLocked;
+    return !this.gameplayInputLocked && (this.pointerLock.isLocked || !!this.pad?.active);
+  }
+
+  useGamepad(pad: GamepadInput, slot: number, count: number): void {
+    this.pad = pad;
+    if (!pad.active || this.gameplayInputLocked) return;
+    this.interactPressed ||= pad.pressed(0);
+    this.flashlightPressed ||= pad.pressed(2);
+    this.stunPressed ||= pad.pressed(7);
+    const step = Number(pad.pressed(5)) - Number(pad.pressed(4));
+    if (step && count) {
+      const start = slot < count ? slot : (step > 0 ? -1 : 0);
+      this.slotPressed = (start + count + step) % count;
+    }
   }
 
   get forwardAxis(): number {
     return this.gameplayInputLocked
       ? 0
-      : Number(this.pressedKeys.has('KeyW')) - Number(this.pressedKeys.has('KeyS'));
+      : Number(this.pressedKeys.has('KeyW')) - Number(this.pressedKeys.has('KeyS')) - (this.pad?.active ? this.pad.y : 0);
   }
 
   get rightAxis(): number {
     return this.gameplayInputLocked
       ? 0
-      : Number(this.pressedKeys.has('KeyD')) - Number(this.pressedKeys.has('KeyA'));
+      : Number(this.pressedKeys.has('KeyD')) - Number(this.pressedKeys.has('KeyA')) + (this.pad?.active ? this.pad.x : 0);
   }
 
   get sprinting(): boolean {
     return (
       !this.gameplayInputLocked &&
-      (this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight'))
+      (this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ||
+        !!(this.pad?.active && (this.pad.down(10) || this.pad.down(6))))
     );
   }
 
   get crouching(): boolean {
-    return !this.gameplayInputLocked && this.pressedKeys.has('KeyC');
+    return !this.gameplayInputLocked && (this.pressedKeys.has('KeyC') || !!(this.pad?.active && this.pad.down(1)));
   }
 
   consumeSlot(): number | undefined {

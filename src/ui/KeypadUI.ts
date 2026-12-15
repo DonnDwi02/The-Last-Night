@@ -1,3 +1,4 @@
+import type { GamepadInput } from '../game/GamepadInput';
 import {
   KeypadEntry,
   PuzzleSystem,
@@ -18,6 +19,8 @@ export class KeypadUI {
   private readonly onLockChange: (locked: boolean) => void;
   private readonly entry = new KeypadEntry();
   private feedbackMessage = '';
+  private cursor = 0;
+  private readonly padHint = document.createElement('p');
   private refreshInterval: number | undefined;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
@@ -94,7 +97,9 @@ export class KeypadUI {
     this.addDigitButton(grid, '0');
     grid.append(this.enterButton);
 
-    dialog.append(header, this.display, this.feedback, this.attempts, grid);
+    this.padHint.hidden = true;
+    this.padHint.textContent = 'D-pad Move · A Select · X Clear · Y Enter · B Close';
+    dialog.append(header, this.display, this.feedback, this.attempts, grid, this.padHint);
     this.root.append(dialog);
     document.body.append(this.root);
 
@@ -110,6 +115,7 @@ export class KeypadUI {
       return;
     }
 
+    this.cursor = 0;
     this.entry.clear();
     this.feedbackMessage = '';
     this.root.hidden = false;
@@ -117,6 +123,27 @@ export class KeypadUI {
     this.refreshInterval = window.setInterval(() => this.render(), 200);
     this.render();
     this.digitButtons[0]?.focus();
+  }
+
+  get isOpen(): boolean { return !this.root.hidden; }
+
+  navigate(pad: GamepadInput): void {
+    if (pad.pressed(1)) return this.close();
+    const {dx, dy} = pad;
+    const select = pad.pressed(0);
+    if (!this.padHint.hidden && !dx && !dy && !select && !pad.pressed(2) && !pad.pressed(3)) return;
+    if (this.padHint.hidden) this.digitButtons[0].blur();
+    this.padHint.hidden = false;
+    this.cursor = ((Math.floor(this.cursor / 3) + dy + 4) % 4) * 3 + (this.cursor % 3 + dx + 3) % 3;
+    const keys = [...this.digitButtons.slice(0, 9), this.clearButton, this.digitButtons[9], this.enterButton];
+    if (pad.pressed(2)) this.clearEntry();
+    else if (pad.pressed(3)) this.submitEntry();
+    else if (select) keys[this.cursor].click();
+    if (this.entry.value.length === 4 && select) this.cursor = 11;
+    else if (!this.entry.value && (select || pad.pressed(2) || pad.pressed(3))) this.cursor = 0;
+    if (!this.isOpen) return;
+    keys.forEach((key, i) => key.classList.toggle('pad-selected', i === this.cursor));
+    if (dx || dy || select) keys[this.cursor].scrollIntoView({block: 'nearest'});
   }
 
   setDoorName(name: string): void {
@@ -139,6 +166,13 @@ export class KeypadUI {
       this.refreshInterval = undefined;
     }
     this.onLockChange(false);
+<<<<<<< Updated upstream
+=======
+    if (wasOpen) {
+      this.padHint.hidden = true;
+      this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
+    }
+>>>>>>> Stashed changes
   };
 
   dispose(): void {

@@ -3,6 +3,7 @@ import { Ambience } from '../systems/Ambience';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
+import { GamepadInput } from '../game/GamepadInput';
 import { Player } from '../game/Player';
 import { FlashlightRig } from '../game/FlashlightRig';
 import { CollisionSystem } from '../systems/Collision';
@@ -50,6 +51,10 @@ export class Game {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: Renderer;
   private readonly controls: Controls;
+  private readonly pad = new GamepadInput();
+  private padHints = false;
+  private readonly padMenu = document.createElement('dialog');
+  private menuIndex = 0;
   private readonly player: Player;
   private readonly collision: CollisionSystem;
   private readonly keypad: KeypadUI;
@@ -102,8 +107,13 @@ export class Game {
         const result = this.puzzle.submitCode(code);
         if (result === 'correct') {
           this.unlockActiveDoor();
+<<<<<<< Updated upstream
           this.ghost?.activate();
           this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
+=======
+          this.enemies.forEach((enemy) => enemy.activate());
+          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside.' + (this.pad.active ? '' : ' Click to resume.') : 'A sound moves somewhere in the hallway.');
+>>>>>>> Stashed changes
           this.updateHud();
         }
         return result;
@@ -178,6 +188,7 @@ export class Game {
     this.clueFeedback.dispose();
     this.hud.remove();
     this.hotbar.element.remove();
+    this.padMenu.remove();
     this.controls.dispose();
     this.renderer.instance.domElement.removeEventListener('click', this.ambience.start);
     document.removeEventListener('visibilitychange', this.updateAmbience);
@@ -199,6 +210,12 @@ export class Game {
         ? 0
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
+
+    if (this.scene.mansionModel) this.updateController();
+    if (this.padMenu.open) {
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
 
     for (const [door, motion] of this.opening) {
       motion.time = Math.min(1, motion.time + this.currentDeltaTime / 0.58);
@@ -250,7 +267,7 @@ export class Game {
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
     const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
-    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot);
+    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.pad.active);
     if (this.controls.consumeInteractPressed()) {
       if (this.hiddenSpot) {
         const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
@@ -467,7 +484,7 @@ export class Game {
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
           if (position) this.camera.position.copy(position);
           this.hiddenSpot = spot;
-          this.showMessage('Hidden', 'Stay quiet. Press E to leave.');
+          this.showMessage('Hidden', this.pad.active ? 'Stay quiet. Press A to leave.' : 'Stay quiet. Press E to leave.');
         },
       });
     }
@@ -525,6 +542,74 @@ export class Game {
     return this.fuseInstalled ? 'Reach the gate at the end of the front path' : 'Install the Fuse by the L1 front door';
   }
 
+  private updateController(): void {
+    const pad = this.pad;
+    pad.poll();
+    if (pad.active !== this.padHints) {
+      this.padHints = pad.active;
+      if (pad.active) {
+        if (this.controls.pointerLock.isLocked) this.controls.pointerLock.unlock();
+        this.ambience.start();
+      }
+      this.updateHud();
+    }
+    if (!pad.active) return;
+    if (this.padMenu.open) {
+      const buttons = this.padMenu.querySelectorAll('button');
+      if (pad.pressed(1) || pad.pressed(9)) this.padMenu.close();
+      else if (pad.pressed(0)) buttons[this.menuIndex].click();
+      else if (pad.dx || pad.dy) {
+        this.menuIndex = (this.menuIndex + (pad.dy || pad.dx) + buttons.length) % buttons.length;
+        buttons[this.menuIndex].focus();
+      }
+      return;
+    }
+    if (this.ended) {
+      if (pad.pressed(0)) this.openPadMenu(true);
+      return;
+    }
+    if (this.keypad.isOpen) {
+      this.keypad.navigate(pad);
+      return;
+    }
+    if (pad.pressed(9)) return this.openPadMenu();
+    this.controls.useGamepad(pad, this.activeSlot, this.inventory.size);
+    if (pad.lookX || pad.lookY) {
+      const dt = this.currentDeltaTime;
+      this.player.setView(this.camera.rotation.y - pad.lookX * 2.7 * dt,
+        this.camera.rotation.x - pad.lookY * 2.1 * dt);
+    }
+  }
+
+  private openPadMenu(confirmReset = false): void {
+    const menu = this.padMenu;
+    if (!menu.isConnected) {
+      document.body.append(menu);
+      menu.className = 'pad-menu';
+      menu.onclose = () => this.controls.setGameplayInputLocked(this.ended);
+    }
+    this.controls.setGameplayInputLocked(true);
+    this.menuIndex = 0;
+    const title = document.createElement('h2');
+    title.textContent = confirmReset ? 'Delete your save and start over?' : 'Paused';
+    const action = (label: string, run?: () => void) => this.createHudButton(label, () => {
+      menu.close();
+      run?.();
+    });
+    menu.replaceChildren(title);
+    if (confirmReset) {
+      menu.append(action('Cancel'), action('Start over', () => this.resetGame()));
+    } else {
+      menu.append(action('Resume'), action('Save', () => this.saveGame()),
+        action('Load', () => this.loadGame()), this.createHudButton('New Game', () => this.openPadMenu(true)));
+    }
+    const hint = document.createElement('small');
+    hint.textContent = 'D-pad Move · A Select · B Back';
+    menu.append(hint);
+    if (!menu.open) menu.showModal();
+    menu.querySelector('button')?.focus();
+  }
+
   private updateHud(): void {
     const clues = this.puzzle.getState().cluesExamined;
     this.hotbar.render([...this.inventory], this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.fuseInstalled);
@@ -540,7 +625,9 @@ export class Game {
     progress.textContent = `${this.currentFloorLabel} • Clues: ${clues}/3 • Lives: ${this.lives} • Checkpoint: ${this.checkpointName}`;
     if (this.prisonStart) progress.textContent = progress.textContent.replace('Checkpoint: Bedroom', 'Checkpoint: Prison').replace('Checkpoint: Storage Room', 'Checkpoint: L2 landing');
     const controls = document.createElement('span');
-    controls.textContent = '1–4 Select • E Interact • F Light • Q Stun • Shift Sprint • C Crouch';
+    controls.textContent = this.pad.active
+      ? 'LS Move • RS Look • A Interact • X Light • RT Stun • LT/L3 Sprint • B Crouch • LB/RB Item • Start Menu'
+      : '1–4 Select • E Interact • F Light • Q Stun • Shift Sprint • C Crouch • Press a controller button to play';
     const saveActions = document.createElement('div');
     saveActions.className = 'game-save-actions';
     saveActions.append(
@@ -594,6 +681,10 @@ export class Game {
 
   private startNewGame(): void {
     if (!window.confirm('Start a new game and delete the saved progress?')) return;
+    this.resetGame();
+  }
+
+  private resetGame(): void {
     if (!this.saveStore.clear()) {
       this.showMessage('New Game Failed', 'Browser storage could not clear the old save.');
       return;
