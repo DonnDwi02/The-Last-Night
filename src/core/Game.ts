@@ -798,11 +798,17 @@ export class Game {
   }
 
   private unlockActiveDoor(): void {
-    const door = this.activeDoor;
+    const modelDoors = this.scene.mansionModel?.userData.modelDoors as THREE.Object3D[] | undefined;
+    // Keep the solved-code path resilient if the active interaction target was
+    // cleared (for example after restoring a saved puzzle state).
+    const door = this.activeDoor ?? modelDoors?.find((candidate) =>
+      candidate.name === 'Bedroom Door' && candidate.userData.isBedroomDoor === true,
+    );
     if (!door) return;
     // The GLB does not expose hinge pivots, so hide the unlocked leaf instead
     // of rotating it around an unverified origin.
     door.visible = false;
+    door.updateWorldMatrix(true, true);
     const keypad = this.scene.mansionModel?.getObjectByName('Keypad');
     if (keypad && this.prisonStart) keypad.visible = false;
     door.userData.locked = false;

@@ -2,13 +2,21 @@
 
 Last reviewed: 2026-12-15
 
-## In progress — guard ghost patrol scope, 2026-12-15
+## GitHub sync — 2026-12-15
 
-- Updated `src/systems/GhostAI.ts` so generated-house navigation includes only floors 1–2 and a yard route; the authored-mansion route now begins outdoors and traverses the porch, floor 1, stairs and floor-2 landing. Basement/prison and floors 3–4 are excluded from the ghost waypoint graph.
-- The requested `child_slendrina.glb` and `slendrinas_husband_nosferatu.glb` attachments are not present in the workspace or available temp paths. No model was copied or loaded, so the current procedural silhouette remains in use. The requested asset integration and appearance adaptation are pending receipt of both files.
-- Verification: source/diff inspection and `git diff --check` only. Build, tests and in-browser patrol behavior were not run; authored waypoints have not been checked against the requested GLB.
-- Changed: `src/systems/GhostAI.ts`, this handoff. No commit.
-- Next: provide both GLB attachments; copy them to `public/models/files`, integrate the intended guardian model, then verify both authored and generated house patrol boundaries and build.
+- Pulled `origin/mekanik/game` with `git pull --ff-only`; checkout is at `ec2ec5a` (`Merge branch 'main' into mekanik/game`) and is aligned with the remote. Working tree was clean after the pull, before this handoff update.
+- GitHub added `public/assets/models/files/child_slendrina.glb` and `public/assets/models/files/slendrinas_husband_nosferatu.glb`, and updated `src/systems/GhostAI.ts`.
+- The requested `public/assets/audio/README.md` did not change; it still says to place game audio files in that directory. No audio files were included in this update.
+- No build/tests were run for this sync-only task. No unresolved merge or pull issue.
+- Next: continue normal development from the synchronized branch; add audio files separately when available and check whether runtime audio references need updating.
+
+## In progress — keypad door unlock reliability, 2026-12-15
+
+- Hardened `Game.unlockActiveDoor()` to fall back to the registered locked `Bedroom Door` when the active target reference is absent, update world matrices after hiding the leaf, and clear the matching door collider. Existing keypad success callback, puzzle code, and save format are unchanged.
+- The user reports a correct code not opening the cell door. The supplied screenshot shows the prison keypad, but does not show the success state or console. Root cause is not confirmed against a live run; this is a defensive fix for a possible missing active-door reference.
+- Verification: VS Code diagnostics and `git diff --check` only. Build/tests/runtime reproduction were not run.
+- Changed: `src/core/Game.ts`, this handoff. No commit.
+- Next: run the prison start in browser, enter `8714`, verify leaf disappears and capsule can cross, and inspect console before declaring resolved.
 
 ## Current — archive puzzle and Escape QA, 2026-12-15
 
