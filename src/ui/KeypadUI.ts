@@ -156,7 +156,7 @@ export class KeypadUI {
   }
 
   close = (): void => {
-    const wasOpen = !this.root.hidden;
+    if (this.root.hidden) return;
     this.root.hidden = true;
     if (this.refreshInterval !== undefined) {
       window.clearInterval(this.refreshInterval);

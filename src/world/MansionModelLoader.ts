@@ -1,4 +1,4 @@
-import { addPickup, addRoomDoors, bindEstateGate, clearBathroom } from './MansionAccess';
+import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, relocateFridge } from './MansionAccess';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
@@ -57,6 +57,7 @@ export class MansionModelLoader {
             doors.push(...bindPrisonStart(gltf.scene), bindEstateGate(gltf.scene), ...addRoomDoors(gltf.scene));
             addPickup(gltf.scene, 'Flashlight', -3.17);
             addPickup(gltf.scene, 'Stun Device', -2.56);
+            placeSupplies(gltf.scene);
             interactiveNodes.set('mainExit', doors[1]);
           } else if (gltf.scene.userData.exteriorOnly) {
             // Preserve the source facade proportions and extend its rear wing
@@ -181,7 +182,14 @@ export class MansionModelLoader {
     slab.name = 'Sealed D4 shaft';
     slab.position.set(5.6, -4.65, 3.35);
     root.add(slab);
-    const walkable: THREE.Mesh[] = [slab];
+    // Continuous deck support across coplanar seams, behind the front steps.
+    const deck = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 4.58), new THREE.MeshBasicMaterial({visible:false}));
+    deck.name = 'Porch deck support';
+    deck.rotation.x = -Math.PI/2;
+    deck.position.set(0,0.7,9);
+    deck.layers.set(1);
+    root.add(deck);
+    const walkable: THREE.Mesh[] = [slab, deck];
     // Each named glTF node contains multiple material primitives. Match the
     // parent, then select solid structure separately from tread tops and decor.
     root.children.forEach((section) => {
@@ -189,6 +197,7 @@ export class MansionModelLoader {
         if (!(object instanceof THREE.Mesh)) return;
         const mat = object.material.name;
         const zone = section.name;
+        if (zone === 'L1_West') relocateFridge(object);
         if (zone === 'L2_West') clearBathroom(object);
         const structure = (/^L[12]_Architecture$/.test(zone) && !['planks', 'tile', 'TLN | Antique brass'].includes(mat)) ||
           (zone === 'Exterior_Walls' && mat === 'stone') ||
@@ -771,4 +780,39 @@ export class MansionModelLoader {
       'front',
     );
   }
+}
+
+function placeSupplies(root: THREE.Group): void {
+  const master = root.getObjectByName('Master Key')!;
+  const oak = new THREE.MeshStandardMaterial({ color: 0x48332a, roughness: 0.93 });
+  const locations: [string, number, number, number, number][] = [
+    ['Basement Key', -10, -4.5, -3.6, 0xffba55],
+    ['Stun Device', -21, -4.5, -3.6, 0x70cfff],
+    ['Ivory Key', -6.7, 1.269, 3.5, 0xffedcb],
+    ['Copper Key', -10.8, 1.269, -3, 0xd27740],
+    ['Cobalt Key', 7, 1.269, 3.5, 0x62aeff],
+    ['Master Key', -15, 4.739, -3.4, 0xffb347],
+    ['Panel note', -7, 4.76, -3, 0xffe2bd],
+    ['Archive note', 7.5, 4.739, -3.4, 0xffe2bd],
+  ];
+  for (const [name,x,y,z,color] of locations) {
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.66,0.84,0.54), oak);
+    stand.name = name + ' crate';
+    stand.position.set(x,y+0.42,z);
+    stand.userData.collisionEligible = true;
+    root.add(stand);
+    const item = name.endsWith('note')
+      ? new THREE.Mesh(new THREE.BoxGeometry(0.34,0.012,0.23),new THREE.MeshStandardMaterial({color,emissive:0x583f26}))
+      : root.getObjectByName(name) ?? master.clone();
+    item.name = name;
+    item.position.set(x,y+0.84+(name === 'Stun Device' ? 0.082 : name.endsWith('note') ? 0.006 : 0.018),z);
+    if (name.endsWith('Key')) item.traverse(o => {
+      if (o instanceof THREE.Mesh) o.material = new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0.55});
+    });
+    const glint = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.026,0.55),new THREE.MeshBasicMaterial({color}));
+    glint.position.y = 0.34;
+    stand.add(glint);
+    root.add(item);
+  }
+  root.updateMatrixWorld(true);
 }

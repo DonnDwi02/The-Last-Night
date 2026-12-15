@@ -1,3 +1,5 @@
+import { GuardPath } from './GuardPath';
+import type { CollisionSystem } from './Collision';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -36,15 +38,22 @@ export class GhostAI {
   private walk?: THREE.AnimationAction;
   private idle?: THREE.AnimationAction;
   private readonly authored: boolean;
+  private readonly navigation?: GuardPath;
+  private stalled = 0;
   private mixer?: THREE.AnimationMixer;
 
   constructor(
     private readonly houseRoot: THREE.Object3D,
     onStateChange?: (state: GhostState) => void,
     readonly modelKind: 'child' | 'husband' = 'husband',
+    collision?: CollisionSystem,
   ) {
     this.authored = houseRoot.userData.authoredMansion === true;
 
+    if (collision && this.authored) {
+      const child = modelKind === 'child';
+      this.navigation = new GuardPath(collision,houseRoot.userData.walkableSurfaces,child ? 0.82 : 1.89,child ? 0.32 : 0.24);
+    }
     this.waypoints = buildWaypoints(this.authored, modelKind);
     this.byName = new Map(this.waypoints.map((waypoint) => [waypoint.name, waypoint]));
     this.onStateChange = onStateChange;
@@ -119,6 +128,8 @@ export class GhostAI {
   }
 
   deactivate(): void {
+    this.navigation?.reset();
+    this.stalled = 0;
     this.active = false;
     this.state = 'PATROL';
     this.currentWaypoint = this.waypoints[0].name;
@@ -173,14 +184,14 @@ export class GhostAI {
     // Sight targets the eyes, but routes and the ghost root are at ground level.
     this.playerFeet.copy(playerPosition);
     this.playerFeet.y -= crouching ? 1.05 : 1.65;
-    if (this.authored && Math.abs(this.playerFeet.y - this.waypoints[0].position.y) > 0.65) {
+    if (this.authored && (this.modelKind === 'child' ? this.playerFeet.y > -4 : this.playerFeet.y < -0.1)) {
       if (this.state !== 'PATROL') this.transition('RETURN');
       this.move(deltaTime, this.playerFeet);
       this.mixer?.update(deltaTime);
       return { caught: false, alerted: false };
     }
     const distance = this.root.position.distanceTo(this.playerFeet);
-    const seesPlayer = !hidden && distance < 8.5 && this.hasLineOfSight(playerPosition) && this.withinVisionCone(playerPosition);
+    const seesPlayer = !hidden && distance < (crouching ? 5.2 : 8.5) && (distance < 1.2 || this.withinVisionCone(playerPosition)) && this.hasLineOfSight(playerPosition);
     let alerted = false;
     if (seesPlayer) {
       this.lastKnownPosition.copy(this.playerFeet);
@@ -207,21 +218,22 @@ export class GhostAI {
     this.mixer?.update(deltaTime);
     if (this.state === 'SEARCH') {
       this.searchTimer += deltaTime;
-      if (this.searchTimer > 12) {
+      if (this.searchTimer > 5) {
         this.searchTimer = 0;
         this.transition('RETURN');
       }
     }
-    return { caught: !hidden && this.state === 'CHASE' && distance < 0.8, alerted };
+    return { caught: seesPlayer && this.state === 'CHASE' && distance < 0.78, alerted };
   }
 
   private move(deltaTime: number, playerPosition: THREE.Vector3): void {
     let speed = 1.15;
     let destination: THREE.Vector3;
     if (this.state === 'CHASE') {
-      speed = 2.55;
+      speed = this.modelKind === 'child' ? 2.35 : 2.75;
       const targetNode = this.nearestWaypoint(playerPosition, false).name;
-      this.followRoute(targetNode);
+      if (Math.abs(playerPosition.y-this.root.position.y)<0.35 && this.root.position.distanceTo(playerPosition)<9) this.route = [];
+      else this.followRoute(targetNode);
       destination = this.route.length > 0
         ? this.byName.get(this.route[0])!.position
         : playerPosition;
@@ -263,7 +275,20 @@ export class GhostAI {
     const remaining = this.direction.length();
     if (remaining > 0.01) {
       this.direction.normalize();
-      this.root.position.addScaledVector(this.direction, Math.min(remaining, speed * deltaTime));
+      if (this.navigation) {
+        const at = this.root.position;
+        const oldX = at.x, oldZ = at.z;
+        if (this.navigation.advance(at,destination,speed*deltaTime,deltaTime)) this.stalled = 0;
+        else this.stalled += deltaTime;
+        if (this.stalled > 1.2) {
+          this.navigation.reset();
+          this.stalled = 0;
+          this.returnTarget = this.nearestWaypoint(at,false).name;
+          this.transition('RETURN');
+        }
+        this.direction.set(at.x-oldX,0,at.z-oldZ);
+        if (!this.direction.lengthSq()) return;
+      } else this.root.position.addScaledVector(this.direction, Math.min(remaining, speed * deltaTime));
       this.root.rotation.y = Math.atan2(this.direction.x, this.direction.z);
     }
   }
@@ -337,6 +362,7 @@ export class GhostAI {
 
   private transition(state: GhostState): void {
     if (this.state === state) return;
+    this.navigation?.reset();
     this.state = state;
     this.route = [];
     this.onStateChange?.(state);
@@ -360,14 +386,19 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
     // Separate floor graphs keep each character assigned to its intended area.
     const path: [string, number, number, number][] = kind === 'child'
       ? [
-        ['east', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
+        ['east', -6, -4.48, 0], ['cells', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
         ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
       ]
       : [
-        ['landing', 2.1, 4.74, 4.1], ['west', -1, 4.74, 4.1],
-        ['passage', -1, 4.74, 2.47], ['rail', 2.45, 4.74, 2.47],
-        ['hall', 2.45, 4.74, -0.2], ['study', 4.1, 4.74, -0.2],
-        ['door', 4.1, 4.74, 1.47],
+        ['study', 4.1, 4.74, 1.47], ['east', 4.1, 4.74, -0.2],
+        ['hall', 2.45, 4.74, -0.2], ['rail', 2.45, 4.74, 2.47],
+        ['passage', -1, 4.74, 2.47], ['west', -1, 4.74, 4.1],
+        ['landing', 2.1, 4.74, 4.1], ['west-return', -1, 4.74, 4.1],
+        ['passage-return', -1, 4.74, 2.47], ['rail-return', 2.45, 4.74, 2.47],
+        ['stair-top', 2.45, 4.74, -2.8], ['stair-bottom', -2.45, 1.27, -2.8],
+        ['west-hall', -2.45, 1.27, 1], ['center', 0, 1.27, 2],
+        ['foyer', 0, 1.27, 6.32], ['porch', 0, 0.7, 8],
+        ['steps', 0, 0.7, 11.2], ['path', 0, 0, 14], ['yard', 0, 0, 25],
       ];
     path.forEach(([name, x, y, z], i) => {
       add(name, x, y, z);

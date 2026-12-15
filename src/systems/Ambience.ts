@@ -39,6 +39,26 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
+  private stride = 0;
+
+  step(distance: number, quiet: boolean, threat: number): void {
+    this.stride += distance;
+    const ctx = this.context;
+    if (this.stride < (quiet ? 0.85 : 1.35) || !ctx || ctx.state !== 'running' || document.hidden) return;
+    this.stride = 0;
+    const t = ctx.currentTime;
+    const tone = ctx.createOscillator(), gain = ctx.createGain();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(125 + Math.random()*25,t);
+    tone.frequency.exponentialRampToValueAtTime(39,t+0.12);
+    gain.gain.setValueAtTime(0.001,t);
+    gain.gain.linearRampToValueAtTime(quiet ? 0.018 : 0.066 + threat*0.03,t+0.009);
+    gain.gain.exponentialRampToValueAtTime(0.001,t+0.19);
+    tone.connect(gain).connect(ctx.destination);
+    tone.start(t);
+    tone.stop(t+0.2);
+  }
+
   knock(): void {
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running' || document.hidden) return;

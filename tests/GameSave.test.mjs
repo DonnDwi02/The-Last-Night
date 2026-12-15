@@ -19,6 +19,16 @@ const saveModule = await import(
 );
 const { GameSaveStore, GAME_SAVE_KEY, validateGameSave } = saveModule;
 
+test('key ring survives reload separately from the hotbar and rejects duplicate or unknown keys', () => {
+  const storage = createMemoryStorage();
+  const keys = ['Basement Key','Ivory Key','Cobalt Key','Copper Key'];
+  const data = validSave({layout:'prison',keys,openedRooms:['B1 Stair gate','L2 Primary bedroom']});
+  assert.ok(new GameSaveStore(() => storage).save(data));
+  assert.deepEqual(new GameSaveStore(() => storage).load().data.keys,keys);
+  assert.equal(validateGameSave({...data,keys:['Ivory Key','Ivory Key']}),undefined);
+  assert.equal(validateGameSave({...data,keys:['Master Key']}),undefined);
+});
+
 const createMemoryStorage = () => {
   const values = new Map();
   return {
