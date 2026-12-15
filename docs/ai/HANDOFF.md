@@ -2,6 +2,14 @@
 
 Last reviewed: 2026-12-15
 
+## GitHub sync — 2026-12-15
+
+- Pulled `origin/mekanik/game` with `git pull --ff-only`; checkout is at `ec2ec5a` (`Merge branch 'main' into mekanik/game`) and is aligned with the remote. Working tree was clean after the pull, before this handoff update.
+- GitHub added `public/assets/models/files/child_slendrina.glb` and `public/assets/models/files/slendrinas_husband_nosferatu.glb`, and updated `src/systems/GhostAI.ts`.
+- The requested `public/assets/audio/README.md` did not change; it still says to place game audio files in that directory. No audio files were included in this update.
+- No build/tests were run for this sync-only task. No unresolved merge or pull issue.
+- Next: continue normal development from the synchronized branch; add audio files separately when available and check whether runtime audio references need updating.
+
 ## In progress — keypad door unlock reliability, 2026-12-15
 
 - Hardened `Game.unlockActiveDoor()` to fall back to the registered locked `Bedroom Door` when the active target reference is absent, update world matrices after hiding the leaf, and clear the matching door collider. Existing keypad success callback, puzzle code, and save format are unchanged.
