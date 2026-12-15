@@ -2,6 +2,14 @@
 
 Last reviewed: 2026-12-15
 
+## In progress — guard ghost patrol scope, 2026-12-15
+
+- Updated `src/systems/GhostAI.ts` so generated-house navigation includes only floors 1–2 and a yard route; the authored-mansion route now begins outdoors and traverses the porch, floor 1, stairs and floor-2 landing. Basement/prison and floors 3–4 are excluded from the ghost waypoint graph.
+- The requested `child_slendrina.glb` and `slendrinas_husband_nosferatu.glb` attachments are not present in the workspace or available temp paths. No model was copied or loaded, so the current procedural silhouette remains in use. The requested asset integration and appearance adaptation are pending receipt of both files.
+- Verification: source/diff inspection and `git diff --check` only. Build, tests and in-browser patrol behavior were not run; authored waypoints have not been checked against the requested GLB.
+- Changed: `src/systems/GhostAI.ts`, this handoff. No commit.
+- Next: provide both GLB attachments; copy them to `public/models/files`, integrate the intended guardian model, then verify both authored and generated house patrol boundaries and build.
+
 ## Current — archive puzzle and Escape QA, 2026-12-15
 
 [Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)
