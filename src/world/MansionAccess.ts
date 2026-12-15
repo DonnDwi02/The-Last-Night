@@ -16,12 +16,20 @@ export function addRoomDoors(root: THREE.Group): THREE.Group[] {
       group.position.set(x, lower ? 1.27 : 4.74, z);
       group.rotation.y = acrossX ? 0 : Math.PI / 2;
       group.userData.roomDoor = true;
-      group.userData.requiresKey = locked;
+      const roomKey = lower ? undefined : ({
+        'Primary bedroom': 'Ivory Key', 'West passage': 'Ivory Key',
+        'Bedroom 3': 'Cobalt Key', 'East passage': 'Cobalt Key',
+        'Bathroom': 'Copper Key', 'Bathroom passage': 'Copper Key',
+      } as Record<string,string>)[room];
+      group.userData.key = locked ? 'Master Key' : roomKey;
+      group.userData.requiresKey = !!group.userData.key;
       group.userData.width = width;
       // Keep the archive crate in view and clear the bathtub and L1 fixtures.
-      const hand = room === 'Archive' || room === 'Bathroom' ||
+      const hand = room === 'Archive' || room === 'Bathroom' || room === 'Bedroom 3' ||
         (lower && room === 'East passage') ? -1 : 1;
-      group.userData.swing = hand * (acrossX || x < 0 ? 1 : -1) * Math.PI / 2;
+      // Swing away from the bathroom mirror and the music-room metalwork.
+      const outward = room === 'Bathroom' || (lower && room === 'East passage');
+      group.userData.swing = (outward ? -1 : 1) * hand * (acrossX || x < 0 ? 1 : -1) * Math.PI / 2;
       const hinge = new THREE.Group();
       hinge.position.x = hand * (-width / 2 + 0.04);
       group.add(hinge);
@@ -35,7 +43,7 @@ export function addRoomDoors(root: THREE.Group): THREE.Group[] {
       part(width, 2.24, 0.07, 0, 1.12, oak).userData.collisionEligible = true;
       part(width - 0.28, 0.64, 0.082, 0, 0.51, inset);
       part(width - 0.28, 1.08, 0.082, 0, 1.56, inset);
-      part(0.08, 0.29, 0.095, hand * (width / 2 - 0.105), 1.04, locked ? lock : brass);
+      part(0.08, 0.29, 0.095, hand * (width / 2 - 0.105), 1.04, group.userData.requiresKey ? lock : brass);
       part(0.19, 0.043, 0.155, hand * (width / 2 - 0.16), 1.07, brass);
       for (const h of [0.23, 1.11, 2]) part(0.048, 0.14, 0.094, hinge.position.x, h, brass);
       root.add(group);
@@ -55,6 +63,22 @@ export function addRoomDoors(root: THREE.Group): THREE.Group[] {
     door(lower ? 'Guest passage' : 'Archive passage', 17.5, -1, true, 1.29, !lower);
     if (lower) door('WC', 18.46, 0.8, false, 1.15);
   }
+  // The narrow throat at the foot of the prison stairs is the only exit.
+  const gate = new THREE.Group();
+  gate.name = 'B1 Stair gate';
+  gate.position.set(-18, -4.5, 5.55);
+  Object.assign(gate.userData, {roomDoor:true, requiresKey:true, key:'Basement Key', swing:Math.PI/2, width:1.27});
+  const hinge = new THREE.Group();
+  hinge.position.x = -0.61;
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.26, 2.55, 0.075), inset);
+  leaf.position.set(0.61,1.275,0);
+  leaf.userData.collisionEligible = true;
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.22,0.12),lock);
+  plate.position.set(1.08,1.2,0);
+  hinge.add(leaf,plate);
+  gate.add(hinge);
+  root.add(gate);
+  doors.push(gate);
   return doors;
 }
 
@@ -141,4 +165,20 @@ export function addPickup(root: THREE.Group, name: 'Flashlight' | 'Stun Device',
     item.rotation.y = 0.24;
   }
   root.add(item);
+}
+
+// Relocate the refrigerator, including both handles, to the clear south-west
+// corner facing into the kitchen. The source primitives share materials.
+export function relocateFridge(mesh: THREE.Mesh): void {
+  if (Array.isArray(mesh.material) || !/Ivory|Enamel|Blackened steel/.test(mesh.material.name)) return;
+  const p = mesh.geometry.getAttribute('position');
+  const n = mesh.geometry.getAttribute('normal');
+  for (let i=0;i<p.count;i++) {
+    const x=p.getX(i), z=p.getZ(i);
+    if (x < -6.82 || x > -5.90 || z < -6.81 || z > -5.65) continue;
+    p.setXYZ(i,-11.85-(x+6.361),p.getY(i),-2.32-(z+6.31));
+    if (n) n.setXYZ(i,-n.getX(i),n.getY(i),-n.getZ(i));
+  }
+  mesh.geometry.computeBoundingBox();
+  mesh.geometry.computeBoundingSphere();
 }

@@ -1,5 +1,22 @@
 GAME DESIGN DOCUMENT
 THE LAST NIGHT
+
+## Revisi gameplay aktif · 15 Desember 2026
+
+Untuk mansion GLB saat ini, revisi ini menggantikan lokasi dan rute prototipe v5 di bawah. Spawn di B1 bersama senter dan tiga petunjuk kode 8714. Child menjaga koridor setelah sel terbuka. Stun Device ada di sel barat dan Basement Key di sel timur relatif terhadap spawn. Kunci membuka pintu sebelum tangga halaman.
+
+Gantungan kunci menyimpan keempat kunci akses di luar empat slot barang. Kunci tetap dimiliki setelah digunakan, tertangkap dan Load. Tangga L1–L2 terbuka. Husband berpatroli melewati kedua lantai dan halaman.
+
+| Kunci | Lokasi L1 | Tujuan L2 | Isi |
+|---|---|---|---|
+| Ivory | Dining | Primary bedroom | Master Key |
+| Copper | Kitchen | Bathroom | Petunjuk panel |
+| Cobalt | Study | Bedroom 3 | Petunjuk arsip |
+
+Kamar petunjuk bersifat opsional. Master Key membuka kedua akses arsip dan diperlukan di gerbang. Ambil Fuse di peti arsip, pasang di panel L1, lalu gunakan gerbang halaman untuk Escape. Checkpoint ada di sel dan landing L2.
+
+## Dokumen awal
+
 Versi 5.0 — Dokumen Desain Final
 3D Horror • Escape Room • Survival
 Platform: PC / Browser

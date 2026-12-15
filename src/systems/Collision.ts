@@ -186,7 +186,7 @@ export class CollisionSystem {
 
   // Only the slab of this leaf moves. Keep a small, separate tree at its
   // actual angle, including when fully open against the side of the jamb.
-  rotateDoor(door: THREE.Object3D, angle: number, eye?: THREE.Vector3): boolean {
+  rotateDoor(door: THREE.Object3D, angle: number, eye?: THREE.Vector3, guards: THREE.Vector3[] = []): boolean {
     const hinge = door.children[0];
     const leaf = hinge.children[0] as THREE.Mesh;
     const old = hinge.rotation.y;
@@ -195,7 +195,8 @@ export class CollisionSystem {
     if (eye) {
       const local = leaf.worldToLocal(eye.clone());
       leaf.geometry.computeBoundingBox();
-      if (leaf.geometry.boundingBox!.distanceToPoint(local) < MODEL_PLAYER_RADIUS - COLLISION_EPSILON) {
+      if (leaf.geometry.boundingBox!.distanceToPoint(local) < MODEL_PLAYER_RADIUS - COLLISION_EPSILON ||
+          guards.some(p => leaf.geometry.boundingBox!.distanceToPoint(leaf.worldToLocal(p.clone().setY(p.y+0.5))) < 0.32)) {
         hinge.rotation.y = old;
         door.updateWorldMatrix(true, true);
         return false;

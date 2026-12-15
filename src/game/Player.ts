@@ -81,6 +81,12 @@ export class Player {
       : this.controls.sprinting
         ? SPRINT_SPEED
         : WALK_SPEED;
+    // Sprint at low FPS can skip a complete tread and fall under the next one.
+    const steps = Math.max(1, Math.ceil(speed * deltaTime / 0.085));
+    for (let i = 0; i < steps; i++) this.advance(deltaTime / steps, speed, crouching);
+  }
+
+  private advance(deltaTime: number, speed: number, crouching: boolean): void {
     const distance = speed * deltaTime;
 
     this.camera.updateMatrixWorld();

@@ -19,7 +19,7 @@ import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
 import type { PuzzleClueId } from '../systems/Puzzle';
 import {
-  GameSaveStore,
+  GameSaveStore, KEY_IDS, type RingKey,
   type CheckpointId,
   type GameSaveData,
   type Vector3Save,
@@ -34,7 +34,6 @@ export class Game {
   private readonly saveGroundDirection = new THREE.Vector3(0, -1, 0);
   private readonly dropDirection = new THREE.Vector3(0, -1, 0);
   private readonly dropForward = new THREE.Vector3();
-  private readonly hotbar = new Hotbar();
   private readonly roomMap = new RoomMap();
   private readonly handItems = new Map<string, THREE.Object3D>();
   private readonly hotbar = new Hotbar(index => {
@@ -45,6 +44,7 @@ export class Game {
   });
   private activeSlot = 0;
   private threat = 0;
+  private readonly keys = new Set<RingKey>();
   private readonly inventory = new Set<string>();
   private readonly saveStore = new GameSaveStore();
   private checkpoint = new THREE.Vector3(-3.55, 2.2, 2.05);
@@ -119,10 +119,8 @@ export class Game {
         const result = this.puzzle.submitCode(code);
         if (result === 'correct') {
           this.unlockActiveDoor();
-          this.ghost?.activate();
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside.' + (this.pad.active ? '' : ' Click to resume.') : 'A sound moves somewhere in the hallway.');
           this.enemies.forEach((enemy) => enemy.activate());
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
+          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Search the cells east of the crossing for the stair key.' : 'A sound moves somewhere in the hallway.');
           this.updateHud();
         }
         return result;
@@ -158,10 +156,10 @@ export class Game {
       this.collision.setModelRoot(this.scene.mansionModel);
       const child = new GhostAI(this.scene.mansionModel, (state) => {
         if (state === 'CHASE') this.showMessage('The Child', 'It saw you. Run or hide.');
-      }, 'child');
+      }, 'child', this.collision);
       const husband = new GhostAI(this.scene.mansionModel, (state) => {
         if (state === 'CHASE') this.showMessage('The Husband', 'He saw you. Run or hide.');
-      }, 'husband');
+      }, 'husband', this.collision);
       this.enemies.push(child, husband);
       this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
@@ -252,7 +250,7 @@ export class Game {
       motion.time = Math.min(1, motion.time + this.currentDeltaTime / 0.58);
       const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
       const angle = door.userData.swing * (motion.open ? progress : 1 - progress);
-      if (!this.collision.rotateDoor(door, angle, this.camera.position)) {
+      if (!this.collision.rotateDoor(door, angle, this.camera.position, this.enemies.filter(e=>e.root.visible).map(e=>e.root.position))) {
         // Reverse along the travelled arc instead of pushing the player.
         motion.open = !motion.open;
         motion.time = 1 - motion.time;
@@ -273,7 +271,9 @@ export class Game {
       return;
     }
 
+    const before = this.camera.position.clone();
     if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
+    this.ambience.step(Math.hypot(before.x-this.camera.position.x,before.z-this.camera.position.z),this.controls.crouching,this.threat);
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (floors?.length && this.camera.position.y < floors[0] - 2) {
       this.returnToCheckpoint();
@@ -328,7 +328,7 @@ export class Game {
     }
     if (this.controls.consumeStunPressed()) {
       if (!this.inventory.has('Stun Device')) {
-        this.showMessage('Stun Device', 'Find the device near your starting point.');
+        this.showMessage('Stun Device', 'Check the last cell in the west wing.');
       } else if (this.stunCooldown > 0) {
         this.showMessage('Stun Device Cooling', `${this.stunCooldown.toFixed(0)} seconds until ready.`);
       } else if (this.stunCharges > 0) {
@@ -365,6 +365,10 @@ export class Game {
       this.showMessage('Inventory Empty', 'Select an item before dropping it.');
       return;
     }
+    if (name === 'Master Key' && this.camera.position.x > 12 && this.camera.position.y > 5 && this.camera.position.z > -2) {
+      this.showMessage('Keep the key', 'Leave the archive before dropping its key.');
+      return;
+    }
     if (name === 'Fuse' && this.fuseInstalled) {
       this.showMessage('Fuse Installed', 'The installed Fuse cannot be removed.');
       return;
@@ -392,7 +396,8 @@ export class Game {
     this.dropGroundRay.set(new THREE.Vector3(x, this.camera.position.y, z), this.dropDirection);
     const floor = this.dropGroundRay.intersectObjects(surfaces, false).find(hit =>
       hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65);
-    if (!floor) {
+    if (!floor || Math.abs(floor.point.y - this.camera.position.y + (this.controls.crouching ? 1.05 : 1.65)) > 0.4 ||
+        this.collision.blocksAim(new THREE.Ray(this.camera.position,this.dropForward),0.9)) {
       this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
       return;
     }
@@ -405,7 +410,7 @@ export class Game {
 
     item.updateWorldMatrix(true, false);
     parent.updateWorldMatrix(true, false);
-    const dropPosition = new THREE.Vector3(x, floor.point.y + 0.18, z);
+    const dropPosition = new THREE.Vector3(x, floor.point.y + (name === "Master Key" ? 0.018 : name === "Fuse" ? 0.059 : 0.082), z);
     item.position.copy(parent.worldToLocal(dropPosition));
     item.visible = true;
     if (name === 'Stun Device') item.userData.stunCharges = this.stunCharges;
@@ -450,16 +455,16 @@ export class Game {
               this.opening.set(door, { time: 0, open: false });
               return;
             }
-            // Legacy saves may place players inside the archive without a key.
-            const inside = this.camera.position.x > 13 && this.camera.position.z > -1;
-            if (door.userData.requiresKey && !inside && !this.inventory.has('Master Key')) {
-              this.showMessage('Sealed archive', 'A brass tag reads “Spare key on the upstairs landing.”');
+            const key = door.userData.key;
+            const insideArchive = key === 'Master Key' && this.camera.position.x > 13 && this.camera.position.z > -1;
+            if (key && !insideArchive && !this.inventory.has(key) && !this.keys.has(key)) {
+              this.showMessage('Locked - ' + key, this.keyHint(key));
               this.ambience.knock();
               return;
             }
             this.opening.set(door, { time: 0, open: true });
             this.ambience.playLatch();
-            if (door.userData.requiresKey) {
+            if (door.userData.key === 'Master Key') {
               this.showMessage('A ledger lies open', 'Every name is crossed out. The last line is still wet.');
               this.scene.disturbLight();
               this.ambience.knock();
@@ -511,8 +516,26 @@ export class Game {
     const ledger = this.findModelNode(/^Caretaker ledger$/);
     if (ledger) this.interaction.register({
       object: ledger, prompt: 'E • Read the caretaker’s log',
-      onInteract: () => this.showMessage('14 October', 'Fuse locked in the east archive upstairs. The key is on the red chair by the landing.'),
+      onInteract: () => this.showMessage('14 October', 'The master kept the archive key in his private quarters. Look for ivory where guests ate.'),
     });
+
+    for (const key of KEY_IDS) {
+      const object = this.scene.mansionModel?.getObjectByName(key);
+      if (!object) continue;
+      this.interaction.register({object, prompt: 'E - Take ' + key, onInteract: () => {
+        this.keys.add(key);
+        object.visible = false;
+        this.showMessage(key, 'Added to the key ring. Use it at the matching lock.');
+        this.updateHud();
+      }});
+    }
+    for (const [name, hint] of [
+      ['Panel note','The power socket is downstairs beside the front entrance.'],
+      ['Archive note','Follow the east study to the archive. Check the wooden crates.'],
+    ]) {
+      const object = this.scene.mansionModel?.getObjectByName(name);
+      if (object) this.interaction.register({object,prompt:'E - Read note',onInteract:()=>this.showMessage(name,hint)});
+    }
 
     const clues: [RegExp, PuzzleClueId][] = [
       [/note/i, 'note'],
@@ -535,6 +558,7 @@ export class Game {
     for (const name of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
       const item = this.findModelNode(new RegExp(`^${name}$`, 'i'));
       if (!item) continue;
+      item.userData.home = item.position.clone();
       this.interaction.register({
         object: item,
         prompt: 'E • Pick up ' + name,
@@ -632,10 +656,23 @@ export class Game {
     return this.scene.mansionModel?.userData.authoredMansion === true;
   }
 
+  private keyHint(key: string): string {
+    switch (key) {
+      case 'Basement Key': return 'Search the cells east of the crossing.';
+      case 'Ivory Key': return 'Downstairs, where guests gathered for supper.';
+      case 'Cobalt Key': return 'Downstairs, near the old writing desks.';
+      case 'Copper Key': return 'Downstairs, where the pots have gone cold.';
+      default: return 'Search the private quarters in the west wing upstairs.';
+    }
+  }
+
   private prisonObjective(): string {
     if (!this.puzzle.isSolved) return 'Unlock the cell • Find three clues';
+    if (!this.keys.has('Basement Key')) return this.keyHint('Basement Key');
     if (this.camera.position.y < 0) return 'Take the prison stairs to the courtyard';
-    if (!this.inventory.has('Master Key')) return 'Find the key on the red chair on the L2 landing.';
+    if (!this.inventory.has('Master Key')) {
+      return this.keyHint(this.keys.has('Ivory Key') ? 'Master Key' : 'Ivory Key');
+    }
     if (!this.inventory.has('Fuse') && !this.fuseInstalled) return 'L2 • Go through the east study. Search the archive crates.';
     return this.fuseInstalled ? 'Reach the gate at the end of the front path' : 'Install the Fuse by the L1 front door';
   }
@@ -739,7 +776,13 @@ export class Game {
       this.createHudButton('Load', () => this.loadGame()),
       this.createHudButton('New Game', () => this.startNewGame()),
     );
-    this.hud.append(title, objective, progress, controls, saveActions);
+    this.hud.append(title, objective, progress);
+    if (this.keys.size) {
+      const ring = document.createElement('span');
+      ring.textContent = 'Key ring - ' + [...this.keys].join(' / ');
+      this.hud.append(ring);
+    }
+    this.hud.append(controls, saveActions);
   }
 
   private createHudButton(label: string, action: () => void): HTMLButtonElement {
@@ -807,6 +850,7 @@ export class Game {
       activeSlot: this.activeSlot,
       ...(this.prisonStart ? {
         layout: 'prison' as const,
+        keys: [...this.keys],
         openedRooms: this.roomDoors.filter(d => d.userData.isOpen).map(d => d.name),
       } : {}),
       savedAt: Date.now(),
@@ -857,11 +901,22 @@ export class Game {
     this.terminalOverlay = undefined;
     this.ended = false;
     this.inventory.clear();
+    this.keys.clear();
+    // Previous saves had no stair gate or room locks. Allow the return trip.
+    for (const key of data.keys ?? (data.puzzle.solved ? KEY_IDS : [])) this.keys.add(key);
+    for (const key of KEY_IDS) {
+      const object = model.getObjectByName(key);
+      if (object) object.visible = !this.keys.has(key);
+    }
     this.activeSlot = data.activeSlot ?? 0;
     data.inventory.forEach((item) => this.inventory.add(item));
     for (const name of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
       const item = model.getObjectByName(name);
-      if (item) item.visible = !this.inventory.has(name);
+      if (item) {
+        item.visible = !this.inventory.has(name);
+        if (item.userData.home) item.position.copy(item.userData.home);
+        delete item.userData.stunCharges;
+      }
     }
     this.flashlight.setOwned(this.inventory.has('Flashlight'));
     this.setFuseInstalled(data.fuseInstalled);

@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-15
 
+## Gameplay refinement · 15 December 2026
+
+Two guards now use ground probes and capsule collision. Husband covers L2, L1 and the yard. B1 stair gate, three locked rooms, key ring, relocated pickups, porch support, sprint stepping, darker lighting and footfalls are in place. Build and 40 tests passed. Assisted Chrome reached Escape after Save, reload, Load and L2 respawn. See [QA and screenshots](REFINEMENT_QA.md) for coverage, the bundle warning and manual checks still outstanding.
+
 ## Fix — gamepad focus recovery, 2026-12-15
 
 - Reset held gamepad buttons and navigation state when the page loses focus or Gamepad API access fails, and surface API exceptions in the console. Keypad focus cleanup now tolerates lightweight DOM mocks.

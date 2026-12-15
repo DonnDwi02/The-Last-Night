@@ -3,6 +3,8 @@ import type { Difficulty, PuzzleClueId } from './Puzzle';
 export const GAME_SAVE_KEY = 'the-last-night.save';
 export const GAME_SAVE_VERSION = 1;
 
+export const KEY_IDS = ['Basement Key','Ivory Key','Cobalt Key','Copper Key'] as const;
+export type RingKey = typeof KEY_IDS[number];
 export type InventoryItemId = 'Fuse' | 'Master Key' | 'Flashlight' | 'Stun Device';
 export type CheckpointId = 'bedroom' | 'storage';
 export type EndingId = 'none' | 'escape';
@@ -14,6 +16,7 @@ export interface Vector3Save {
 }
 
 export interface GameSaveData {
+  readonly keys?: readonly RingKey[];
   readonly activeSlot?: number;
   readonly openedRooms?: readonly string[];
   readonly layout?: 'prison';
@@ -83,6 +86,8 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
   if (!isRecord(value) || value.version !== GAME_SAVE_VERSION || !isFiniteNumber(value.savedAt)) {
     return undefined;
   }
+  if (value.keys !== undefined && (!Array.isArray(value.keys) ||
+      value.keys.some(key => !KEY_IDS.includes(key)) || new Set(value.keys).size !== value.keys.length)) return undefined;
   if (value.activeSlot !== undefined && (!Number.isInteger(value.activeSlot) ||
       (value.activeSlot as number) < 0 || (value.activeSlot as number) > 3)) return undefined;
   if (value.openedRooms !== undefined && (!Array.isArray(value.openedRooms) ||
@@ -127,6 +132,7 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(value.keys ? { keys: [...value.keys] } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
     ...(value.openedRooms ? { openedRooms: [...value.openedRooms] } : {}),
     ...(value.layout === 'prison' ? { layout: 'prison' as const } : {}),

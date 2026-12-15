@@ -11,16 +11,17 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({width:1,height:1});
   globalThis.document = { createElement: () => ({getContext: () => null}) };
-  const { MansionModelLoader, MANSION_MODEL_URL } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
+  const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
   const { CollisionSystem } = await server.ssrLoadModule('/src/systems/Collision.ts');
   const { Player } = await server.ssrLoadModule('/src/game/Player.ts');
-  const file = await readFile('public' + decodeURIComponent(MANSION_MODEL_URL));
-  t.mock.method(GLTFLoader.prototype, 'load', function (_, done, progress, fail) {
-    this.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '', done, fail);
+  const loads = [];
+  t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
+    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+      file.buffer.slice(file.byteOffset, file.byteOffset+file.length),'')).then(done,fail));
   });
   const {root, walkableSurfaces, doors} = await new MansionModelLoader().load();
   const collision = new CollisionSystem(false);
-  assert.equal(doors.length, 27);
+  assert.equal(doors.length, 28);
   collision.setModelRoot(root);
   assert.equal(root.getObjectByName('D4_Stair'), undefined);
   assert.ok(!root.children.some(o => o.name.startsWith('B2_')));
@@ -48,25 +49,57 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   }
   assert.ok(collision.isModelPositionClear(root.userData.checkpoints.storage), 'L2 checkpoint');
   const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
-  const ghost = new GhostAI(root);
+  root.userData.walkableSurfaces = walkableSurfaces;
+  const {GuardPath} = await server.ssrLoadModule('/src/systems/GuardPath.ts');
+  const nav = new GuardPath(collision,walkableSurfaces,1.89,0.24);
+  for (const [x,y,z,dx,dz,pass] of [
+    [-6.7,1.269,2.5,0,2,true], // around the dining crate
+    [-4.1,1.269,-5.54,-2,0,false], // closed kitchen
+    [-18,-4.5,4.7,0,1.6,false], // locked stairs
+  ]) {
+    const position = new THREE.Vector3(x,y,z);
+    const end = position.clone().add(new THREE.Vector3(dx,0,dz));
+    for(let i=0;i<90;i++) {
+      nav.advance(position,end,0.07,0.05);
+      assert.ok(collision.isModelPositionClear(position.clone().setY(position.y+1.89),1.89,0.24));
+    }
+    assert.equal(position.distanceTo(end)<0.1,pass);
+    nav.reset();
+  }
+  const ghost = new GhostAI(root,undefined,'husband',collision);
+  const child = new GhostAI(root,undefined,'child',collision);
+  await Promise.all(loads);
+  child.activate();
   assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
   assert.ok(ghost.proximity(ghost.root.position.clone().add(new THREE.Vector3(0,1.65,0))) > .9);
   assert.equal(atmosphere.warn(.01, 1), true);
   assert.equal(atmosphere.warn(.01, 1), false);
   atmosphere.update(2, camera.position);
-  assert.ok(ghost.root.position.y < 0);
+  assert.ok(child.root.position.y < 0);
+  let lowest = 5, farthest = 0;
+  for (let i=0;i<1800;i++) {
+    const old = ghost.root.position.clone();
+    ghost.update(0.05,camera.position,false,false,false);
+    const p = ghost.root.position;
+    assert.ok(old.distanceTo(p)<0.33);
+    assert.ok(collision.isModelPositionClear(p.clone().setY(p.y+1.89),1.89,0.24));
+    lowest = Math.min(lowest,p.y);
+    farthest = Math.max(farthest,p.z);
+  }
+  assert.ok(lowest<0.1 && farthest>24 && ghost.root.position.y>4.7, 'L2 to courtyard and back');
+  assert.equal(child.stun(camera.position,false),false);
   ghost.resetNear(root.userData.checkpoints.storage);
-  assert.equal(ghost.root.position.y, 4.74);
+  assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
   ghost.state = 'CHASE';
   const concealed = ghost.root.position.clone();
   concealed.y += 1.65;
   assert.equal(ghost.update(1 / 60, concealed, false, false, true).caught, false);
-  assert.equal(ghost.root.position.y, 4.74, 'Ghost stays at floor level during chase');
+  assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002, 'Ghost stays at floor level during chase');
   concealed.y -= 0.6;
   assert.equal(ghost.update(1 / 60, concealed, false, true, false).caught, true);
-  assert.equal(ghost.root.position.y, 4.74);
-  assert.equal(ghost.stun(4), true);
+  assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
+  assert.equal(ghost.stun(concealed,true), true);
   assert.equal(ghost.proximity(concealed), 0);
   const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
   const interaction = new InteractionSystem(camera, 2.5, (ray, distance) => collision.blocksAim(ray, distance));
@@ -81,7 +114,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
     camera.lookAt(new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3()));
     assert.equal(interaction.update()?.interactable.object.name, target.name, name);
   }
-  for (const name of targets.slice(0, 6)) aim(name);
+  for (const name of targets.slice(0, 6).filter(n=>n!=='Stun Device')) aim(name);
   const closed = collision.movePlayerInModel(camera.position, new THREE.Vector3(0, 0, 3), 1.65);
   assert.ok(closed.z < -1.5);
   function walk(x,z,y) {
@@ -104,9 +137,23 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.deepEqual(lamps.map(l => l.intensity), crossing);
   walk(-18.6,2.8,-4.5);
   walk(-18,3.8,-4.5);
+  const stairGate = root.getObjectByName('B1 Stair gate');
+  for (let x=-19.5;x<=-16.5;x+=0.125) {
+    const end = collision.movePlayerInModel(new THREE.Vector3(x,-2.85,4.8),new THREE.Vector3(0,0,2),1.65);
+    assert.ok(end.z < 5.8, 'Stair gate bypass at '+x);
+  }
+  assert.ok(collision.movePlayerInModel(new THREE.Vector3(-18,-2.85,4.7),new THREE.Vector3(0,0,2),1.65).z<5.55);
+  collision.rotateDoor(stairGate,stairGate.userData.swing);
   walk(-18,14,0);
+  collision.rotateDoor(stairGate,0);
   walk(0,14,0);
   walk(0,4,1.27);
+  const porch = new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0),0,0.4);
+  porch.layers.enable(1);
+  for (let x=-6.5;x<=6.5;x+=0.25) for (let z=7.5;z<=11.25;z+=0.25) {
+    porch.ray.origin.set(x,1,z);
+    assert.ok(porch.intersectObjects(walkableSurfaces,false).some(h=>Math.abs(h.point.y-0.7)<0.002));
+  }
   walk(-2.3,4.6,1.27);
   aim('Caretaker ledger');
   walk(0,4,1.27);
@@ -118,7 +165,15 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(-1,2.47,4.74);
   walk(-1,4.1,4.74);
   walk(2.1,4.1,4.74);
-  aim('Master Key');
+  assert.ok(root.getObjectByName('Master Key').position.x < -13);
+  for (const name of ['Ivory Key','Copper Key','Cobalt Key','Basement Key','Stun Device','Master Key','Panel note','Archive note']) {
+    const item = root.getObjectByName(name);
+    const p = item.position.clone();
+    p.z += name === 'Archive note' ? -0.8 : p.z > 0 || name === 'Panel note' ? -1 : 1;
+    p.y = (p.y < 0 ? -4.5 : p.y>5 ? 4.739 : 1.269)+1.65;
+    assert.ok(collision.isModelPositionClear(p), name);
+    assert.equal(collision.isModelPositionClear(p.clone().setZ(item.position.z)),false,name);
+  }
   walk(-1,4.1,4.74);
   walk(-1,2.47,4.74);
   walk(2.45,2.47,4.74);

@@ -2,6 +2,13 @@
 
 Last reviewed: 2026-12-15
 
+## Gameplay refinement · 15 December 2026
+
+- Fast-forwarded the clean branch to existing `origin/mekanik/game` at 7797bd4. Removed stale single-ghost activation, duplicate hotbar and duplicate keypad feedback from that merge. No new commit.
+- Added local guard routing and ground checks, B1 gate, independent key ring, three room locks including secondary entrances, note clues and revised placement. Save v1 retains four hotbar slots and accepts older saves. Solved legacy saves without ring data get the access keys. Dropped props reset to their authored locations on Load.
+- Changed src/core/{Game,Renderer}, game/{Player,FlashlightRig}, systems/{Ambience,Collision,GameSave,GhostAI,GuardPath}, ui/KeypadUI, world/{MansionAccess,MansionAtmosphere,MansionModelLoader,Scene}, tests/{Prison,GameSave}, docs/gdd.md, ROADMAP, DEVELOPMENT_STATUS, HANDOFF, REFINEMENT_QA and screenshots/refine.
+- Verified build, 40 tests, diff whitespace and assisted Chrome Escape including reload and respawn. See [QA](REFINEMENT_QA.md). Next play unassisted through the alternative archive entrance and profile guard detours. Full decorative clearance, audio mix, controller hardware and target FPS remain unknown.
+
 ## Fix — gamepad focus recovery, 2026-12-15
 
 - Fixed gamepad state not resetting when the browser loses focus or Gamepad API access throws. Held buttons and menu direction now reset, so input edges register again when focus returns; access exceptions are reported with a warning.
