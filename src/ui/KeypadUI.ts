@@ -167,7 +167,7 @@ export class KeypadUI {
     }
     this.onLockChange(false);
     this.padHint.hidden = true;
-    this.root.querySelector('.pad-selected')?.classList.remove('pad-selected');
+    this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
   };
 
   dispose(): void {

@@ -2,6 +2,15 @@
 
 Last reviewed: 2026-12-15
 
+## Fix — gamepad focus recovery, 2026-12-15
+
+- Fixed gamepad state not resetting when the browser loses focus or Gamepad API access throws. Held buttons and menu direction now reset, so input edges register again when focus returns; access exceptions are reported with a warning.
+- Made keypad focus cleanup tolerate absent `querySelector` in the lightweight DOM test mock.
+- Verification on `mekanik/game`: `npm.cmd run build` passes (703.98 kB bundle advisory); focused controller/keypad tests pass 6/6. Full `npm.cmd test` is 38/39; the existing `tests/Prison.test.mjs` assertion `ghost.root.position.y < 0` fails. `git diff --check` passes. No physical gamepad browser test was performed.
+- Changed: `src/game/GamepadInput.ts`, `src/ui/KeypadUI.ts`, `tests/GamepadInput.test.mjs`, this handoff and `docs/ai/DEVELOPMENT_STATUS.md`.
+- Commit identity uses the configured Git author `donyristanto14-rgb <donyristanto14@gmail.com>`. No push.
+- Next: investigate the existing Prison ghost-position test separately and verify focus recovery with a physical controller.
+
 ## In progress — drop selected inventory item, 2026-12-15
 
 - Added a drop action for the selected hotbar item: `G` on keyboard and right-stick click (`R3`) on a standard gamepad. The item moves to a validated walkable spot in front of the player, leaves inventory, and remains available through the existing `E` pickup interaction. Installed Fuse cannot be dropped; flashlight ownership is disabled while dropped; Stun Device charges are retained across a drop and pickup.
