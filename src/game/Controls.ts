@@ -182,6 +182,7 @@ export class Controls {
     this.stunPressed = false;
     this.dropPressed = false;
     this.pressedKeys.clear();
+    this.lockOrigin = undefined;
     if (locked && this.pointerLock.isLocked) {
       this.pointerLock.unlock();
     }

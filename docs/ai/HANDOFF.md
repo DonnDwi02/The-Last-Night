@@ -17,6 +17,16 @@ Last reviewed: 2026-12-15
 - The requested `public/assets/audio/README.md` did not change; it still says to place game audio files in that directory. No audio files were included in this update.
 - No build/tests were run for this sync-only task. No unresolved merge or pull issue.
 - Next: continue normal development from the synchronized branch; add audio files separately when available and check whether runtime audio references need updating.
+## Stash recovery on Develop — 2026-12-15
+
+- Resolved the partial stash application using the stashed GhostAI and restored the two missing GLBs from the same snapshot. Git confirmed that src, model files and this handoff matched the stash before adding this note. No conflicts remain. Stash retained, no commit. Browser checks below remain pending.
+
+## Current — guard visibility, inventory and room map, 2026-12-15
+
+- In `src/systems/GhostAI.ts`, center posed GLBs before scaling and rotate to face patrol direction. Child patrols the B1 cell corridor at y=-4.48 and Husband patrols L2 between landing and study. Both require keypad success and loaded visuals. Walking and idle clips replace the old silhouette. Stun requires a clear view and a maximum distance of 3.2 m.
+- `src/core/Game.ts`, `src/ui/Hotbar.ts`, `src/ui/RoomMap.ts` and `src/style.css` implement clickable inventory with camera props, a transparent wall slice and heading marker at top left, schematic courtyard and upper right objectives. Esc releases the cursor and pauses guards. Click a filled slot to select and resume. Earlier uncommitted keypad and input edits remain in `src/ui/KeypadUI.ts` and `src/game/Controls.ts`. No commit.
+- Verified with npm.cmd run build (714.72 kB bundle warning), git diff --check and a Node GLTFLoader measurement with stub image decoding. Initial skinned bounds align to AI center and ground within 0.000001 m. Heights are 0.78 and 1.93 m. Browser appearance, clipping and end-to-end play remain unknown. No test suite run. The existing Prison fixture assumes a single guard and mocks every GLB as the mansion.
+- Next check both patrols after 8714, inventory selection, stun, map transitions and checkpoint reload in browser. Update the old single-guard fixture when revisiting automated coverage.
 
 ## In progress — keypad door unlock reliability, 2026-12-15
 

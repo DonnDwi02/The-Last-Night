@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type GhostState = 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'SEARCH' | 'RETURN';
 
@@ -9,16 +10,20 @@ interface Waypoint {
 }
 
 const FLOOR_Y = [0.65, 3.1];
-/** Navigation is deliberately limited to the courtyard and the first two house floors. */
+const ENEMY_MODELS = {
+  child: '/assets/models/files/child_slendrina.glb',
+  husband: '/assets/models/files/slendrinas_husband_nosferatu.glb',
+} as const;
+
 export class GhostAI {
   private readonly waypoints: Waypoint[];
   private readonly byName: Map<string, Waypoint>;
   readonly root = new THREE.Group();
   private state: GhostState = 'PATROL';
   private active = false;
-  private currentWaypoint = 'hall-center-1';
-  private patrolTarget = 'hall-north-1';
-  private returnTarget = 'hall-center-1';
+  private currentWaypoint: string;
+  private patrolTarget: string;
+  private returnTarget: string;
   private route: string[] = [];
   private readonly playerFeet = new THREE.Vector3();
   private lastKnownPosition = new THREE.Vector3();
@@ -26,68 +31,121 @@ export class GhostAI {
   private stunTimer = 0;
   private readonly raycaster = new THREE.Raycaster();
   private readonly direction = new THREE.Vector3();
-  private stunGlow?: THREE.Mesh;
   private readonly onStateChange?: (state: GhostState) => void;
+  private ready = false;
+  private walk?: THREE.AnimationAction;
+  private idle?: THREE.AnimationAction;
+  private readonly authored: boolean;
+  private mixer?: THREE.AnimationMixer;
 
   constructor(
     private readonly houseRoot: THREE.Object3D,
     onStateChange?: (state: GhostState) => void,
+    readonly modelKind: 'child' | 'husband' = 'husband',
   ) {
-    this.waypoints = buildWaypoints(houseRoot.userData.authoredMansion === true);
+    this.authored = houseRoot.userData.authoredMansion === true;
+
+    this.waypoints = buildWaypoints(this.authored, modelKind);
     this.byName = new Map(this.waypoints.map((waypoint) => [waypoint.name, waypoint]));
     this.onStateChange = onStateChange;
-    this.root.name = 'The Presence';
+    this.currentWaypoint = this.waypoints[0].name;
+    this.patrolTarget = this.waypoints[0].links[0];
+    this.returnTarget = this.currentWaypoint;
+    this.root.name = modelKind === 'child' ? 'Child — Basement Guard' : 'Husband — Upper Floor Guard';
     this.root.visible = false;
-    this.buildVisual();
     this.root.position.copy(this.byName.get(this.currentWaypoint)!.position);
+    new GLTFLoader().load(ENEMY_MODELS[modelKind], ({scene, animations}) => {
+      const child = modelKind === 'child';
+      this.mixer = new THREE.AnimationMixer(scene);
+      for (const clip of animations) {
+        if (/^walk$/i.test(clip.name)) this.walk = this.mixer.clipAction(clip);
+        if (/^idle$/i.test(clip.name)) this.idle = this.mixer.clipAction(clip);
+      }
+      this.walk?.play();
+      this.mixer.update(0);
+      scene.updateMatrixWorld(true);
+      // Measure skinned vertices in pose, excluding the baked floor shadow.
+      const bounds = new THREE.Box3();
+      scene.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        if (node.material.name === 'SlendrinaSkugga2') {
+          node.visible = false;
+          return;
+        }
+        node.frustumCulled = false;
+        bounds.expandByObject(node, true);
+        if (node.material instanceof THREE.MeshStandardMaterial && node.material.map) {
+          node.material.emissiveMap = node.material.map;
+          node.material.emissive.setScalar(0.19);
+          node.material.needsUpdate = true;
+        }
+      });
+      const center = bounds.getCenter(new THREE.Vector3());
+      scene.position.sub(center.setY(bounds.min.y));
+      const pivot = new THREE.Group();
+      pivot.scale.setScalar((child ? 0.78 : 1.93) / (bounds.max.y - bounds.min.y));
+      pivot.rotation.y = child ? -Math.PI / 2 : Math.PI;
+      pivot.add(scene);
+      this.root.add(pivot);
+      this.ready = true;
+      this.root.visible = this.active;
+    }, undefined, error => console.warn('Enemy unavailable', modelKind, error));
   }
 
   proximity(eye: THREE.Vector3): number {
-    if (!this.active || this.stunTimer > 0) return 0;
+    if (!this.root.visible || this.stunTimer > 0) return 0;
     const dy = eye.y - 1.45 - this.root.position.y;
     const distance = Math.hypot(eye.x - this.root.position.x, dy * 3, eye.z - this.root.position.z);
     return 1 - THREE.MathUtils.smoothstep(distance, 1.2, 10);
   }
 
   get currentState(): GhostState { return this.state; }
-
   activate(): void {
     this.active = true;
-    this.root.visible = true;
+    this.root.visible = this.ready;
     this.transition('PATROL');
+  }
+
+  distanceToPlayer(eye: THREE.Vector3, crouching: boolean): number {
+    const feet = eye.clone();
+    feet.y -= crouching ? 1.05 : 1.65;
+    return this.root.visible && Math.abs(feet.y - this.root.position.y) < 1
+      ? feet.distanceTo(this.root.position) : Infinity;
+  }
+
+  restartPatrol(): void {
+    this.deactivate();
+    this.activate();
   }
 
   deactivate(): void {
     this.active = false;
     this.state = 'PATROL';
-    this.currentWaypoint = 'hall-center-1';
-    this.patrolTarget = 'hall-north-1';
-    this.returnTarget = 'hall-center-1';
+    this.currentWaypoint = this.waypoints[0].name;
+    this.patrolTarget = this.waypoints[0].links[0];
+    this.returnTarget = this.currentWaypoint;
     this.route = [];
     this.searchTimer = 0;
     this.stunTimer = 0;
     this.root.position.copy(this.byName.get(this.currentWaypoint)!.position);
     this.root.visible = false;
-    if (this.stunGlow) this.stunGlow.visible = false;
   }
 
-  stun(duration = 4): boolean {
-    if (!this.active) return false;
+  stun(eye: THREE.Vector3, crouching: boolean, duration = 4): boolean {
+    if (this.distanceToPlayer(eye, crouching) > 3.2 || !this.hasLineOfSight(eye)) return false;
     this.stunTimer = Math.max(this.stunTimer, duration);
-    if (this.stunGlow) this.stunGlow.visible = true;
     return true;
   }
 
   resetNear(position: THREE.Vector3): void {
     const nearest = this.nearestWaypoint(position);
     this.currentWaypoint = nearest.name;
-    this.patrolTarget = nearest.links[0] ?? 'hall-center-1';
+    this.patrolTarget = nearest.links[0] ?? this.waypoints[0].name;
     this.returnTarget = nearest.name;
     this.route = [];
     this.stunTimer = 0;
     this.searchTimer = 0;
     this.root.position.copy(nearest.position);
-    if (this.stunGlow) this.stunGlow.visible = false;
     this.transition('PATROL');
   }
 
@@ -98,16 +156,29 @@ export class GhostAI {
     crouching: boolean,
     hidden: boolean,
   ): { caught: boolean; alerted: boolean } {
-    if (!this.active) return { caught: false, alerted: false };
+    if (!this.root.visible) return { caught: false, alerted: false };
+    const resting = this.stunTimer > 0 || this.state === 'SEARCH';
+    if (this.walk && this.idle) {
+      this.walk.enabled = !resting;
+      this.idle.enabled = resting;
+      if (resting && !this.idle.isRunning()) this.idle.play();
+      this.walk.timeScale = this.state === 'CHASE' ? 1.65 : 1;
+    }
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - deltaTime);
-      if (this.stunTimer === 0 && this.stunGlow) this.stunGlow.visible = false;
+      this.mixer?.update(deltaTime);
       return { caught: false, alerted: false };
     }
 
     // Sight targets the eyes, but routes and the ghost root are at ground level.
     this.playerFeet.copy(playerPosition);
     this.playerFeet.y -= crouching ? 1.05 : 1.65;
+    if (this.authored && Math.abs(this.playerFeet.y - this.waypoints[0].position.y) > 0.65) {
+      if (this.state !== 'PATROL') this.transition('RETURN');
+      this.move(deltaTime, this.playerFeet);
+      this.mixer?.update(deltaTime);
+      return { caught: false, alerted: false };
+    }
     const distance = this.root.position.distanceTo(this.playerFeet);
     const seesPlayer = !hidden && distance < 8.5 && this.hasLineOfSight(playerPosition) && this.withinVisionCone(playerPosition);
     let alerted = false;
@@ -132,7 +203,8 @@ export class GhostAI {
       alerted = true;
     }
 
-    this.move(deltaTime, this.playerFeet);
+    this.move(deltaTime, this.lastKnownPosition);
+    this.mixer?.update(deltaTime);
     if (this.state === 'SEARCH') {
       this.searchTimer += deltaTime;
       if (this.searchTimer > 12) {
@@ -172,15 +244,17 @@ export class GhostAI {
       speed = 1.35;
       if (this.root.position.distanceTo(destination) < 0.22 && this.route.length === 0) {
         this.currentWaypoint = this.returnTarget;
-        this.patrolTarget = this.byName.get(this.currentWaypoint)!.links[0] ?? 'hall-center-1';
+        this.patrolTarget = this.byName.get(this.currentWaypoint)!.links[0] ?? this.waypoints[0].name;
         this.transition('PATROL');
       }
     } else {
       destination = this.byName.get(this.patrolTarget)!.position;
       if (this.root.position.distanceTo(destination) < 0.22) {
+        const previous = this.currentWaypoint;
         this.currentWaypoint = this.patrolTarget;
-        const neighbors = [...this.byName.get(this.currentWaypoint)!.links];
-        this.patrolTarget = neighbors[Math.floor(Math.random() * neighbors.length)] ?? 'hall-center-1';
+        const links = this.byName.get(this.currentWaypoint)!.links;
+        const neighbors = links.length > 1 ? links.filter(name => name !== previous) : links;
+        this.patrolTarget = neighbors[Math.floor(Math.random() * neighbors.length)] ?? this.waypoints[0].name;
         destination = this.byName.get(this.patrolTarget)!.position;
       }
     }
@@ -247,13 +321,18 @@ export class GhostAI {
   }
 
   private hasLineOfSight(player: THREE.Vector3): boolean {
-    const origin = this.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+    const origin = this.root.position.clone().add(new THREE.Vector3(0, this.modelKind === 'child' ? 0.55 : 1.5, 0));
     const target = player.clone();
     const distance = origin.distanceTo(target);
     this.direction.subVectors(target, origin).normalize();
     this.raycaster.set(origin, this.direction);
     this.raycaster.far = Math.max(0, distance - 0.45);
-    return this.raycaster.intersectObject(this.houseRoot, true).length === 0;
+    return !this.raycaster.intersectObject(this.houseRoot, true).some(({object}) => {
+      for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+        if (!node.visible) return false;
+      }
+      return true;
+    });
   }
 
   private transition(state: GhostState): void {
@@ -263,39 +342,9 @@ export class GhostAI {
     this.onStateChange?.(state);
   }
 
-  private buildVisual(): void {
-    this.stunGlow = new THREE.Mesh(
-      new THREE.TorusGeometry(0.58, 0.035, 6, 24),
-      new THREE.MeshBasicMaterial({ color: 0x8cdcff, transparent: true, opacity: 0.85 }),
-    );
-    this.stunGlow.name = 'Stun visual effect';
-    this.stunGlow.position.y = 0.9;
-    this.stunGlow.rotation.x = Math.PI / 2;
-    this.stunGlow.visible = false;
-    this.root.add(this.stunGlow);
-    const robe = new THREE.Mesh(
-      new THREE.ConeGeometry(0.48, 1.55, 8, 1, true),
-      new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 1, side: THREE.DoubleSide, transparent: true, opacity: 0.78 }),
-    );
-    robe.name = 'Ghost silhouette';
-    robe.position.y = 0.88;
-    this.root.add(robe);
-    const face = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0x777b82, emissive: 0x24272d, roughness: 0.82 }),
-    );
-    face.position.y = 1.72;
-    this.root.add(face);
-    const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xb2222a });
-    for (const x of [-0.1, 0.1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), eyeMaterial);
-      eye.position.set(x, 1.76, 0.245);
-      this.root.add(eye);
-    }
-  }
 }
 
-function buildWaypoints(authored: boolean): Waypoint[] {
+function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[] {
   const nodes = new Map<string, Waypoint>();
   const add = (name: string, x: number, y: number, z: number): Waypoint => {
     const node = { name, position: new THREE.Vector3(x, y, z), links: [] };
@@ -308,24 +357,22 @@ function buildWaypoints(authored: boolean): Waypoint[] {
   };
 
   if (authored) {
-    // Keep the prison/basement out of the guard's graph. Patrol the yard,
-    // entrance, first floor, and the second-floor landing only.
-    const path: [string, number, number, number][] = [
-      ['yard-gate', 0, 0.05, 32.6], ['yard-far', 0, 0.05, 23],
-      ['yard-path', 0, 0.05, 14], ['porch', 0, 0.7, 11.3], ['porch-door', 0, 0.7, 7.35],
-      ['foyer', 0, 1.27, 6.32], ['hall-center-1', 0, 1.27, 1],
-      ['stair-west', -2.45, 1.27, 1], ['stair-start', -2.45, 1.27, -2.8],
-      ['stair-end', 2.45, 4.74, -2.8], ['east-rail', 2.45, 4.74, 2.47],
-      ['landing-passage', -1, 4.74, 2.47], ['landing', -1, 4.74, 4.1],
-    ];
+    // Separate floor graphs keep each character assigned to its intended area.
+    const path: [string, number, number, number][] = kind === 'child'
+      ? [
+        ['east', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
+        ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
+      ]
+      : [
+        ['landing', 2.1, 4.74, 4.1], ['west', -1, 4.74, 4.1],
+        ['passage', -1, 4.74, 2.47], ['rail', 2.45, 4.74, 2.47],
+        ['hall', 2.45, 4.74, -0.2], ['study', 4.1, 4.74, -0.2],
+        ['door', 4.1, 4.74, 1.47],
+      ];
     path.forEach(([name, x, y, z], i) => {
       add(name, x, y, z);
       if (i) connect(path[i - 1][0], name);
     });
-    // The yard is a connected patrol loop; all interior routes terminate on
-    // L2 rather than continuing into upper floors or the basement.
-    connect('yard-gate', 'yard-far');
-    connect('yard-far', 'yard-path');
     return [...nodes.values()];
   }
 
@@ -377,5 +424,11 @@ function buildWaypoints(authored: boolean): Waypoint[] {
   connect('main-exit', 'yard-path');
   connect('yard-path', 'yard');
   connect('yard', 'yard-gate');
+  const yardPath = add('yard-path', 0, 0.05, 8.5);
+  const yard = add('yard', 0, 0.05, 14);
+  const yardGate = add('yard-gate', 0, 0.05, 20);
+  connect('main-exit', yardPath.name);
+  connect(yardPath.name, yard.name);
+  connect(yard.name, yardGate.name);
   return [...nodes.values()];
 }
