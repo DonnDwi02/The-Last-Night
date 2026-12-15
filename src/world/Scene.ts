@@ -53,6 +53,14 @@ export class Scene {
     }
   }
 
+  warn(dt: number, threat: number): boolean {
+    return this.atmosphere?.warn(dt, threat) ?? false;
+  }
+
+  disturbLight(): void {
+    this.atmosphere?.disturbLight();
+  }
+
   updateEffects(deltaTime: number, eye: THREE.Vector3): void {
     this.atmosphere?.update(deltaTime, eye);
     if (this.porchLantern && this.porchFlameMaterials.length) {

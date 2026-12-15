@@ -10,6 +10,7 @@ export class Controls {
   private interactPressed = false;
   private flashlightPressed = false;
   private stunPressed = false;
+  private slotPressed?: number;
 
   private lockOrigin?: { x: number; y: number };
 
@@ -34,6 +35,11 @@ export class Controls {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (this.gameplayInputLocked) {
+      return;
+    }
+
+    if (/^Digit[1-4]$/.test(event.code)) {
+      if (!event.repeat) this.slotPressed = Number(event.code.slice(-1)) - 1;
       return;
     }
 
@@ -110,6 +116,12 @@ export class Controls {
     return !this.gameplayInputLocked && this.pressedKeys.has('KeyC');
   }
 
+  consumeSlot(): number | undefined {
+    const slot = this.slotPressed;
+    this.slotPressed = undefined;
+    return slot;
+  }
+
   consumeInteractPressed(): boolean {
     const wasPressed = this.interactPressed && !this.gameplayInputLocked;
     this.interactPressed = false;
@@ -130,6 +142,7 @@ export class Controls {
 
   setGameplayInputLocked(locked: boolean): void {
     this.gameplayInputLocked = locked;
+    this.slotPressed = undefined;
     this.interactPressed = false;
     this.flashlightPressed = false;
     this.stunPressed = false;

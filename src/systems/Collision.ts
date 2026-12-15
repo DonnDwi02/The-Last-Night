@@ -139,6 +139,21 @@ export class CollisionSystem {
     return true;
   }
 
+  blocksAim(ray: THREE.Ray, distance: number): boolean {
+    // Limit the ray to the interaction range instead of collecting triangles
+    // across the entire estate behind the item.
+    const hit = new THREE.Vector3();
+    const limit = (distance - 0.025) ** 2;
+    const blocked = (tree: Octree): boolean => {
+      if (tree.box && (tree.box.distanceToPoint(ray.origin) > distance || !ray.intersectsBox(tree.box))) return false;
+      for (const tri of tree.triangles) {
+        if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, hit) && ray.origin.distanceToSquared(hit) < limit) return true;
+      }
+      return tree.subTrees.some(blocked);
+    };
+    return !!this.modelOctree && blocked(this.modelOctree);
+  }
+
   openModelDoor(doorId: string): void {
     for (const [door, entry] of this.doorCollisionTrees) {
       if (door.uuid === doorId) entry.blocking = false;
@@ -167,6 +182,27 @@ export class CollisionSystem {
       // Unknown/non-authored doors retain the conservative legacy behavior.
       this.rebuildModelOctree();
     }
+  }
+
+  // Only the slab of this leaf moves. Keep a small, separate tree at its
+  // actual angle, including when fully open against the side of the jamb.
+  rotateDoor(door: THREE.Object3D, angle: number, eye?: THREE.Vector3): boolean {
+    const hinge = door.children[0];
+    const leaf = hinge.children[0] as THREE.Mesh;
+    const old = hinge.rotation.y;
+    hinge.rotation.y = angle;
+    door.updateWorldMatrix(true, true);
+    if (eye) {
+      const local = leaf.worldToLocal(eye.clone());
+      leaf.geometry.computeBoundingBox();
+      if (leaf.geometry.boundingBox!.distanceToPoint(local) < MODEL_PLAYER_RADIUS - COLLISION_EPSILON) {
+        hinge.rotation.y = old;
+        door.updateWorldMatrix(true, true);
+        return false;
+      }
+    }
+    this.doorCollisionTrees.set(door, { octree: this.buildOctree([leaf]), blocking: true });
+    return true;
   }
 
   private rebuildModelOctree(): void {
@@ -208,6 +244,7 @@ export class CollisionSystem {
     let owner = mesh.parent;
     while (owner && owner !== this.modelRoot) {
       if (
+        owner.userData.roomDoor === true ||
         owner.userData.isBedroomDoor === true ||
         owner.userData.isMainExit === true ||
         /^(Bedroom Door|Main Exit Door)$/i.test(owner.name)
@@ -235,9 +272,11 @@ export class CollisionSystem {
         pointA.fromBufferAttribute(positions, index).applyMatrix4(mesh.matrixWorld);
         pointB.fromBufferAttribute(positions, index + 1).applyMatrix4(mesh.matrixWorld);
         pointC.fromBufferAttribute(positions, index + 2).applyMatrix4(mesh.matrixWorld);
-        octree.addTriangle(new THREE.Triangle(pointA.clone(), pointB.clone(), pointC.clone()));
+        if (mesh.userData.solidFaces && !solidFace(mesh, pointA, pointB, pointC)) continue;
+        const triangle = new THREE.Triangle(pointA.clone(), pointB.clone(), pointC.clone());
+        octree.addTriangle(triangle);
         // Preserve two-sided collision for the thin shell and runtime rooms.
-        octree.addTriangle(new THREE.Triangle(pointA.clone(), pointC.clone(), pointB.clone()));
+        octree.addTriangle(new THREE.Triangle(triangle.a, triangle.c, triangle.b));
       }
 
       if (geometry !== mesh.geometry) geometry.dispose();
@@ -248,6 +287,11 @@ export class CollisionSystem {
     if (this.modelRoot?.userData.authoredMansion && meshes.length > 1) {
       octree.calcBox();
       octree.split(Math.max(0, octree.maxLevel - 5));
+      return octree;
+    }
+    if (meshes.length === 1 && meshes[0].parent?.parent?.userData.roomDoor) {
+      octree.calcBox();
+      octree.split(octree.maxLevel);
       return octree;
     }
     return octree.build();
@@ -265,7 +309,7 @@ export class CollisionSystem {
         );
       }
       for (const { octree, blocking } of this.doorCollisionTrees.values()) {
-        if (!blocking) continue;
+        if (!blocking || !this.playerCapsule.intersectsBox(octree.bounds)) continue;
         const hit = octree.capsuleIntersect(this.playerCapsule);
         if (!hit) continue;
         collided = true;
@@ -314,4 +358,27 @@ export class CollisionSystem {
     const southWallZ = bedroom.center.z - bedroom.depth / 2;
     return Math.abs(wall.line - southWallZ) < COLLISION_EPSILON;
   }
+}
+
+// Faces in merged GLB primitives are selected in world space. Keep structural
+// sides and large furniture tops, but leave the stair treads to Player's foot ray.
+function solidFace(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): boolean {
+  const zone = mesh.userData.solidFaces as string;
+  const material = (mesh.material as THREE.Material).name;
+  const low = Math.min(a.y, b.y, c.y);
+  const high = Math.max(a.y, b.y, c.y);
+  if (low > 6.5 || Math.abs(a.x) > 53 || Math.abs(a.z) > 35) return false;
+  if (high - low < 0.29) {
+    if (!/^L[12]_(East|West|Hall)$/.test(zone)) return false;
+    const height = low - (zone.startsWith('L1') ? 1.269 : 4.739);
+    if (height < 0.28 || height > 1.65 || high - low > 0.01) return false;
+    if (zone === 'L1_Hall' && a.z < -1.7) return false;
+    return Math.abs((b.x-a.x)*(c.z-a.z) - (b.z-a.z)*(c.x-a.x)) > 0.045;
+  }
+  if (zone === 'B1_Entrance' && material === 'stone') return false;
+  if (zone === 'Exterior_Details' && material === 'stone') {
+    if ([a,b,c].every(p => Math.abs(p.z - 11.3) < 0.01)) return false;
+    if ([a,b,c].every(p => Math.abs(p.x) <= 1.71 && p.z >= 11.29 && p.z <= 12.57)) return false;
+  }
+  return !(zone === 'L1_Hall' && a.z < -1.8 && material.includes('Mahogany'));
 }

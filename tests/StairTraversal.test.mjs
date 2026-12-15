@@ -50,7 +50,7 @@ const installCanvasStub = () => {
       height: 0,
       getContext: () => ({
         fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', font: '',
-        fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+        fillRect() {}, arc() {}, fill() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
       }),
     }),
   };

@@ -1,0 +1,40 @@
+const icons: Record<string, string> = {
+  Flashlight: '<g transform="rotate(38 16 16)"><path fill="#b9d5d4" d="M9 3h14v6l-3 5v15h-8V14L9 9z"/><path fill="#434d52" d="M13 15h6v12h-6zM10 7h12l-3 5h-6z"/><path stroke="#ffb65e" stroke-width="2" d="M12 14h8"/></g>',
+  'Stun Device': '<rect x="9" y="4" width="14" height="24" rx="5" fill="#65797a" stroke="#bed2d4"/><path stroke="#71f0fb" stroke-width="2" d="M8 8h16M8 12h16"/><path fill="#ffcb6e" d="M17 14l-5 7h4l-1 5 5-8h-4z"/>',
+  'Master Key': '<path stroke="#e1ae60" stroke-width="3.5" fill="none" d="M15 17L5 27m3-3 4 4m-1-7 3 3"/><circle cx="20" cy="12" r="6.5" fill="none" stroke="#f7d289" stroke-width="3.5"/>',
+  Fuse: '<g transform="rotate(37 16 16)"><path fill="#e7dbbf" d="M11 6h10v20H11z"/><path fill="#bb894e" d="M10 3h12v6H10zM10 23h12v6H10z"/><path stroke="#793f2c" fill="none" d="M16 10l-2 3 4 6-2 3"/></g>',
+};
+
+export const SLOT_COUNT = 4;
+
+export class Hotbar {
+  readonly element = document.createElement('div');
+
+  constructor() {
+    this.element.className = 'hotbar';
+    this.element.setAttribute('aria-label', 'Inventory, select with 1 to 4');
+  }
+
+  render(items: readonly string[], active: number, charges: number, lit: boolean, installed: boolean): void {
+    this.element.replaceChildren();
+    const label = document.createElement('span');
+    label.textContent = items[active] ?? 'Empty';
+    this.element.append(label);
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const slot = document.createElement('div');
+      const name = items[i];
+      slot.className = 'slot';
+      slot.setAttribute('aria-current', String(i === active));
+      slot.setAttribute('aria-label', (i + 1) + ' ' + (name ?? 'Empty'));
+      slot.innerHTML = '<small>' + (i + 1) + '</small>';
+      if (name) {
+        slot.innerHTML += '<svg viewBox="0 0 32 32" aria-hidden="true">' + icons[name] + '</svg>';
+        const badge = document.createElement('b');
+        badge.textContent = name === 'Stun Device' ? String(charges) :
+          name === 'Flashlight' && lit ? 'ON' : name === 'Fuse' && installed ? '✓' : '';
+        slot.append(badge);
+      }
+      this.element.append(slot);
+    }
+  }
+}

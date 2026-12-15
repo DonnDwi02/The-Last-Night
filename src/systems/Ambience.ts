@@ -3,6 +3,7 @@ export class Ambience {
   private context?: AudioContext;
   private volume?: GainNode;
   private target = 0;
+  private pulse?: OscillatorNode;
 
   start = (): void => {
     if (!window.AudioContext) return;
@@ -28,10 +29,33 @@ export class Ambience {
       tone(56.42, 0.38, bus);
       tone(83.6, 0.25, bus);
       tone(169.1, 0.08, bus);
-      tone(0.093, 0.27, bus.gain);
+      this.pulse = ctx.createOscillator();
+      const tremor = ctx.createGain();
+      tremor.gain.value = 0.27;
+      this.pulse.frequency.value = 0.093;
+      this.pulse.connect(tremor).connect(bus.gain);
+      this.pulse.start();
     }
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
+
+  knock(): void {
+    const ctx = this.context;
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    for (const delay of [0.18, 0.47, 1.16]) {
+      const start = ctx.currentTime + delay;
+      const sound = ctx.createOscillator();
+      const gain = ctx.createGain();
+      sound.frequency.setValueAtTime(183, start);
+      sound.frequency.exponentialRampToValueAtTime(63, start + 0.14);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.115, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
+      sound.connect(gain).connect(ctx.destination);
+      sound.start(start);
+      sound.stop(start + 0.33);
+    }
+  }
 
   playLatch(): void {
     const ctx = this.context;
@@ -52,10 +76,12 @@ export class Ambience {
     }
   }
 
-  update(underground: boolean, silent: boolean): void {
-    const next = silent ? 0 : underground ? 0.078 : 0.042;
+  update(underground: boolean, silent: boolean, proximity = 0): void {
+    const threat = Math.round(proximity * 20) / 20;
+    const next = silent ? 0 : (underground ? 0.078 : 0.042) + threat * 0.055;
     if (!this.context || !this.volume || this.target === next) return;
     this.target = next;
+    this.pulse?.frequency.setTargetAtTime(0.093 + 1.7 * threat, this.context.currentTime, 0.24);
     this.volume.gain.setTargetAtTime(next, this.context.currentTime, silent ? 0.06 : 0.8);
   }
 
