@@ -166,8 +166,7 @@ export class KeypadUI {
     // another UI path hid the overlay before close() was called.
     this.onLockChange(false);
     this.padHint.hidden = true;
-    this.root.querySelector('.pad-selected')?.classList.remove('pad-selected');
-    if (wasOpen) this.closeButton.blur();
+    this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
   };
 
   dispose(): void {

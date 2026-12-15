@@ -2,6 +2,12 @@
 
 Last updated: 2026-12-15
 
+## Fix — gamepad focus recovery, 2026-12-15
+
+- Reset held gamepad buttons and navigation state when the page loses focus or Gamepad API access fails, and surface API exceptions in the console. Keypad focus cleanup now tolerates lightweight DOM mocks.
+- Build passes; focused controller/keypad tests pass 6/6. Full suite is 38/39 due to the existing Ghost position assertion in `tests/Prison.test.mjs`. No physical controller test.
+- See [HANDOFF.md](./HANDOFF.md) for verified scope and next steps. Committed locally on `mekanik/game`; not pushed.
+
 ## Current — archive puzzle and Escape QA, 2026-12-15
 
 [Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)

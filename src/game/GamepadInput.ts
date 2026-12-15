@@ -20,16 +20,16 @@ export class GamepadInput {
     this.edges = this.dx = this.dy = 0;
     this.x = this.y = this.lookX = this.lookY = 0;
     if (this.blocked || !navigator.getGamepads || !document.hasFocus() || document.hidden) {
-      this.active = false;
+      this.reset();
       return;
     }
     let pads: (Gamepad | null)[];
     try {
       pads = navigator.getGamepads();
-    } catch {
-      // Embedded pages may deny gamepad access.
+    } catch (error) {
       this.blocked = true;
-      this.active = false;
+      this.reset();
+      console.warn('Gamepad input is unavailable in this browser context.', error);
       return;
     }
     const pad = pads.find(p => p?.connected && p.mapping === 'standard' && p.index === this.index)
@@ -66,6 +66,12 @@ export class GamepadInput {
       this.dy = Number(direction === 13) - Number(direction === 12);
     }
     this.direction = direction;
+  }
+
+  private reset(): void {
+    this.index = -1;
+    this.held = this.direction = 0;
+    this.active = false;
   }
 }
 
