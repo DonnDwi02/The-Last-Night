@@ -19,7 +19,8 @@ export class InteractionSystem {
   private readonly interactables = new Map<THREE.Object3D, Interactable>();
   private current: InteractionTarget | undefined;
 
-  constructor(camera: THREE.Camera, private readonly maxDistance = 2.5) {
+  constructor(camera: THREE.Camera, private readonly maxDistance = 2.5,
+    private readonly blocked?: (ray: THREE.Ray, distance: number) => boolean) {
     this.camera = camera;
     this.raycaster.far = maxDistance;
   }
@@ -55,6 +56,7 @@ export class InteractionSystem {
         continue;
       }
 
+      if (this.blocked?.(this.raycaster.ray, intersection.distance)) break;
       this.current = {
         interactable,
         distance: intersection.distance,

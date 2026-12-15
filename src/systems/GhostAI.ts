@@ -42,6 +42,13 @@ export class GhostAI {
     this.root.position.copy(this.byName.get(this.currentWaypoint)!.position);
   }
 
+  proximity(eye: THREE.Vector3): number {
+    if (!this.active || this.stunTimer > 0) return 0;
+    const dy = eye.y - 1.45 - this.root.position.y;
+    const distance = Math.hypot(eye.x - this.root.position.x, dy * 3, eye.z - this.root.position.z);
+    return 1 - THREE.MathUtils.smoothstep(distance, 1.2, 10);
+  }
+
   get currentState(): GhostState { return this.state; }
 
   activate(): void {
@@ -310,13 +317,14 @@ function buildWaypoints(authored: boolean): Waypoint[] {
       ['porch', 0, 0.7, 11.3], ['porch-door', 0, 0.7, 7.35],
       ['foyer', 0, 1.27, 6.32], ['hall', 0, 1.27, 1],
       ['stair-west', -2.45, 1.27, 1], ['stair-start', -2.45, 1.27, -2.8],
-      ['stair-end', 2.45, 4.74, -2.8], ['landing', 2.45, 4.74, 3.5],
+      ['stair-end', 2.45, 4.74, -2.8], ['east-rail', 2.45, 4.74, 2.47],
+      ['landing-passage', -1, 4.74, 2.47], ['landing', -1, 4.74, 4.1],
     ];
     path.forEach(([name, x, y, z], i) => {
       add(name, x, y, z);
       if (i) connect(path[i - 1][0], name);
     });
-    add('gate', 0, 0.05, 23);
+    add('gate', 0, 0.05, 32.6);
     connect('path', 'gate');
     return [...nodes.values()];
   }
