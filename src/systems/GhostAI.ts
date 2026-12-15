@@ -8,8 +8,8 @@ interface Waypoint {
   readonly links: string[];
 }
 
-const FLOOR_Y = [0.65, 3.1, 5.55, 8.0];
-/** Four-floor graph navigation for the GDD's Patrol/Investigate/Chase/Search/Return states. */
+const FLOOR_Y = [0.65, 3.1];
+/** Navigation is deliberately limited to the courtyard and the first two house floors. */
 export class GhostAI {
   private readonly waypoints: Waypoint[];
   private readonly byName: Map<string, Waypoint>;
@@ -308,14 +308,12 @@ function buildWaypoints(authored: boolean): Waypoint[] {
   };
 
   if (authored) {
-    // Feet positions along the same GLB route as the player's capsule.
+    // Keep the prison/basement out of the guard's graph. Patrol the yard,
+    // entrance, first floor, and the second-floor landing only.
     const path: [string, number, number, number][] = [
-      ['prison-east', 14, -4.48, 0], ['hall-north-1', -3.4, -4.48, 0],
-      ['hall-center-1', -10, -4.48, 0], ['prison-crossing', -18.6, -4.48, 0],
-      ['prison-turn', -18.6, -4.5, 2.8], ['stairs-base', -18, -4.5, 6.45],
-      ['stairs-top', -18, 0, 13.8], ['path', 0, 0.05, 14],
-      ['porch', 0, 0.7, 11.3], ['porch-door', 0, 0.7, 7.35],
-      ['foyer', 0, 1.27, 6.32], ['hall', 0, 1.27, 1],
+      ['yard-gate', 0, 0.05, 32.6], ['yard-far', 0, 0.05, 23],
+      ['yard-path', 0, 0.05, 14], ['porch', 0, 0.7, 11.3], ['porch-door', 0, 0.7, 7.35],
+      ['foyer', 0, 1.27, 6.32], ['hall-center-1', 0, 1.27, 1],
       ['stair-west', -2.45, 1.27, 1], ['stair-start', -2.45, 1.27, -2.8],
       ['stair-end', 2.45, 4.74, -2.8], ['east-rail', 2.45, 4.74, 2.47],
       ['landing-passage', -1, 4.74, 2.47], ['landing', -1, 4.74, 4.1],
@@ -324,8 +322,10 @@ function buildWaypoints(authored: boolean): Waypoint[] {
       add(name, x, y, z);
       if (i) connect(path[i - 1][0], name);
     });
-    add('gate', 0, 0.05, 32.6);
-    connect('path', 'gate');
+    // The yard is a connected patrol loop; all interior routes terminate on
+    // L2 rather than continuing into upper floors or the basement.
+    connect('yard-gate', 'yard-far');
+    connect('yard-far', 'yard-path');
     return [...nodes.values()];
   }
 
@@ -342,7 +342,7 @@ function buildWaypoints(authored: boolean): Waypoint[] {
     connect(`hall-south-${floor + 1}`, `stair-lower-${floor + 1}`);
   }
 
-  for (let floor = 0; floor < 3; floor += 1) {
+  for (let floor = 0; floor < FLOOR_Y.length - 1; floor += 1) {
     const y = FLOOR_Y[floor];
     const rise = FLOOR_Y[floor + 1] - y;
     const steps = 14;
@@ -364,13 +364,6 @@ function buildWaypoints(authored: boolean): Waypoint[] {
     ['bathroom-2', 'hall-center-2', -1.35, FLOOR_Y[1], -0.2],
     ['study', 'hall-south-2', -1.35, FLOOR_Y[1], 3.15],
     ['bedroom-c', 'hall-south-2', 1.75, FLOOR_Y[1], 4.4],
-    ['living-room', 'hall-north-3', -1.5, FLOOR_Y[2], -3.4],
-    ['master-bedroom', 'hall-north-3', 1.5, FLOOR_Y[2], -3.4],
-    ['storage-room', 'hall-center-3', -1.5, FLOOR_Y[2], 0.1],
-    ['bedroom-d', 'hall-south-3', -1.5, FLOOR_Y[2], 3.6],
-    ['bedroom-e', 'hall-south-3', 1.5, FLOOR_Y[2], 4.5],
-    ['rooftop', 'hall-north-4', -1.5, FLOOR_Y[3], -3.4],
-    ['roof-lounge', 'hall-south-4', -1.5, FLOOR_Y[3], 3.8],
   ];
   for (const [name, hall, x, y, z] of roomLinks) {
     add(name, x, y, z);
@@ -378,5 +371,11 @@ function buildWaypoints(authored: boolean): Waypoint[] {
   }
   const exit = add('main-exit', 0, FLOOR_Y[0], 5.25);
   connect(exit.name, 'hall-south-1');
+  const yardPath = add('yard-path', 0, 0.05, 8.5);
+  const yard = add('yard', 0, 0.05, 14);
+  const yardGate = add('yard-gate', 0, 0.05, 20);
+  connect('main-exit', 'yard-path');
+  connect('yard-path', 'yard');
+  connect('yard', 'yard-gate');
   return [...nodes.values()];
 }
