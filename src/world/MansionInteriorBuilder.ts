@@ -62,29 +62,7 @@ export function buildMansionInterior(
   const collisionMeshes: THREE.Mesh[] = [];
   const stairSurfaceMaterial = new THREE.MeshBasicMaterial({ visible: false });
 
-  const box = (
-    name: string,
-    mat: THREE.Material,
-    width: number,
-    height: number,
-    depth: number,
-    x: number,
-    y: number,
-    z: number,
-    options: { collision?: boolean; walkable?: boolean; castShadow?: boolean } = {},
-  ): THREE.Mesh => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
-    mesh.name = name;
-    mesh.position.set(x, y, z);
-    mesh.castShadow = options.castShadow ?? height > 0.32;
-    mesh.receiveShadow = true;
-    mesh.userData.collisionEligible = options.collision ?? true;
-    root.add(mesh);
-    if (options.collision !== false) collisionMeshes.push(mesh);
-    if (options.walkable) walkable.push(mesh);
-    return mesh;
-  };
-  Object.assign(box, { __root: root });
+  const box = createBox(root, walkable, collisionMeshes);
 
   for (let stepIndex = 0; stepIndex < 3; stepIndex += 1) {
     const top = 0.66 - stepIndex * 0.1;
@@ -572,24 +550,53 @@ function addClue(root: THREE.Group, name: string, heading: string, text: string,
     context.textAlign = 'center';
     context.font = 'bold 34px serif';
     context.fillText(heading, 256, 76);
-    context.font = '27px serif';
-    text.split('\n').forEach((line, index) => context.fillText(line, 256, 170 + index * 50));
+    context.font = 'bold 32px serif';
+    if (name === 'Photograph') {
+      context.fillStyle = '#5b4c41';
+      context.fillRect(92, 190, 328, 164);
+      context.fillStyle = '#211c1b';
+      for (const [x, y] of [[176, 244], [334, 239], [254, 286]]) {
+        context.beginPath();
+        context.arc(x, y, 26, 0, Math.PI * 2);
+        context.fill();
+        context.fillRect(x - 40, y + 26, 80, 354 - y - 26);
+      }
+      context.fillStyle = '#a88a6c';
+      context.fillRect(118, 233, 284, 6);
+    }
+    if (name === 'Calendar') {
+      context.fillStyle = '#801f18';
+      context.font = 'bold 104px serif';
+      context.fillText('14', 256, 274);
+      context.beginPath();
+      context.arc(256, 237, 97, 0, Math.PI * 2);
+      context.strokeStyle = '#801f18';
+      context.lineWidth = 7;
+      context.stroke();
+      text = '';
+    }
+    if (name === 'Note') {
+      context.fillStyle = '#751f19';
+      context.fillText('Do not answer the knocks.', 256, 329);
+      context.fillStyle = '#30271e';
+    }
+    text.split('\n').forEach((line, index) => context.fillText(line, 256, 156 + index * 50, 480));
   }
-  const backing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.85), frame);
+  const backing = new THREE.Mesh(new THREE.BoxGeometry(0.79, 0.61, 0.075), frame);
   backing.userData.collisionEligible = false;
   clue.add(backing);
-  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(canvas), roughness: 0.96 }));
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(canvas), emissive: 0x302921, roughness: 0.96 }));
   card.position.z = 0.05;
   card.userData.collisionEligible = false;
   clue.add(card);
   root.add(clue);
 }
 
-function addKeypad(root: THREE.Group, x: number, y: number, z: number, m: Record<string, THREE.Material>): void {
+function addKeypad(root: THREE.Group, x: number, y: number, z: number, m: Record<string, THREE.Material>, rotation = -Math.PI / 2): void {
   const keypad = new THREE.Group();
   keypad.name = 'Keypad';
   keypad.position.set(x, y, z);
-  keypad.rotation.y = -Math.PI / 2;
+  keypad.rotation.y = rotation;
   const face = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.38, 0.08), m.metal);
   face.name = 'Bedroom keypad face';
   face.userData.collisionEligible = false;
@@ -679,4 +686,126 @@ function rootAdd<T extends THREE.Object3D>(box: unknown, object: T): T {
   const root = (box as { __root?: THREE.Group }).__root;
   root?.add(object);
   return object;
+}
+
+function createBox(root: THREE.Group, walkable: THREE.Mesh[], collisionMeshes: THREE.Mesh[]) {
+  const box = (
+    name: string,
+    mat: THREE.Material,
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    options: { collision?: boolean; walkable?: boolean; castShadow?: boolean } = {},
+  ): THREE.Mesh => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    mesh.castShadow = options.castShadow ?? height > 0.32;
+    mesh.receiveShadow = true;
+    mesh.userData.collisionEligible = options.collision ?? true;
+    root.add(mesh);
+    if (options.collision !== false) collisionMeshes.push(mesh);
+    if (options.walkable) walkable.push(mesh);
+    return mesh;
+  };
+  Object.assign(box, { __root: root });
+
+  return box;
+}
+
+// The partner GLB has baked rooms and props but no independently usable game nodes.
+export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
+  const box = createBox(root, [], []);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x433326, roughness: 0.89 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x565d5b, roughness: 0.55 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xddac61, emissive: 0x442509 });
+  const materials = { wood, darkWood: wood, metal, brass };
+  const floor = -4.5;
+  const spawn = new THREE.Vector3(-17.6, floor + 1.65, -3.55);
+  root.userData.playerSpawnPosition = spawn;
+  root.userData.checkpoints = { bedroom: spawn.clone(), storage: new THREE.Vector3(0, 6.39, 4.1) };
+  root.userData.floorHeights = [floor, 0, 1.27, 4.74];
+  root.userData.roomBounds = {
+    'Storage Room': { minX: -2.8, maxX: 2.8, minZ: 3.48, maxZ: 6.4, minY: 4.74, maxY: 7.75 },
+  };
+
+  // Keep save and puzzle IDs stable while presenting the first door as a cell gate.
+  const gate = addDoor(root, box, 'Bedroom Door', -17.61, floor, -1.3, materials, 0);
+  gate.userData.isBedroomDoor = gate.userData.locked = true;
+  addKeypad(root, -17.61, floor + 1.56, -1.4, materials, Math.PI);
+  const keypad = root.getObjectByName('Keypad')!;
+  const glow = new THREE.MeshBasicMaterial({ color: 0xb3d8cb });
+  for (let key = 0; key < 12; key++) {
+    const button = box('Keypad button', glow, 0.038, 0.03, 0.01,
+      (key % 3 - 1) * 0.065, 0.065 - Math.floor(key / 3) * 0.061, 0.043, { collision: false });
+    keypad.add(button);
+  }
+  keypad.add(box('Keypad display', glow, 0.17, 0.035, 0.01, 0, 0.137, 0.043, { collision: false }));
+  for (const x of [-19.0, -16.44]) {
+    const bars = box('Fixed cell bars', metal, 1.34, 3.6, 0.07, x, floor + 1.8, -1.3);
+    bars.visible = false;
+  }
+  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -19.265, -2.96, -2.5, brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -19.265, -2.96, -3.55, brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -19.265, -2.96, -4.6, brass, Math.PI / 2);
+  box('Cell shelf', wood, 0.52, 0.09, 1.45, -16.16, -3.54, -2.86);
+  // The archive crate top is y=5.884 and the landing chair cushion is y=5.266.
+  addClue(root, 'Caretaker ledger', 'POWER FAILURE', 'Fuse locked in east archive.\nFind the key by the red chair.', -2.3, 2.81, 6.477, brass, Math.PI);
+  const fuse = new THREE.Group();
+  fuse.name = 'Fuse';
+  fuse.position.set(14.226, 5.943, 3.55);
+  const ceramic = new THREE.MeshStandardMaterial({color: 0xe1d4b9, emissive: 0x332511});
+  for (const offset of [-0.132, 0, 0.132]) {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.059, 0.059, offset ? 0.064 : 0.21, 16),
+      offset ? brass : ceramic);
+    body.position.x = offset;
+    body.rotation.z = Math.PI / 2;
+    fuse.add(body);
+  }
+  root.add(fuse);
+  const key = new THREE.Group();
+  key.name = 'Master Key';
+  key.position.set(2.1, 5.284, 5.38);
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.067, 0.017, 8, 24), brass);
+  bow.position.x = -0.127;
+  bow.rotation.x = Math.PI / 2;
+  key.add(bow);
+  const detail = (parent: THREE.Object3D, material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) =>
+    parent.add(box(parent.name + ' detail', material, w, h, d, x, y, z, { collision: false }));
+  detail(key, brass, 0.25, 0.035, 0.035, 0.06, 0, 0);
+  for (const x of [0.108, 0.163]) detail(key, brass, 0.031, 0.03, 0.075, x, 0, -0.035);
+  key.rotation.y = -0.3;
+  root.add(key);
+  addObjective(box, 'Fuse Panel', 1.65, 2.75, 6.39, metal, 0.64, 0.9, 0.2);
+  const panel = root.getObjectByName('Fuse Panel')!;
+  detail(panel, wood, 0.46, 0.52, 0.025, 0, 0, -0.11);
+  for (const x of [-0.132, 0, 0.132]) detail(panel, ceramic, 0.053, 0.29, 0.045, x, 0, -0.14);
+  detail(panel, new THREE.MeshBasicMaterial({ color: 0xe95b36 }), 0.1, 0.045, 0.028, 0, 0.34, -0.11);
+  panel.children[panel.children.length - 1].name = 'Panel indicator';
+  // The boundary follows the four brick walls, leaving the iron gate operable.
+  for (const [x,z,w,d] of [[0,-34,104,0.68],[-52,0,0.68,68],[52,0,0.68,68],
+    [-27.75,34,48.5,0.68],[27.75,34,48.5,0.68]]) {
+    box('Estate perimeter', metal,w,2.7,d,x,1.35,z).visible = false;
+  }
+  for (const x of [-20.05,-15.95]) {
+    box('Prison stair parapet', metal,0.5,6,7.9,x,-1.7,9.75).visible = false;
+  }
+  for (const x of [-1.916, 1.916]) {
+    box('Landing guard', metal,0.11,1,3.7,x,5.24,0.05).visible = false;
+  }
+  for (const z of [-1.8,1.91]) {
+    box('Landing guard', metal,3.84,1,0.11,0,5.24,z).visible = false;
+  }
+  for (const [name, x, y, z, exitX] of [
+    ['Bedroom Wardrobe', -16.5, floor, -5.32, -17.4],
+    ['Hallway Cabinet', -4.62, 1.269, 4.36, -3.52],
+    ['Storage Cover', -2.45, 4.74, 3.6, -1.25],
+  ] as const) {
+    addHideSpot(root, box, name, x, y, z, materials);
+    root.getObjectByName(name)!.userData.hideExitPosition = new THREE.Vector3(exitX, y + 1.65, name === 'Bedroom Wardrobe' ? -4.66 : z);
+  }
+  return [gate];
 }

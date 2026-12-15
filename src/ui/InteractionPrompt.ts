@@ -10,9 +10,11 @@ export class InteractionPrompt {
     document.body.append(this.element);
   }
 
-  update(target: InteractionTarget | undefined): void {
-    this.element.hidden = !target;
-    this.element.textContent = target?.interactable.prompt ?? '';
+  update(target: InteractionTarget | undefined, hiding = false): void {
+    const prompt = hiding ? 'Press E to leave hiding' : target?.interactable.prompt ?? '';
+    if (this.element.textContent === prompt) return;
+    this.element.hidden = !prompt;
+    this.element.textContent = prompt;
   }
 
   dispose(): void {

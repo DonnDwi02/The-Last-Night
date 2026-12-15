@@ -14,6 +14,9 @@ export interface Vector3Save {
 }
 
 export interface GameSaveData {
+  readonly activeSlot?: number;
+  readonly openedRooms?: readonly string[];
+  readonly layout?: 'prison';
   readonly version: typeof GAME_SAVE_VERSION;
   readonly savedAt: number;
   readonly player: {
@@ -72,7 +75,7 @@ function isFiniteNumber(value: unknown): value is number {
 function isVector(value: unknown): value is Vector3Save {
   if (!isRecord(value)) return false;
   return isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z) &&
-    Math.abs(value.x) <= 20 && value.y >= -2 && value.y <= 20 && Math.abs(value.z) <= 30;
+    Math.abs(value.x) <= 55 && value.y >= -9 && value.y <= 20 && Math.abs(value.z) <= 35;
 }
 
 /** Validate and copy plain JSON data before any runtime state is mutated. */
@@ -80,6 +83,10 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
   if (!isRecord(value) || value.version !== GAME_SAVE_VERSION || !isFiniteNumber(value.savedAt)) {
     return undefined;
   }
+  if (value.activeSlot !== undefined && (!Number.isInteger(value.activeSlot) ||
+      (value.activeSlot as number) < 0 || (value.activeSlot as number) > 3)) return undefined;
+  if (value.openedRooms !== undefined && (!Array.isArray(value.openedRooms) ||
+      value.openedRooms.length > 32 || value.openedRooms.some(n => typeof n !== 'string' || n.length > 64))) return undefined;
   if (!isRecord(value.player) ||
       (value.player.position !== null && !isVector(value.player.position)) ||
       !isFiniteNumber(value.player.pitch) || Math.abs(value.player.pitch) > Math.PI / 2 + 0.1 ||
@@ -120,6 +127,9 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
+    ...(value.openedRooms ? { openedRooms: [...value.openedRooms] } : {}),
+    ...(value.layout === 'prison' ? { layout: 'prison' as const } : {}),
     savedAt: value.savedAt,
     player: {
       position: value.player.position === null ? null : {

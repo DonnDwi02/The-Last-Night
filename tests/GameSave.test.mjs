@@ -118,3 +118,29 @@ test('New Game clearing removes the old save; unavailable storage is handled', (
   assert.equal(unavailable.save(validSave()), false);
   assert.equal(unavailable.clear(), false);
 });
+
+test('prison save keeps the layout and underground eye position', () => {
+  const save = validSave({
+    layout: 'prison',
+    player: { position: { x: -17.6, y: -2.85, z: -3.55 }, pitch: 0, yaw: Math.PI },
+    checkpoint: 'bedroom',
+  });
+  assert.deepEqual(validateGameSave(save), save);
+});
+
+test('opened rooms survive a prison save and malformed lists fail safely', () => {
+  const save = validSave({layout:'prison', openedRooms:['L2 Primary bedroom','L1 Kitchen'],
+    player:{position:{x:0,y:1.7,z:32.6},yaw:0,pitch:0}});
+  assert.deepEqual(validateGameSave(save), save);
+  assert.equal(validateGameSave({...save, openedRooms:[1]}), undefined);
+});
+
+test('four-slot inventory preserves selection and accepts older saves without selection', () => {
+  const inventory = ['Flashlight', 'Stun Device', 'Master Key', 'Fuse'];
+  assert.equal(validateGameSave(validSave({ inventory, activeSlot: 3 })).activeSlot, 3);
+  assert.equal(validateGameSave(validSave()).activeSlot, undefined);
+  for (const activeSlot of [-1, 4, 0.5, '2']) {
+    assert.equal(validateGameSave(validSave({ activeSlot })), undefined);
+  }
+  assert.equal(validateGameSave(validSave({ inventory: [...inventory, 'Fuse'] })), undefined);
+});

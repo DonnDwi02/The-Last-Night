@@ -10,15 +10,36 @@ export class Controls {
   private interactPressed = false;
   private flashlightPressed = false;
   private stunPressed = false;
+  private slotPressed?: number;
 
-  private readonly handleCanvasClick = (): void => {
-    if (!this.pointerLock.isLocked) {
+  private lockOrigin?: { x: number; y: number };
+
+  // Some browsers send a synthetic move back to (0, 0) on pointer capture.
+  // Ignore only that initial warp, leaving real mouse movement untouched.
+  private readonly handleFirstMove = (event: MouseEvent): void => {
+    if (!this.pointerLock.isLocked || !this.lockOrigin) return;
+    const { x, y } = this.lockOrigin;
+    this.lockOrigin = undefined;
+    if (event.movementX === -x && event.movementY === -y &&
+        Math.hypot(x, y) > 50) {
+      event.stopImmediatePropagation();
+    }
+  };
+
+  private readonly handleCanvasClick = (event: MouseEvent): void => {
+    if (!this.gameplayInputLocked && !this.pointerLock.isLocked) {
+      this.lockOrigin = { x: event.clientX, y: event.clientY };
       this.pointerLock.lock();
     }
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (this.gameplayInputLocked) {
+      return;
+    }
+
+    if (/^Digit[1-4]$/.test(event.code)) {
+      if (!event.repeat) this.slotPressed = Number(event.code.slice(-1)) - 1;
       return;
     }
 
@@ -57,7 +78,11 @@ export class Controls {
     this.canvas = canvas;
     this.canvas.title =
       'Click to control the camera. WASD move, Shift sprint, C crouch, E interact, Esc release mouse.';
+    document.addEventListener('mousemove', this.handleFirstMove, true);
     this.pointerLock = new PointerLockControls(camera, this.canvas);
+    this.pointerLock.minPolarAngle = 0.01;
+    this.pointerLock.maxPolarAngle = Math.PI - 0.01;
+    this.pointerLock.addEventListener('unlock', this.handleBlur);
     this.canvas.addEventListener('click', this.handleCanvasClick);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -91,6 +116,12 @@ export class Controls {
     return !this.gameplayInputLocked && this.pressedKeys.has('KeyC');
   }
 
+  consumeSlot(): number | undefined {
+    const slot = this.slotPressed;
+    this.slotPressed = undefined;
+    return slot;
+  }
+
   consumeInteractPressed(): boolean {
     const wasPressed = this.interactPressed && !this.gameplayInputLocked;
     this.interactPressed = false;
@@ -111,6 +142,7 @@ export class Controls {
 
   setGameplayInputLocked(locked: boolean): void {
     this.gameplayInputLocked = locked;
+    this.slotPressed = undefined;
     this.interactPressed = false;
     this.flashlightPressed = false;
     this.stunPressed = false;
@@ -124,7 +156,9 @@ export class Controls {
     if (this.pointerLock.isLocked) {
       this.pointerLock.unlock();
     }
+    this.pointerLock.removeEventListener('unlock', this.handleBlur);
     this.pointerLock.dispose();
+    document.removeEventListener('mousemove', this.handleFirstMove, true);
     this.canvas.removeEventListener('click', this.handleCanvasClick);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

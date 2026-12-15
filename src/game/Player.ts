@@ -22,6 +22,7 @@ export class Player {
   private readonly displacement = new THREE.Vector3();
   private readonly downRay = new THREE.Raycaster();
   private walkableSurfaces: THREE.Mesh[] = [];
+  private stairSteps: THREE.Mesh[] = [];
   private verticalVelocity = 0;
   private previousCrouching = false;
 
@@ -31,6 +32,8 @@ export class Player {
     collision: CollisionSystem,
   ) {
     this.camera = camera;
+    // PointerLockControls composes world yaw before local pitch.
+    this.camera.rotation.reorder('YXZ');
     this.controls = controls;
     this.collision = collision;
 
@@ -38,6 +41,15 @@ export class Player {
       GAME_CONFIG.camera.initialPosition.x,
       GAME_CONFIG.camera.initialPosition.y,
       GAME_CONFIG.camera.initialPosition.z,
+    );
+  }
+
+  setView(yaw: number, pitch = 0): void {
+    const limit = Math.PI / 2 - 0.01;
+    this.camera.rotation.set(
+      THREE.MathUtils.clamp(pitch, -limit, limit),
+      THREE.MathUtils.euclideanModulo(yaw + Math.PI, Math.PI * 2) - Math.PI,
+      0, 'YXZ',
     );
   }
 
@@ -72,12 +84,10 @@ export class Player {
     const distance = speed * deltaTime;
 
     this.camera.updateMatrixWorld();
-    this.forward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    this.forward.y = 0;
-    this.forward.normalize();
-    this.right.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    this.right.y = 0;
-    this.right.normalize();
+    // Walking stays horizontal even when the player looks nearly straight down.
+    const yaw = this.camera.rotation.y;
+    this.forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    this.right.set(-this.forward.z, 0, this.forward.x);
     this.displacement
       .copy(this.forward)
       .multiplyScalar(this.movement.y)
@@ -108,6 +118,8 @@ export class Player {
 
   setWalkableSurfaces(surfaces: readonly THREE.Mesh[]): void {
     this.walkableSurfaces = [...surfaces];
+    this.stairSteps = this.walkableSurfaces.filter(surface =>
+      /^Floor \d+ to \d+ stair \d+$/.test(surface.name));
     this.walkableSurfaces.forEach((surface) => {
       if (
         /staircase .* step|broad entrance stair|runtime staircase|runtime yard/i.test(
@@ -157,7 +169,7 @@ export class Player {
       });
 
     const horizontalLength = Math.hypot(movement.x, movement.z);
-    if (horizontalLength > 1e-5) {
+    if (this.stairSteps.length && horizontalLength > 1e-5) {
       const probeX = this.camera.position.x + movement.x / horizontalLength * STAIR_STEP_PROBE_DISTANCE;
       const probeZ = this.camera.position.z + movement.z / horizontalLength * STAIR_STEP_PROBE_DISTANCE;
       this.downRay.set(
@@ -165,9 +177,9 @@ export class Player {
         new THREE.Vector3(0, -1, 0),
       );
       const stairHit = this.downRay
-        .intersectObjects(this.walkableSurfaces, false)
+        .intersectObjects(this.stairSteps, false)
         .find((hit) => {
-          if (!hit.face || !/^Floor \d+ to \d+ stair \d+$/.test(hit.object.name)) return false;
+          if (!hit.face) return false;
           const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
           return normal.y > 0.65 &&
             hit.point.y >= currentFloor - MAX_FALL_SNAP &&

@@ -1,0 +1,91 @@
+// Quiet detuned drone with a slow breath. Audio starts only on player input.
+export class Ambience {
+  private context?: AudioContext;
+  private volume?: GainNode;
+  private target = 0;
+  private pulse?: OscillatorNode;
+
+  start = (): void => {
+    if (!window.AudioContext) return;
+    if (!this.context) {
+      const ctx = this.context = new AudioContext();
+      const master = this.volume = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      const bus = ctx.createGain();
+      bus.gain.value = 0.7;
+      bus.connect(master);
+      const tone = (frequency: number, level: number, output: AudioNode | AudioParam) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = frequency;
+        gain.gain.value = level;
+        osc.connect(gain);
+        if (output instanceof AudioParam) gain.connect(output);
+        else gain.connect(output);
+        osc.start();
+      };
+      tone(56, 0.52, bus);
+      tone(56.42, 0.38, bus);
+      tone(83.6, 0.25, bus);
+      tone(169.1, 0.08, bus);
+      this.pulse = ctx.createOscillator();
+      const tremor = ctx.createGain();
+      tremor.gain.value = 0.27;
+      this.pulse.frequency.value = 0.093;
+      this.pulse.connect(tremor).connect(bus.gain);
+      this.pulse.start();
+    }
+    if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
+  };
+
+  knock(): void {
+    const ctx = this.context;
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    for (const delay of [0.18, 0.47, 1.16]) {
+      const start = ctx.currentTime + delay;
+      const sound = ctx.createOscillator();
+      const gain = ctx.createGain();
+      sound.frequency.setValueAtTime(183, start);
+      sound.frequency.exponentialRampToValueAtTime(63, start + 0.14);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.115, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
+      sound.connect(gain).connect(ctx.destination);
+      sound.start(start);
+      sound.stop(start + 0.33);
+    }
+  }
+
+  playLatch(): void {
+    const ctx = this.context;
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    // Two short transients for the bolt releasing and striking the frame.
+    for (const [offset, frequency] of [[0, 740], [0.085, 195]]) {
+      const start = ctx.currentTime + offset;
+      const bolt = ctx.createOscillator();
+      const gain = ctx.createGain();
+      bolt.type = 'triangle';
+      bolt.frequency.setValueAtTime(frequency, start);
+      bolt.frequency.exponentialRampToValueAtTime(frequency / 3, start + 0.07);
+      gain.gain.setValueAtTime(0.075, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
+      bolt.connect(gain).connect(ctx.destination);
+      bolt.start(start);
+      bolt.stop(start + 0.13);
+    }
+  }
+
+  update(underground: boolean, silent: boolean, proximity = 0): void {
+    const threat = Math.round(proximity * 20) / 20;
+    const next = silent ? 0 : (underground ? 0.078 : 0.042) + threat * 0.055;
+    if (!this.context || !this.volume || this.target === next) return;
+    this.target = next;
+    this.pulse?.frequency.setTargetAtTime(0.093 + 1.7 * threat, this.context.currentTime, 0.24);
+    this.volume.gain.setTargetAtTime(next, this.context.currentTime, silent ? 0.06 : 0.8);
+  }
+
+  dispose(): void {
+    void this.context?.close();
+  }
+}

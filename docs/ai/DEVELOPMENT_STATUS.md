@@ -1,6 +1,39 @@
 # Development Status — The Last Night
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
+
+## Current — archive puzzle and Escape QA, 2026-12-15
+
+[Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)
+
+- B1 prison → 8714 → courtyard → L1 → red chair on L2 landing → Master Key → upper east study → locked archive → Fuse on crate → L1 panel → courtyard gate. Kitchen optional. Both archive entrances require the existing key from outside. Earlier saves keep collected items. D4 and its B2 branch are disabled at runtime. Artist GLB unchanged.
+- 25 hinged room doors with moving collision, relocated L1 hiding cabinet, four slots with persisted selection, adjusted flashlight, proximity-based lamp dips and audio, loading preview from WebGL. The cell gate and ending still use one-shot interactions.
+- Chromium reached Escape with all four items and three lives, including denial before collecting the key, opening and closing the study, same-page Save/Load and two Ghost warnings. Assisted aiming, simulated pointer lock, fixed steps and skipped intermediate renders. Separate position tests confirmed B2 fallback and L1 locker entry, exit and movement. See report for interrupted attempts and coverage.
+- Verified with `npm run build`, `npm test` (9 files passed), and `git diff --check`. Vite still warns about the main bundle exceeding 500 kB.
+- Next run `npm run dev` and record manual Escape via the other archive entrance with a chase and a reload. Full prop clearance, audio balance and target hardware performance remain UNKNOWN. Release awaits Director review.
+
+## Previous — mansion access and Escape, 2026-12-15
+
+- [Audit, evidence and verification](MANSION_ACCESS_QA.md) · [Roadmap](ROADMAP.md). Active GLB unchanged. Corrected clue frames, handheld pickups, bathroom cabinet and collision filters. Removed runtime yard door. Main Exit Door now binds the artist's iron gate at z 34. Added 25 sliding doors and saved open state. Archive requires Master Key from outside and is optional. Kitchen remains optional. Master Key is on the L2 red chair. Fuse is beside the L1 console plant.
+- Build, 9 test files and diff check passed. Chromium completed two automated Escape runs, including one page reload at CP2. Assisted camera, simulated pointer lock and skipped intermediate rendering limit these results. Separate WebGL captures show the new objects and door states. No release certification.
+- Changed src/core/Game.ts, src/systems/{Ambience,Collision,GameSave,GhostAI,Interaction}.ts, src/world/{MansionAccess,MansionAtmosphere,MansionInteriorBuilder,MansionModelLoader,Scene}.ts, tests/{CollisionSystem,GameSave,GameplayBlockerRegression,Interaction,Prison,StairTraversal}.test.mjs, MANSION_ACCESS_QA, screenshots/access, ROADMAP, HANDOFF and DEVELOPMENT_STATUS. No commit.
+- Next run `npm run dev` and record a manual key-first Escape including side rooms, archive, Ghost chase and reload. B2, thin decorative meshes, rail edges, audio quality and device FPS remain open. Verify with `npm run build`, `npm test` and `git diff --check`.
+
+## Previous — Play Mode camera and gameplay audit
+
+See [audit and before/after evidence](PLAY_MODE_AUDIT.md) and [roadmap](ROADMAP.md). Pre-load mouse input could leave roll in the XYZ camera after spawn and invalidate pitch on Save. Player now uses YXZ, resets the full view and moves by yaw. Also updated pointer capture, recovery below the map, Ghost pursuit and hiding, lamp transitions, latch audio and UI.
+
+Build, 9 test files and diff check passed. Chromium with normal frames and automated input reached the corridor from the cell via 8714. Assisted tests covered Save/Load in-page, three hiding places and respawn. Full Escape, rapid mouse recapture, B2, side collisions, real chase, audio and device performance remain open. Next run `npm run dev` and record the complete route from spawn via B1 crossing to the courtyard, L1, L2 and Escape, then repeat with reload. Verify using `npm run build`, `npm test` and `git diff --check`.
+
+Changed in this audit — src/core/Game.ts, src/game/{Player,Controls}.ts, src/systems/{GhostAI,Ambience}.ts, src/world/MansionAtmosphere.ts, src/ui/InteractionPrompt.ts, src/style.css, tests/{GameplayBlockerRegression,StairTraversal,Prison}.test.mjs, PLAY_MODE_AUDIT, ROADMAP, HANDOFF, DEVELOPMENT_STATUS and screenshots/upright. Existing uncommitted prison integration retained. No GLB or GDD changes. No commit.
+
+## Previous project phase — prison start and atmosphere
+
+- Partner GLB active. MC starts in a B1 cell. Local flicker, fog, cold moonlight, Web Audio and progression bindings implemented. Placement remains provisional pending artist and Director review.
+- Build, 9 test files and diff check passed. Chromium evidence covers assisted views, flashlight, keypad, same-page Save/Load and Escape. Full manual playthrough, chase, all optional spaces and subjective audio quality remain UNKNOWN.
+- See [integration and QA report](TASK16_1_GAMEPLAY_REFINEMENT_REPORT.md) and [current roadmap](ROADMAP.md). Next, record an unassisted run from the cell to the courtyard and mansion.
+
+## Historical status through TASK 16
 
 ## TASK 16 — Critical Gameplay Blocker Investigation & Fix
 
@@ -25,7 +58,7 @@ Last updated: 2026-12-14
 - No source, asset, collision, movement, or gameplay changes were made. No commit was created. Build and tests were not run because this task changed documentation only; `git diff --check` passes.
 - **Next:** when the final file is delivered, add it separately from the legacy GLB and measure hierarchy, transforms, bounds, floor elevations, openings, and marker completeness before selecting an integration strategy.
 
-## Overall project phase
+## Project phase at TASK 16
 
 TASK 16 source blockers addressed and automated checks pass; final MVP status remains **NOT PLAYABLE / not certified** from TASK 13 until browser playthrough and final-mansion integration. Actual flashlight render, visual stair access, normal browser controls, campaign, and final teammate mansion remain unverified.
 

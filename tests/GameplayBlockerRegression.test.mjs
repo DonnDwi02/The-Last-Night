@@ -30,12 +30,9 @@ const collisionUrl = await compile('../src/systems/Collision.ts', [
 const puzzleUrl = await compile('../src/systems/Puzzle.ts');
 const keypadUrl = await compile('../src/ui/KeypadUI.ts', [['../systems/Puzzle', puzzleUrl]]);
 const flashlightUrl = await compile('../src/game/FlashlightRig.ts', [['three', threeUrl]]);
-const pointerLockStubUrl = `data:text/javascript;base64,${Buffer.from(
-  'export class PointerLockControls { constructor(camera, domElement) { this.camera = camera; this.domElement = domElement; this.isLocked = false; } lock() { this.isLocked = true; } unlock() { this.isLocked = false; } dispose() {} }',
-).toString('base64')}`;
 const controlsUrl = await compile('../src/game/Controls.ts', [
   ['three', threeUrl],
-  ['three/addons/controls/PointerLockControls.js', pointerLockStubUrl],
+  ['three/addons/controls/PointerLockControls.js', import.meta.resolve('three/addons/controls/PointerLockControls.js')],
 ]);
 const [{ buildMansionInterior }, { CollisionSystem }, { PuzzleSystem }, { KeypadUI }, { FlashlightRig }, { Controls }, THREE] =
   await Promise.all([
@@ -49,7 +46,7 @@ const installCanvasStub = () => {
       height: 0,
       getContext: () => ({
         fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', font: '',
-        fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+        fillRect() {}, arc() {}, fill() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
       }),
     }),
   };
@@ -66,7 +63,14 @@ test('flashlight pickup reveals a held model and F-toggle controls a scene-reach
 
   rig.setOwned(true);
   assert.equal(rig.model.visible, true);
-  assert.equal(rig.model.rotation.x, 0, 'flashlight body points along the camera forward axis');
+  const bounds = new THREE.Box3().setFromObject(rig.model);
+  assert.ok(bounds.max.z < -.055 && Math.hypot(bounds.max.x,bounds.min.z) < .24);
+  assert.ok(rig.light.position.z < bounds.min.z && rig.light.position.length() < .24);
+  camera.rotation.set(.28, 1.1, 0, 'YXZ');
+  scene.updateMatrixWorld(true);
+  const focus = rig.light.target.getWorldPosition(new THREE.Vector3());
+  assert.ok(focus.distanceTo(camera.localToWorld(new THREE.Vector3(0,0,-4))) < 1e-6);
+  assert.ok(rig.model.position.x > 0 && rig.model.position.y < 0);
   assert.equal(rig.light.castShadow, false, 'avoid a costly moving spotlight shadow map');
   assert.equal(rig.toggle(), true);
   assert.equal(rig.light.visible, true);
@@ -84,7 +88,8 @@ test('Controls delivers a single F press and clears it while gameplay input is l
     addEventListener: (type, callback) => windowHandlers.set(type, callback),
     removeEventListener: (type) => windowHandlers.delete(type),
   };
-  const canvas = { title: '', addEventListener() {}, removeEventListener() {} };
+  globalThis.document = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), { ownerDocument: document });
   const controls = new Controls(new THREE.PerspectiveCamera(), canvas);
   const dispatch = (repeat = false) => windowHandlers.get('keydown')({
     code: 'KeyF', repeat, preventDefault() {},
@@ -95,7 +100,12 @@ test('Controls delivers a single F press and clears it while gameplay input is l
   dispatch(true);
   assert.equal(controls.consumeFlashlightPressed(), false);
   dispatch();
+  windowHandlers.get('keydown')({code:'Digit4'});
+  assert.equal(controls.consumeSlot(), 3);
+  assert.equal(controls.consumeSlot(), undefined);
   controls.setGameplayInputLocked(true);
+  windowHandlers.get('keydown')({code:'Digit1'});
+  assert.equal(controls.consumeSlot(), undefined);
   assert.equal(controls.consumeFlashlightPressed(), false);
   controls.dispose();
 });
@@ -177,4 +187,37 @@ test('correct keypad code opens the door and releases gameplay input synchronous
   assert.equal(body.children[0].hidden, true);
   assert.ok(responseTime < 25, `synchronous keypad response took ${responseTime.toFixed(2)} ms`);
   keypad.dispose();
+});
+
+test('pointer capture ignores a synthetic origin jump and clears motion on unlock', () => {
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), {
+    ownerDocument: document,
+    requestPointerLock() {
+      document.pointerLockElement = canvas;
+      document.dispatchEvent(new Event('pointerlockchange'));
+    },
+  });
+  document.exitPointerLock = () => {
+    document.pointerLockElement = null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  };
+  const camera = new THREE.PerspectiveCamera();
+  camera.rotation.set(0, Math.PI, 0, 'YXZ');
+  const controls = new Controls(camera, canvas);
+  canvas.dispatchEvent(Object.assign(new Event('click'), { clientX: 450, clientY: 265 }));
+  const move = (movementX, movementY) =>
+    document.dispatchEvent(Object.assign(new Event('mousemove'), { movementX, movementY }));
+  const initial = camera.quaternion.clone();
+  move(-450, -265);
+  assert.ok(camera.quaternion.angleTo(initial) < 1e-7);
+  move(55, 35);
+  assert.ok(camera.quaternion.angleTo(initial) > 0.1);
+  assert.ok(Math.abs(camera.rotation.z) < 1e-8);
+  window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
+  assert.equal(controls.forwardAxis, 1);
+  document.exitPointerLock();
+  assert.equal(controls.forwardAxis, 0);
+  controls.dispose();
 });

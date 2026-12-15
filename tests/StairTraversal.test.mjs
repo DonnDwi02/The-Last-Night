@@ -50,7 +50,7 @@ const installCanvasStub = () => {
       height: 0,
       getContext: () => ({
         fillStyle: '', strokeStyle: '', lineWidth: 0, textAlign: '', font: '',
-        fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+        fillRect() {}, arc() {}, fill() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
       }),
     }),
   };
@@ -151,7 +151,7 @@ test('Bedroom A routes through the mansion stair connections from Floor 1 to Flo
   collision.removeDoorFromModelCollision(bedroomDoor);
 
   const camera = new THREE.PerspectiveCamera();
-  camera.position.set(-3.55, 4.75, -2.65);
+  camera.position.copy(mansion.userData.playerSpawnPosition);
   const controls = {
     isLocked: true,
     forwardAxis: 0,
@@ -160,7 +160,7 @@ test('Bedroom A routes through the mansion stair connections from Floor 1 to Flo
     crouching: false,
   };
   const player = new Player(camera, controls, collision);
-  camera.position.set(-3.55, 4.75, -2.65);
+  camera.position.copy(mansion.userData.playerSpawnPosition);
   player.setWalkableSurfaces(interior.walkableSurfaces);
 
   const moveTo = (x, z, label) => {
@@ -183,7 +183,6 @@ test('Bedroom A routes through the mansion stair connections from Floor 1 to Flo
 
   moveTo(-3.55, -3.35, 'Bedroom A door approach');
   moveTo(-0.75, -3.35, 'Bedroom A doorway');
-  moveTo(1.9, -3.35, 'hallway east passage');
   const visibleTreads = mansion.children
     .flatMap((child) => child.children)
     .filter((object) => /^Floor \d to \d stair \d+$/.test(object.name) &&
@@ -208,20 +207,21 @@ test('Bedroom A routes through the mansion stair connections from Floor 1 to Flo
   };
   climbToFloor(5.55, 'Floor 2 to Floor 3 stair');
   moveTo(2.0, -1.9, 'Floor 3 north stair screen opening');
-  moveTo(2.0, -3.4, 'Floor 3 hall route to Bedroom D opening');
-  moveTo(1.0, -3.4, 'Floor 3 Bedroom D hallway opening');
+  moveTo(1.92, -0.9, 'around the end of the Master Bedroom partition');
+  moveTo(1.0, -0.9, 'Floor 3 hall');
   moveTo(1.0, 3.25, 'Floor 3 hall route around Bedroom E wall');
   moveTo(3.0, 3.25, 'Floor 3 south stair screen opening');
   climbToFloor(8.0, 'Floor 3 to Floor 4 stair');
 
   // The reverse north landing access returns from Floor 2 to Floor 1.
-  camera.position.set(-3.55, 4.75, -2.65);
+  camera.position.copy(mansion.userData.playerSpawnPosition);
   camera.rotation.set(0, 0, 0);
   player.resetMotion();
   moveTo(-3.55, -3.35, 'Bedroom A door approach');
   moveTo(-0.75, -3.35, 'Bedroom A doorway');
-  moveTo(1.9, -3.35, 'hallway east passage');
-  moveTo(1.9, -1.9, 'north landing approach');
+  moveTo(0.8, -0.9, 'central hallway');
+  moveTo(1.94, -0.9, 'around the end of the Bedroom B partition');
+  moveTo(1.94, -1.9, 'north landing approach');
   moveTo(2.8, -1.9, 'north stair screen opening');
   moveTo(3.35, -1.4, 'upper stair landing');
   camera.lookAt(camera.position.x, camera.position.y, camera.position.z + 1);
@@ -233,4 +233,33 @@ test('Bedroom A routes through the mansion stair connections from Floor 1 to Flo
   assert.ok(camera.position.z > 3.65, `descent stalled at ${camera.position.toArray()}`);
   assert.ok(Math.abs(camera.position.y - 2.3) < 0.04,
     `did not arrive on Floor 1: ${camera.position.toArray()}`);
+});
+
+test('first-person view clears pre-spawn roll, preserves yaw and moves horizontally at steep pitch', () => {
+  const camera = new THREE.PerspectiveCamera();
+  const controls = { isLocked: true, forwardAxis: 1, rightAxis: 0 };
+  const player = new Player(camera, controls, new CollisionSystem(false));
+  camera.rotation.set(0.69, 1.1, -0.605, 'XYZ');
+  player.setView(Math.PI);
+  assert.equal(camera.rotation.order, 'YXZ');
+  assert.equal(camera.rotation.x, 0);
+  assert.equal(camera.rotation.z, 0);
+  assert.ok(camera.getWorldDirection(new THREE.Vector3()).z > 0.999);
+  for (const yaw of [Math.PI, -2.7, -0.64, 0, 1.5, 2.8]) {
+    for (const pitch of [-Math.PI / 2, -0.35, 0.7, Math.PI / 2]) {
+      player.setView(yaw, pitch);
+      const orientation = camera.quaternion.clone();
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(orientation);
+      assert.ok(Math.abs(right.y) < 1e-8);
+      assert.ok(new THREE.Vector3(0, 1, 0).applyQuaternion(orientation).y > 0);
+      const saved = camera.rotation.clone();
+      player.setView(0);
+      player.setView(saved.y, saved.x);
+      assert.ok(orientation.angleTo(camera.quaternion) < 1e-6);
+      const start = camera.position.clone();
+      player.update(0.1);
+      const delta = camera.position.clone().sub(start);
+      assert.ok(delta.distanceTo(new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(0.3)) < 1e-6);
+    }
+  }
 });
