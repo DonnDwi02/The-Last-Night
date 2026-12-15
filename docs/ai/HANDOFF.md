@@ -2,6 +2,21 @@
 
 Last reviewed: 2026-12-15
 
+## In progress — drop selected inventory item, 2026-12-15
+
+- Added a drop action for the selected hotbar item: `G` on keyboard and right-stick click (`R3`) on a standard gamepad. The item moves to a validated walkable spot in front of the player, leaves inventory, and remains available through the existing `E` pickup interaction. Installed Fuse cannot be dropped; flashlight ownership is disabled while dropped; Stun Device charges are retained across a drop and pickup.
+- Resolved leftover conflict markers found after fast-forwarding the branch to `972c68c`: kept the existing single-Ghost keypad behavior and reset gamepad keypad hints on close. Removed unused local assignments in `GhostAI` while retaining all three yard navigation nodes and their connections so TypeScript build can complete.
+- Changed: `src/core/Game.ts`, `src/game/Controls.ts`, `src/ui/KeypadUI.ts`, `src/systems/GhostAI.ts`, and this handoff. Commit `e322ed8` (`menambahkan mekanik drop item`) is pushed to `origin/mekanik/game`; PR [#29](https://github.com/DonnDwi02/The-Last-Night/pull/29) targets `main`.
+- Verified: VS Code diagnostics report no errors in the four changed source files; `npm run build` passes with Vite's existing >500 kB bundle advisory; `git diff --check` passes. Automated tests and live browser/gamepad gameplay were not run, so visual placement and drop/load persistence behavior remain unverified.
+- Next: manually collect and drop each item, verify pickup, flashlight toggle and Stun Device charges, and confirm the installed Fuse stays fixed. Decide whether dropped-item locations should be serialized in saves.
+
+## GitHub sync — 2026-12-15
+
+- Pulled `origin/mekanik/game` with `git pull --ff-only`; checkout is at `ec2ec5a` (`Merge branch 'main' into mekanik/game`) and is aligned with the remote. Working tree was clean after the pull, before this handoff update.
+- GitHub added `public/assets/models/files/child_slendrina.glb` and `public/assets/models/files/slendrinas_husband_nosferatu.glb`, and updated `src/systems/GhostAI.ts`.
+- The requested `public/assets/audio/README.md` did not change; it still says to place game audio files in that directory. No audio files were included in this update.
+- No build/tests were run for this sync-only task. No unresolved merge or pull issue.
+- Next: continue normal development from the synchronized branch; add audio files separately when available and check whether runtime audio references need updating.
 ## Stash recovery on Develop — 2026-12-15
 
 - Resolved the partial stash application using the stashed GhostAI and restored the two missing GLBs from the same snapshot. Git confirmed that src, model files and this handoff matched the stash before adding this note. No conflicts remain. Stash retained, no commit. Browser checks below remain pending.

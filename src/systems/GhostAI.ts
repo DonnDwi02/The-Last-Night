@@ -418,6 +418,12 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
   }
   const exit = add('main-exit', 0, FLOOR_Y[0], 5.25);
   connect(exit.name, 'hall-south-1');
+  add('yard-path', 0, 0.05, 8.5);
+  add('yard', 0, 0.05, 14);
+  add('yard-gate', 0, 0.05, 20);
+  connect('main-exit', 'yard-path');
+  connect('yard-path', 'yard');
+  connect('yard', 'yard-gate');
   const yardPath = add('yard-path', 0, 0.05, 8.5);
   const yard = add('yard', 0, 0.05, 14);
   const yardGate = add('yard-gate', 0, 0.05, 20);
