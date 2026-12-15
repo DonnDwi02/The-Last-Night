@@ -2,6 +2,14 @@
 
 Last reviewed: 2026-12-15
 
+## In progress — keypad door unlock reliability, 2026-12-15
+
+- Hardened `Game.unlockActiveDoor()` to fall back to the registered locked `Bedroom Door` when the active target reference is absent, update world matrices after hiding the leaf, and clear the matching door collider. Existing keypad success callback, puzzle code, and save format are unchanged.
+- The user reports a correct code not opening the cell door. The supplied screenshot shows the prison keypad, but does not show the success state or console. Root cause is not confirmed against a live run; this is a defensive fix for a possible missing active-door reference.
+- Verification: VS Code diagnostics and `git diff --check` only. Build/tests/runtime reproduction were not run.
+- Changed: `src/core/Game.ts`, this handoff. No commit.
+- Next: run the prison start in browser, enter `8714`, verify leaf disappears and capsule can cross, and inspect console before declaring resolved.
+
 ## Current — archive puzzle and Escape QA, 2026-12-15
 
 [Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)
