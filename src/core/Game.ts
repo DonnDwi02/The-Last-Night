@@ -202,6 +202,7 @@ export class Game {
       this.mainMenu = undefined;
       this.previousFrameTime = 0;
       this.controls.setGameplayInputLocked(false);
+      this.ambience.start();
       this.pad.active = usingPad;
       // Reuse the canvas entry path while the click or key still has user activation.
       if (!usingPad) this.renderer.instance.domElement.click();
@@ -492,6 +493,7 @@ export class Game {
             if (this.opening.has(door)) return;
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
+              this.ambience.playDoor(false);
               return;
             }
             const key = door.userData.key;
@@ -502,7 +504,7 @@ export class Game {
               return;
             }
             this.opening.set(door, { time: 0, open: true });
-            this.ambience.playLatch();
+            this.ambience.playDoor(true);
             if (door.userData.key === 'Master Key') {
               this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
               this.scene.disturbLight();

@@ -2,6 +2,14 @@
 
 Last reviewed: 2026-12-16
 
+## Integrasi sound baru · 16 Desember 2026
+
+- Menghubungkan `Backsound Game The Last Night.mp3` sebagai musik latar berulang, dimulai saat pemain memilih masuk dari Menu Utama agar memenuhi kebijakan autoplay browser. Pemilihan dengan mouse, keyboard, dan gamepad melewati callback masuk yang sama. Musik memakai volume awal 0,28.
+- Menghubungkan `MembukaPintu_SoundEffect.mp3` dan `MenutupPintu-SoundEffect.mp3` pada interaksi membuka/menutup pintu kamar; pintu terkunci tetap memakai feedback ketukan lama. Efek pintu memakai volume 0,55. Langkah kaki, ambience sintetis, ketukan dan latch sintetis yang lain tetap dipertahankan.
+- Berubah: `src/systems/Ambience.ts`, `src/core/Game.ts`, dan handoff ini. Tidak ada perubahan gameplay/progresi. Tidak ada commit.
+- Verifikasi: `npm run build` lulus; Vite memberi advisory chunk JS 745,54 kB (>500 kB). Audio belum didengarkan langsung di browser, jadi keseimbangan volume, kecocokan timing, dan codec/playback pada perangkat sasaran masih UNKNOWN. Tes otomatis tidak dijalankan.
+- Berikutnya: dengarkan backsound dan buka/tutup beberapa pintu pada browser desktop; sesuaikan level jika diperlukan.
+
 ## Menu utama · 16 Desember 2026
 
 - Setelah layar pemuatan asli selesai, dialog Menu Utama memakai gambar mansion yang sama, huruf serif, aksen kuningan dan ornamen kunci. Simulasi menunggu pilihan pemain. Berkas baru `src/ui/MainMenu.ts` dan `src/ui/MainMenu.css`. Integrasi dan tes di `src/main.ts`, `src/core/Game.ts`, `tests/GameplayPause.test.mjs` dan handoff ini. Perubahan terdahulu dipertahankan. Tidak ada perubahan pada cutscene, BGM, SFX atau sistem suara. Tidak ada commit.
