@@ -396,6 +396,15 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
       add(name, x, y, z);
       if (i) connect(path[i - 1][0], name);
     });
+    if (kind === 'child') {
+      // Append the east arm after linking the cells to preserve the first patrol leg.
+      add('vault-junction', 4, -4.48, 0);
+      add('east-hall', 12, -4.48, 0);
+      add('east-end', 20, -4.48, 0, 0.7);
+      connect('east', 'vault-junction');
+      connect('vault-junction', 'east-hall');
+      connect('east-hall', 'east-end');
+    }
     return [...nodes.values()];
   }
 
