@@ -30,6 +30,14 @@ export class GhostAI {
   private route: string[] = [];
   private readonly playerFeet = new THREE.Vector3();
   private lastKnownPosition = new THREE.Vector3();
+  private pace = 1;
+  private searchDuration = 12;
+
+  setDifficulty(level: 'easy' | 'normal' | 'hard'): void {
+    this.pace = { easy: 0.85, normal: 1, hard: 1.15 }[level];
+    this.searchDuration = { easy: 8, normal: 12, hard: 16 }[level];
+  }
+
   private searchTimer = 0;
   private stunTimer = 0;
   private readonly raycaster = new THREE.Raycaster();
@@ -195,7 +203,7 @@ export class GhostAI {
       return { caught: false, alerted: false };
     }
     const distance = this.root.position.distanceTo(this.playerFeet);
-    const seesPlayer = !hidden && distance < (crouching ? 5.2 : 8.5) && (distance < 1.2 || this.withinVisionCone(playerPosition)) && this.hasLineOfSight(playerPosition);
+    const seesPlayer = !hidden && distance < (crouching ? 5.2 : 8.5) * this.pace && (distance < 1.2 || this.withinVisionCone(playerPosition)) && this.hasLineOfSight(playerPosition);
     let alerted = false;
     if (seesPlayer) {
       this.lastKnownPosition.copy(this.playerFeet);
@@ -211,7 +219,7 @@ export class GhostAI {
         this.searchTimer = 0;
         this.transition('SEARCH');
       }
-    } else if (!hidden && sprinting && !crouching && distance < 11 && this.state === 'PATROL') {
+    } else if (!hidden && sprinting && !crouching && distance < 11 * this.pace && this.state === 'PATROL') {
       this.lastKnownPosition.copy(this.playerFeet);
       this.returnTarget = this.nearestWaypoint(this.root.position, false).name;
       this.transition('INVESTIGATE');
@@ -222,7 +230,7 @@ export class GhostAI {
     this.mixer?.update(deltaTime);
     if (this.state === 'SEARCH') {
       this.searchTimer += deltaTime;
-      if (this.searchTimer > 5) {
+      if (this.searchTimer > this.searchDuration) {
         this.searchTimer = 0;
         this.transition('RETURN');
       }
@@ -282,6 +290,7 @@ export class GhostAI {
       }
     }
 
+    speed *= this.pace;
     this.direction.subVectors(destination, this.root.position);
     const remaining = this.direction.length();
     if (remaining > 0.01) {

@@ -31,6 +31,7 @@ function session() {
     modelDoors: model.children.slice(0, 2), walkableSurfaces: [floor],
   };
   const game = Object.assign(Object.create(Game.prototype), {
+    settings: { difficulty: 'normal', sensitivity: 100, volume: 100 },
     camera, scene: { mansionModel: model }, puzzle: new PuzzleSystem(),
     checkpoint: camera.position.clone(), checkpointName: 'Bedroom', lives: 3,
     inventory: new Set(), keys: new Set(), activeSlot: 0, fuseInstalled: false,

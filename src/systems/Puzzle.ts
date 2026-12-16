@@ -111,6 +111,19 @@ export class PuzzleSystem {
     }
   }
 
+  changeDifficulty(difficulty: Difficulty): void {
+    if (difficulty === this.difficulty) return;
+    const progress = this.exportProgress();
+    const limit = ATTEMPT_LIMITS[difficulty];
+    this.difficulty = difficulty;
+    // Preserve any active lock across timed modes without counting paused time.
+    this.restoreProgress({
+      ...progress,
+      attemptsUsed: limit === null ? 0 : progress.lockoutMilliseconds ? limit :
+        Math.min(progress.attemptsUsed, limit - 1),
+    }, this.pausedAt ?? Date.now());
+  }
+
   setDifficulty(difficulty: Difficulty): void {
     this.difficulty = difficulty;
     this.attemptsUsed = 0;
