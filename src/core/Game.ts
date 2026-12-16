@@ -422,6 +422,12 @@ export class Game {
     this.collision.rotateDoor(door, open ? door.userData.swing : 0);
   }
 
+  private alertHusbandToDoor(): void {
+    const noise = this.camera.position.clone();
+    noise.y -= 1.65;
+    this.enemies.find(enemy => enemy.modelKind === 'husband')?.hearNoise(noise, 12);
+  }
+
   private registerModelInteractions(): void {
     const modelDoors = this.scene.mansionModel?.userData.modelDoors as THREE.Object3D[] | undefined;
     const bedroomDoor = modelDoors?.find((door) => door.name === 'Bedroom Door');
@@ -448,6 +454,11 @@ export class Game {
             if (this.opening.has(door)) return;
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
+<<<<<<< Updated upstream
+=======
+              this.ambience.playDoor(false);
+              this.alertHusbandToDoor();
+>>>>>>> Stashed changes
               return;
             }
             // Legacy saves may place players inside the archive without a key.
@@ -458,9 +469,16 @@ export class Game {
               return;
             }
             this.opening.set(door, { time: 0, open: true });
+<<<<<<< Updated upstream
             this.ambience.playLatch();
             if (door.userData.requiresKey) {
               this.showMessage('A ledger lies open', 'Every name is crossed out. The last line is still wet.');
+=======
+            this.ambience.playDoor(true);
+            this.alertHusbandToDoor();
+            if (door.userData.key === 'Master Key') {
+              this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
+>>>>>>> Stashed changes
               this.scene.disturbLight();
               this.ambience.knock();
             }

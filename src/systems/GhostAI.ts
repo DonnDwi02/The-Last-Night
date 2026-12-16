@@ -99,6 +99,17 @@ export class GhostAI {
     return 1 - THREE.MathUtils.smoothstep(distance, 1.2, 10);
   }
 
+  hearNoise(position: THREE.Vector3, radius = 12): boolean {
+    if (!this.root.visible || this.stunTimer > 0 || this.state === 'CHASE' ||
+        (this.authored && Math.abs(position.y - this.root.position.y) > 1.5)) return false;
+    if (this.root.position.distanceTo(position) > radius) return false;
+    this.lastKnownPosition.copy(position);
+    this.returnTarget = this.nearestWaypoint(this.root.position, false).name;
+    this.searchTimer = 0;
+    this.transition('INVESTIGATE');
+    return true;
+  }
+
   get currentState(): GhostState { return this.state; }
   activate(): void {
     this.active = true;
@@ -360,8 +371,20 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
     // Separate floor graphs keep each character assigned to its intended area.
     const path: [string, number, number, number][] = kind === 'child'
       ? [
+<<<<<<< Updated upstream
         ['east', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
         ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
+=======
+        ['east', -6, -4.48, 0], ['cells-east', -9.5, -4.48, 0],
+        ['cells-west', -13.5, -4.48, 0], ['cell', -17.61, -4.48, 0],
+        // Turn west of the last cell and sweep the walkable far-west corridor.
+        ['cells-far', -19.2, -4.48, 0], ['far-corner', -21.8, -4.48, 0],
+        ['west-corridor', -21.8, -4.48, -3], ['west-corner', -21, -4.48, -5],
+        ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
+        ['stair-corner', -19.2, -4.48, 3.8],
+        ['vault-entry', 4, -4.48, -5], ['gold-room', 6, -4.48, -5],
+        ['beyond-gold', 9, -4.48, -3], ['east-corridor', 10, -4.48, -3],
+>>>>>>> Stashed changes
       ]
       : [
         ['landing', 2.1, 4.74, 4.1], ['west', -1, 4.74, 4.1],
