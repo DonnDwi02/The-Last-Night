@@ -18,8 +18,8 @@ export class Scene {
 
   constructor() {
     this.instance = new THREE.Scene();
-    this.instance.background = new THREE.Color(0x101621);
-    this.instance.fog = new THREE.Fog(0x101621, 5, 40);
+    this.instance.background = new THREE.Color(0x090e17);
+    this.instance.fog = new THREE.Fog(0x090e17, 4, 34);
     this.addLighting();
     this.modelReady = this.loadPartnerModel();
   }
@@ -153,8 +153,8 @@ export class Scene {
   }
 
   private addLighting(): void {
-    const ambientLight = new THREE.HemisphereLight(0x9eb2ca, 0x40363a, 0.68);
-    const moonlight = new THREE.DirectionalLight(0x92a9d3, 0.72);
+    const ambientLight = new THREE.HemisphereLight(0x9eb2ca, 0x342833, 0.46);
+    const moonlight = new THREE.DirectionalLight(0x839dd1, 0.55);
 
     moonlight.position.set(-7, 14, 8);
     moonlight.castShadow = true;
@@ -166,7 +166,7 @@ export class Scene {
     moonlight.shadow.camera.top = 28;
     moonlight.shadow.camera.bottom = -28;
     moonlight.shadow.bias = -0.0003;
-    moonlight.shadow.normalBias = 0.025;
+    moonlight.shadow.normalBias = 0.018;
     this.instance.add(ambientLight, moonlight);
   }
 

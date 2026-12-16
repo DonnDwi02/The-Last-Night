@@ -10,8 +10,9 @@ export class InteractionPrompt {
     document.body.append(this.element);
   }
 
-  update(target: InteractionTarget | undefined, hiding = false): void {
-    const prompt = hiding ? 'Press E to leave hiding' : target?.interactable.prompt ?? '';
+  update(target: InteractionTarget | undefined, hiding = false, pad = false): void {
+    const text = hiding ? 'Tekan E untuk keluar dari persembunyian' : target?.interactable.prompt ?? '';
+    const prompt = pad ? text.replace(/^(Tekan )?E\b/, '$1A') : text;
     if (this.element.textContent === prompt) return;
     this.element.hidden = !prompt;
     this.element.textContent = prompt;

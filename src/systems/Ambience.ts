@@ -1,17 +1,43 @@
-// Quiet detuned drone with a slow breath. Audio starts only on player input.
+// Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
+  private readonly music = new Audio('/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3');
+  private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
+  private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
   private context?: AudioContext;
+  private output?: GainNode;
+  private level = 1;
+  private readonly musicLevel = 0.28;
+  private readonly doorLevel = 0.55;
+  private readonly playingDoors = new Set<HTMLAudioElement>();
+
+  setVolume(percent: number): void {
+    this.level = Math.min(100, Math.max(0, percent)) / 100;
+    this.music.volume = this.musicLevel * this.level;
+    for (const sound of this.playingDoors) sound.volume = this.doorLevel * this.level;
+    if (this.output) this.output.gain.value = this.level;
+  }
+
   private volume?: GainNode;
   private target = 0;
   private pulse?: OscillatorNode;
 
+  constructor() {
+    this.music.loop = true;
+    this.music.preload = 'auto';
+    this.music.volume = this.musicLevel;
+  }
+
   start = (): void => {
+    if (this.music.paused) void this.music.play().catch(() => {});
     if (!window.AudioContext) return;
     if (!this.context) {
       const ctx = this.context = new AudioContext();
+      this.output = ctx.createGain();
+      this.output.gain.value = this.level;
+      this.output.connect(ctx.destination);
       const master = this.volume = ctx.createGain();
       master.gain.value = 0;
-      master.connect(ctx.destination);
+      master.connect(this.output);
       const bus = ctx.createGain();
       bus.gain.value = 0.7;
       bus.connect(master);
@@ -39,6 +65,37 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
+  playDoor(open: boolean): void {
+    if (document.hidden) return;
+    const sound = new Audio(open ? this.doorOpen : this.doorClose);
+    sound.volume = this.doorLevel * this.level;
+    this.playingDoors.add(sound);
+    const release = () => { this.playingDoors.delete(sound); };
+    sound.addEventListener('ended', release, { once: true });
+    sound.addEventListener('error', release, { once: true });
+    void sound.play().catch(release);
+  }
+
+  private stride = 0;
+
+  step(distance: number, quiet: boolean, threat: number): void {
+    this.stride += distance;
+    const ctx = this.context;
+    if (this.stride < (quiet ? 0.85 : 1.35) || !ctx || ctx.state !== 'running' || document.hidden) return;
+    this.stride = 0;
+    const t = ctx.currentTime;
+    const tone = ctx.createOscillator(), gain = ctx.createGain();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(125 + Math.random()*25,t);
+    tone.frequency.exponentialRampToValueAtTime(39,t+0.12);
+    gain.gain.setValueAtTime(0.001,t);
+    gain.gain.linearRampToValueAtTime(quiet ? 0.018 : 0.066 + threat*0.03,t+0.009);
+    gain.gain.exponentialRampToValueAtTime(0.001,t+0.19);
+    tone.connect(gain).connect(this.output!);
+    tone.start(t);
+    tone.stop(t+0.2);
+  }
+
   knock(): void {
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running' || document.hidden) return;
@@ -51,7 +108,7 @@ export class Ambience {
       gain.gain.setValueAtTime(0.001, start);
       gain.gain.linearRampToValueAtTime(0.115, start + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
-      sound.connect(gain).connect(ctx.destination);
+      sound.connect(gain).connect(this.output!);
       sound.start(start);
       sound.stop(start + 0.33);
     }
@@ -70,7 +127,7 @@ export class Ambience {
       bolt.frequency.exponentialRampToValueAtTime(frequency / 3, start + 0.07);
       gain.gain.setValueAtTime(0.075, start);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
-      bolt.connect(gain).connect(ctx.destination);
+      bolt.connect(gain).connect(this.output!);
       bolt.start(start);
       bolt.stop(start + 0.13);
     }
@@ -86,6 +143,11 @@ export class Ambience {
   }
 
   dispose(): void {
+    for (const sound of this.playingDoors) sound.pause();
+    this.playingDoors.clear();
+    this.music.pause();
+    this.music.removeAttribute('src');
+    this.music.load();
     void this.context?.close();
   }
 }

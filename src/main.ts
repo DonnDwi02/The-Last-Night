@@ -1,5 +1,6 @@
 import { Game } from './core/Game';
 import './style.css';
+import './ui/MainMenu.css';
 
 const gameContainer = document.querySelector<HTMLElement>('#game');
 

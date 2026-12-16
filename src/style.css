@@ -156,6 +156,38 @@ canvas {
   opacity: 0.45;
 }
 
+.pad-menu {
+  box-sizing: border-box;
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: #161410;
+  color: #eee1c6;
+  border: 1px solid #806b50;
+  padding: 1.5rem;
+  min-width: min(19rem, 90vw);
+  text-align: center;
+}
+.pad-menu::backdrop { background: #050609aa; }
+.pad-menu h2 { margin-top: 0; font: 1.45rem Georgia, serif; }
+.pad-menu p { margin: .45rem 0; text-align: left; }
+.pad-menu small { color: #ccb997; }
+.pad-menu button:hover { border-color: #ffda91; }
+.pad-menu button {
+  display: block;
+  margin: 0.7rem auto;
+  padding: 0.65rem;
+  width: 100%;
+  background: #302c26;
+  border: 1px solid #806b50;
+  color: inherit;
+  cursor: pointer;
+}
+.keypad-grid button.pad-selected, .pad-menu button:focus {
+  outline: 2px solid #ffda91;
+  outline-offset: 2px;
+  background: #674728;
+}
+
 .keypad-close {
   min-width: 2.4rem;
   min-height: 2.4rem;

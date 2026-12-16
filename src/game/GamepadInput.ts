@@ -1,0 +1,81 @@
+// Standard browser mapping. Button positions match Xbox and PlayStation pads.
+export class GamepadInput {
+  active = false;
+  x = 0;
+  y = 0;
+  lookX = 0;
+  lookY = 0;
+  dx = 0;
+  dy = 0;
+  private index = -1;
+  private held = 0;
+  private edges = 0;
+  private direction = 0;
+  private blocked = false;
+
+  pressed(button: number): boolean { return !!(this.edges & (1 << button)); }
+  down(button: number): boolean { return !!(this.held & (1 << button)); }
+
+  poll(): void {
+    this.edges = this.dx = this.dy = 0;
+    this.x = this.y = this.lookX = this.lookY = 0;
+    if (this.blocked || !navigator.getGamepads || !document.hasFocus() || document.hidden) {
+      this.reset();
+      return;
+    }
+    let pads: (Gamepad | null)[];
+    try {
+      pads = navigator.getGamepads();
+    } catch (error) {
+      this.blocked = true;
+      this.reset();
+      console.warn('Gamepad input is unavailable in this browser context.', error);
+      return;
+    }
+    const pad = pads.find(p => p?.connected && p.mapping === 'standard' && p.index === this.index)
+      ?? pads.find(p => p?.connected && p.mapping === 'standard');
+    if (!pad) {
+      this.index = -1;
+      this.held = this.direction = 0;
+      this.active = false;
+      return;
+    }
+    if (pad.index !== this.index) {
+      this.index = pad.index;
+      this.held = this.direction = 0;
+      this.active = false;
+    }
+    const buttons = pad.buttons.reduce((mask, b, i) => b.pressed ? mask | (1 << i) : mask, 0);
+    this.edges = buttons & ~this.held;
+    this.held = buttons;
+    const [x = 0, y = 0, rx = 0, ry = 0] = pad.axes;
+    const move = gain(x, y);
+    const look = gain(rx, ry);
+    this.x = x * move;
+    this.y = y * move;
+    this.lookX = rx * look;
+    this.lookY = ry * look;
+    if (this.edges || move || look) this.active = true;
+
+    // One menu step per tilt, including when a direction stays held.
+    const direction = this.down(12) ? 12 : this.down(13) ? 13 : this.down(14) ? 14 : this.down(15) ? 15
+      : Math.max(Math.abs(x), Math.abs(y)) < 0.55 ? 0
+      : Math.abs(x) > Math.abs(y) ? (x < 0 ? 14 : 15) : (y < 0 ? 12 : 13);
+    if (direction !== this.direction) {
+      this.dx = Number(direction === 15) - Number(direction === 14);
+      this.dy = Number(direction === 13) - Number(direction === 12);
+    }
+    this.direction = direction;
+  }
+
+  private reset(): void {
+    this.index = -1;
+    this.held = this.direction = 0;
+    this.active = false;
+  }
+}
+
+function gain(x: number, y: number): number {
+  const length = Math.hypot(x, y);
+  return length <= 0.18 ? 0 : (Math.min(length, 1) - 0.18) / (0.82 * length);
+}

@@ -30,6 +30,7 @@ export interface PuzzleProgress {
   readonly solved: boolean;
   readonly examinedClues: readonly PuzzleClueId[];
   readonly attemptsUsed: number;
+  readonly lockoutMilliseconds?: number;
 }
 
 const CORRECT_CODE = '8714';
@@ -45,19 +46,19 @@ const CLUE_CONTENT: ReadonlyArray<
 > = [
   {
     id: 'note',
-    title: 'Note',
+    title: 'Catatan',
     information:
-      'Combine the last two digits of the year in the photograph with the date marked on the calendar.',
+      'Gabungkan dua angka terakhir tahun pada foto dengan tanggal yang ditandai di kalender.',
   },
   {
     id: 'photograph',
-    title: 'Photograph',
-    information: 'The year shown in the photograph is 1987.',
+    title: 'Foto',
+    information: 'Tahun yang tertera pada foto adalah 1987.',
   },
   {
     id: 'calendar',
-    title: 'Calendar',
-    information: 'The marked date on the calendar is 14.',
+    title: 'Kalender',
+    information: 'Tanggal yang dilingkari pada kalender adalah 14.',
   },
 ];
 
@@ -65,6 +66,7 @@ export class PuzzleSystem {
   private difficulty: Difficulty = 'normal';
   private attemptsUsed = 0;
   private lockoutUntil = 0;
+  private pausedAt?: number;
   private solved = false;
   private readonly examinedClues = new Set<PuzzleClueId>();
 
@@ -76,15 +78,19 @@ export class PuzzleSystem {
     return this.solved;
   }
 
-  exportProgress(): PuzzleProgress {
+  exportProgress(now = Date.now()): PuzzleProgress & { difficulty: Difficulty } {
+    // Resolve expired locks before copying the attempt count, even with the keypad closed.
+    const { difficulty, lockoutMilliseconds } = this.getState(now);
     return {
+      difficulty,
       solved: this.solved,
       examinedClues: [...this.examinedClues],
-      attemptsUsed: this.attemptsUsed,
+      attemptsUsed: Math.min(this.attemptsUsed, 10_000),
+      lockoutMilliseconds,
     };
   }
 
-  restoreProgress(progress: PuzzleProgress): void {
+  restoreProgress(progress: PuzzleProgress, now = Date.now()): void {
     this.solved = progress.solved;
     this.examinedClues.clear();
     for (const clueId of progress.examinedClues) {
@@ -92,11 +98,30 @@ export class PuzzleSystem {
         this.examinedClues.add(clueId);
       }
     }
-    const attemptLimit = ATTEMPT_LIMITS[this.difficulty] ?? 10_000;
+    const attemptLimit = ATTEMPT_LIMITS[this.difficulty];
     this.attemptsUsed = Number.isInteger(progress.attemptsUsed)
-      ? Math.max(0, Math.min(progress.attemptsUsed, attemptLimit))
+      ? Math.max(0, Math.min(progress.attemptsUsed, attemptLimit ?? 10_000))
       : 0;
     this.lockoutUntil = 0;
+    if (!this.solved && this.attemptsUsed === attemptLimit) {
+      // Old v1 saves recorded the limit but not the remaining time.
+      const remaining = progress.lockoutMilliseconds ?? LOCKOUT_DURATION_MS;
+      if (remaining > 0) this.lockoutUntil = now + Math.min(remaining, LOCKOUT_DURATION_MS);
+      else this.attemptsUsed = 0;
+    }
+  }
+
+  changeDifficulty(difficulty: Difficulty): void {
+    if (difficulty === this.difficulty) return;
+    const progress = this.exportProgress();
+    const limit = ATTEMPT_LIMITS[difficulty];
+    this.difficulty = difficulty;
+    // Preserve any active lock across timed modes without counting paused time.
+    this.restoreProgress({
+      ...progress,
+      attemptsUsed: limit === null ? 0 : progress.lockoutMilliseconds ? limit :
+        Math.min(progress.attemptsUsed, limit - 1),
+    }, this.pausedAt ?? Date.now());
   }
 
   setDifficulty(difficulty: Difficulty): void {
@@ -128,14 +153,24 @@ export class PuzzleSystem {
   ): Interactable {
     return {
       object,
-      prompt: 'Press E to Inspect',
+      prompt: 'Tekan E untuk memeriksa',
       onInteract: () => {
         this.examineClue(id);
       },
     };
   }
 
+  setPaused(paused: boolean, now = Date.now()): void {
+    if (paused) {
+      this.pausedAt ??= now;
+    } else if (this.pausedAt !== undefined) {
+      if (this.lockoutUntil > this.pausedAt) this.lockoutUntil += now - this.pausedAt;
+      this.pausedAt = undefined;
+    }
+  }
+
   getState(now = Date.now()): KeypadState {
+    now = this.pausedAt ?? now;
     if (this.lockoutUntil > 0 && now >= this.lockoutUntil) {
       this.lockoutUntil = 0;
       this.attemptsUsed = 0;

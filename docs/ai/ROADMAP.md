@@ -8,7 +8,9 @@
 
 Aset aktif `The_Last_Night_Mansion (1).glb` memiliki penjara B1, area B2, halaman dan mansion L1–L2. Rencana empat lantai di atas tanah dan spawn Bedroom A berlaku untuk prototipe lama. Gunakan [laporan integrasi penjara](TASK16_1_GAMEPLAY_REFINEMENT_REPORT.md) untuk bukti dan batas pengujian. [Kontrak integrasi](FINAL_MANSION_INTEGRATION_GUIDE.md) dan [checklist Blender](BLENDER_EXPORT_CHECKLIST.md) tetap berguna saat partner merevisi aset.
 
-Rute saat ini untuk New Game mengikuti sel B1 → tiga clue → 8714 → halaman → foyer L1 → landing L2 dan Master Key di kursi merah → ruang kerja timur → arsip L2 → Fuse di peti → panel L1 → gerbang halaman. Kunci tetap dipakai di gerbang. Kitchen opsional. Cabang B2 masih ada dalam GLB, tetapi tangga D4 dan B2 dikeluarkan dari runtime. Save lama yang sudah memiliki Fuse tetap berlaku.
+Rute aktif mengikuti sel B1 → 8714 → Basement Key → halaman → kunci kamar di L1 → kamar utama L2 → Master Key → arsip → Fuse → panel L1 → gerbang. Dua kamar petunjuk opsional. B2 tetap dinonaktifkan. Lihat [QA gameplay](REFINEMENT_QA.md) untuk bukti.
+
+Prioritas berikutnya adalah uji manual tanpa bantuan kamera, dengarkan volume langkah dan periksa waktu frame saat AI mencari jalan di sekitar pintu bergerak. Bagian di bawah mencatat iterasi sebelumnya.
 
 ## Update arsip dan atmosfer · 15 Desember 2026
 
