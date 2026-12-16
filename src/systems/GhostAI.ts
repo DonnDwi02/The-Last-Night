@@ -9,6 +9,7 @@ interface Waypoint {
   readonly name: string;
   readonly position: THREE.Vector3;
   readonly links: string[];
+  readonly pause?: number;
 }
 
 const FLOOR_Y = [0.65, 3.1];
@@ -41,6 +42,7 @@ export class GhostAI {
   private readonly navigation?: GuardPath;
   private stalled = 0;
   private mixer?: THREE.AnimationMixer;
+  private patrolPauseTimer = 0;
 
   constructor(
     private readonly houseRoot: THREE.Object3D,
@@ -130,6 +132,7 @@ export class GhostAI {
   deactivate(): void {
     this.navigation?.reset();
     this.stalled = 0;
+    this.patrolPauseTimer = 0;
     this.active = false;
     this.state = 'PATROL';
     this.currentWaypoint = this.waypoints[0].name;
@@ -168,7 +171,8 @@ export class GhostAI {
     hidden: boolean,
   ): { caught: boolean; alerted: boolean } {
     if (!this.root.visible) return { caught: false, alerted: false };
-    const resting = this.stunTimer > 0 || this.state === 'SEARCH';
+    const resting = this.stunTimer > 0 || this.state === 'SEARCH' ||
+      (this.state === 'PATROL' && this.patrolPauseTimer > 0);
     if (this.walk && this.idle) {
       this.walk.enabled = !resting;
       this.idle.enabled = resting;
@@ -227,6 +231,10 @@ export class GhostAI {
   }
 
   private move(deltaTime: number, playerPosition: THREE.Vector3): void {
+    if (this.state === 'PATROL' && this.patrolPauseTimer > 0) {
+      this.patrolPauseTimer = Math.max(0, this.patrolPauseTimer - deltaTime);
+      return;
+    }
     let speed = 1.15;
     let destination: THREE.Vector3;
     if (this.state === 'CHASE') {
@@ -264,9 +272,12 @@ export class GhostAI {
       if (this.root.position.distanceTo(destination) < 0.22) {
         const previous = this.currentWaypoint;
         this.currentWaypoint = this.patrolTarget;
-        const links = this.byName.get(this.currentWaypoint)!.links;
+        const waypoint = this.byName.get(this.currentWaypoint)!;
+        const links = waypoint.links;
         const neighbors = links.length > 1 ? links.filter(name => name !== previous) : links;
         this.patrolTarget = neighbors[Math.floor(Math.random() * neighbors.length)] ?? this.waypoints[0].name;
+        this.patrolPauseTimer = waypoint.pause ?? 0;
+        if (this.patrolPauseTimer > 0) return;
         destination = this.byName.get(this.patrolTarget)!.position;
       }
     }
@@ -362,6 +373,7 @@ export class GhostAI {
 
   private transition(state: GhostState): void {
     if (this.state === state) return;
+    if (state !== 'PATROL') this.patrolPauseTimer = 0;
     this.navigation?.reset();
     this.state = state;
     this.route = [];
@@ -372,8 +384,8 @@ export class GhostAI {
 
 function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[] {
   const nodes = new Map<string, Waypoint>();
-  const add = (name: string, x: number, y: number, z: number): Waypoint => {
-    const node = { name, position: new THREE.Vector3(x, y, z), links: [] };
+  const add = (name: string, x: number, y: number, z: number, pause?: number): Waypoint => {
+    const node = { name, position: new THREE.Vector3(x, y, z), links: [], ...(pause ? { pause } : {}) };
     nodes.set(name, node);
     return node;
   };
@@ -386,8 +398,10 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
     // Separate floor graphs keep each character assigned to its intended area.
     const path: [string, number, number, number][] = kind === 'child'
       ? [
-        ['east', -6, -4.48, 0], ['cells', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
+        ['east', -6, -4.48, 0], ['cells-east', -9.5, -4.48, 0],
+        ['cells-west', -13.5, -4.48, 0], ['cell', -17.61, -4.48, 0],
         ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
+        ['stair-corner', -19.2, -4.48, 3.8],
       ]
       : [
         ['study', 4.1, 4.74, 1.47], ['east', 4.1, 4.74, -0.2],
@@ -400,8 +414,11 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
         ['foyer', 0, 1.27, 6.32], ['porch', 0, 0.7, 8],
         ['steps', 0, 0.7, 11.2], ['path', 0, 0, 14], ['yard', 0, 0, 25],
       ];
+    const childPauses: Readonly<Record<string, number>> = {
+      east: 0.45, 'cells-west': 0.7, 'stair-corner': 0.45,
+    };
     path.forEach(([name, x, y, z], i) => {
-      add(name, x, y, z);
+      add(name, x, y, z, kind === 'child' ? childPauses[name] : undefined);
       if (i) connect(path[i - 1][0], name);
     });
     return [...nodes.values()];
