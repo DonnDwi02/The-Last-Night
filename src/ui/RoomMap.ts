@@ -73,7 +73,7 @@ export class RoomMap {
   constructor() {
     this.element.className = 'room-map';
     this.element.width = 640;
-    this.element.height = 320;
+    this.element.height = 360;
     this.element.hidden = true;
   }
 
@@ -87,7 +87,7 @@ export class RoomMap {
     if (!plan) {
       plan = document.createElement('canvas');
       plan.width = 640;
-      plan.height = 320;
+      plan.height = 360;
       const g = plan.getContext('2d')!;
       g.strokeStyle = '#e2d4b7';
       g.lineWidth = 3;
@@ -143,12 +143,13 @@ export class RoomMap {
     }
 
     const label = LEVEL_LABELS[level] ?? level;
-    if (this.element.hidden || this.element.getAttribute('aria-label') !== label) {
+    if (this.element.hidden || this.element.getAttribute('aria-label') !== 'Peta ruangan: ' + label) {
       this.element.setAttribute('aria-label', `Peta ruangan: ${label}`);
       this.element.hidden = false;
     }
+    this.element.setAttribute('aria-description', `Koordinat X ${camera.position.x.toFixed(1)}, Z ${camera.position.z.toFixed(1)}. Arah mata angin: Utara, Timur, Selatan, Barat. Menghadap ${compassDirection(camera.rotation.y)}.`);
     const c = this.ctx;
-    c.clearRect(0,0,640,320);
+    c.clearRect(0,0,640,360);
     c.drawImage(plan,0,0);
     const masterPosition = remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
     const hints = getVisibleKeySearchAreas(level, remainingKeys, masterPosition);
@@ -176,6 +177,27 @@ export class RoomMap {
     c.fillStyle = '#78fff1';
     c.fill();
     c.restore();
+    c.fillStyle = 'rgba(5,7,9,.9)';
+    c.fillRect(0, 320, 640, 40);
+    c.font = 'bold 19px system-ui';
+    c.textAlign = 'left';
+    c.fillStyle = '#fff2d6';
+    c.fillText(`X ${camera.position.x.toFixed(1)}   Z ${camera.position.z.toFixed(1)}`, 18, 347);
+    const compassX = 578, compassY = 340;
+    const heading = compassDirection(camera.rotation.y);
+    c.textAlign = 'center';
+    const names = { U: 'Utara', T: 'Timur', S: 'Selatan', B: 'Barat' };
+    c.fillStyle = '#78fff1';
+    c.fillText(names[heading], 400, 347);
+    c.font = 'bold 14px system-ui';
+    for (const [label, dx, dy] of [['U',0,-13],['T',14,0],['S',0,13],['B',-14,0]] as const) {
+      c.fillStyle = label === heading ? '#78fff1' : '#c8baa0';
+      c.fillText(label, compassX + dx, compassY + dy + 5);
+    }
+    c.fillStyle = '#78fff1';
+    c.beginPath();
+    c.arc(compassX, compassY, 2.5, 0, Math.PI * 2);
+    c.fill();
   }
 
   private drawSearchArea(c: CanvasRenderingContext2D, area: KeySearchArea, px: number, pz: number, scale: number): void {
@@ -208,6 +230,12 @@ export class RoomMap {
     c.fillText(area.label, 0, area.radiusZ * scale + 16);
     c.restore();
   }
+}
+
+export function compassDirection(yaw: number): 'U' | 'T' | 'S' | 'B' {
+  const normalized = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const sector = Math.round(normalized / (Math.PI / 2)) % 4;
+  return (['U', 'B', 'S', 'T'] as const)[sector];
 }
 
 const _masterPosition = new THREE.Vector3();

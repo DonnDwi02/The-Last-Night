@@ -220,8 +220,29 @@ export class MansionModelLoader {
         if (surface) walkable.push(object);
       });
     });
+    this.addPorchRailColliders(root);
     slab.userData.collisionEligible = true;
     return walkable;
+  }
+
+  // Exterior_Details_1 top rails: x ±6.44..6.56 and z 10.84..10.96.
+  // Extend to the deck footing to prevent slipping underneath from the yard.
+  private addPorchRailColliders(root: THREE.Group): void {
+    const material = new THREE.MeshBasicMaterial({ visible: false });
+    const barrier = (x: number, z: number, width: number, depth: number, height: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.name = 'Porch collision';
+      mesh.position.set(x, height / 2, z);
+      mesh.visible = false;
+      mesh.userData.collisionEligible = true;
+      root.add(mesh);
+    };
+    for (const side of [-1, 1]) {
+      barrier(side * 6.5, 8.75, 0.12, 4.3, 1.9);
+      barrier(side * 4.35, 10.9, 4.3, 0.12, 1.9);
+      // Front foundation ends at the stair edges, not the balustrade ends.
+      barrier(side * 4.2, 11.25, 5, 0.1, 0.7);
+    }
   }
 
   /** Build matching stair openings/flights at runtime; the source GLB stays intact. */

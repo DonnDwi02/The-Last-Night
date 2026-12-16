@@ -558,3 +558,30 @@ test('Objektif dan peta mengikuti Kunci Utama yang jatuh hingga diambil atau kem
   game.interaction.interactables.get(key).onInteract();
   assert.match(game.prisonObjective(), /arsip/);
 });
+
+test('Transisi lemari tidak melewati panel dan batal saat kembali ke checkpoint', t => {
+  const game = menuSession(t);
+  const outside = new THREE.Vector3(-3.52, 2.919, 4.36);
+  const inside = new THREE.Vector3(-4.65, 2.929, 4.36);
+  game.camera.position.copy(outside);
+  game.hiddenSpot = new THREE.Group();
+  game.renderer.instance.domElement.style = {};
+  for (const entering of [true, false]) {
+    const target = entering ? inside : outside;
+    game.beginHideMotion(target, entering ? -Math.PI/2 : 0, 0, entering);
+    for (let step = 0; step < 10; step++) {
+      game.advanceHideMotion(0.035);
+      assert.ok([inside.x, outside.x].includes(game.camera.position.x));
+    }
+    assert.ok(game.camera.position.equals(target));
+    assert.equal(game.renderer.instance.domElement.style.filter, '');
+    assert.equal(Boolean(game.hiddenSpot), entering);
+  }
+  game.hiddenSpot = new THREE.Group();
+  game.beginHideMotion(inside, 0, 0, true);
+  game.advanceHideMotion(0.1);
+  game.returnToCheckpoint();
+  game.advanceHideMotion(0.3);
+  assert.ok(game.camera.position.equals(game.checkpoint));
+  assert.equal(game.renderer.instance.domElement.style.filter, '');
+});
