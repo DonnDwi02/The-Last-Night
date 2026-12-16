@@ -482,6 +482,24 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
       add(name, x, y, z, kind === 'child' ? childPauses[name] : undefined);
       if (i) connect(path[i - 1][0], name);
     });
+    if (kind === 'child') {
+      add('vault-entry', 4, -4.48, -5);
+      add('gold-room', 5, -4.48, -5);
+      add('beyond-gold', 9, -4.48, -3);
+      add('east-corridor', 10, -4.48, -3);
+      add('vault-junction', 4, -4.48, 0);
+      add('east-hall', 12, -4.48, 0);
+      add('east-end', 20, -4.48, 0, 0.7);
+      connect('west-corner', 'vault-entry');
+      connect('vault-entry', 'gold-room');
+      connect('gold-room', 'beyond-gold');
+      connect('beyond-gold', 'east-corridor');
+      connect('east-corridor', 'vault-junction');
+      connect('vault-junction', 'east-hall');
+      connect('east-hall', 'east-end');
+      // Return through the central corridor instead of crossing the vault twice.
+      connect('east-end', 'east');
+    }
     return [...nodes.values()];
   }
 

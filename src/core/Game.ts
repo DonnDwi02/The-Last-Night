@@ -534,6 +534,7 @@ export class Game {
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
               this.ambience.playDoor(false);
+              this.alertHusbandToDoor(door);
               return;
             }
             const key = door.userData.key;

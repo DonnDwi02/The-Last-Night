@@ -77,7 +77,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   child.activate();
   const childPatrol = child.waypoints;
   const childNames = childPatrol.map(point => point.name);
-  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner','west-turn','far-corner','west-corridor','west-corner']);
+  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner','west-turn','far-corner','west-corridor','west-corner','vault-entry','gold-room','beyond-gold','east-corridor','vault-junction','east-hall','east-end']);
   assert.equal(childPatrol[6].position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
   assert.ok(childPatrol[6].position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
   assert.ok(childPatrol.filter(point => point.pause).length >= 3, 'Child pauses briefly at multiple hallway waypoints');
@@ -98,14 +98,21 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   let visitedChildStops = new Set();
   let childPaused = false;
   const distantBasementPlayer = new THREE.Vector3(0,-2.85,20);
-  for (let i=0;i<1800;i++) {
+  let reachedEast = false;
+  let returnedToCells = false;
+  for (let i=0;i<4800;i++) {
+    const previous = child.root.position.clone();
     child.update(0.05,distantBasementPlayer,false,false,true);
+    assert.ok(previous.distanceTo(child.root.position) < 0.1, 'continuous patrol movement');
+    reachedEast ||= child.root.position.x > 19.75 && Math.abs(child.root.position.z) < 0.25;
+    returnedToCells ||= reachedEast && child.root.position.x < -9;
     for (const point of childPatrol) if (child.root.position.distanceTo(point.position) < 0.22) visitedChildStops.add(point.name);
     childPaused ||= child.patrolPauseTimer > 0;
     assert.ok(collision.isModelPositionClear(child.root.position.clone().setY(child.root.position.y + 0.82),0.82,0.32));
     assert.ok(child.root.position.distanceTo(new THREE.Vector3(-18.6,-4.48,5.55)) > 1.4, 'Child does not occupy the stair-gate opening');
   }
-  assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits the hallway and stair corner');
+  assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits both ends and stair corner');
+  assert.ok(returnedToCells, 'Child turns around at the east end and returns to the cells');
   assert.equal(childPaused,true,'patrol includes deliberate short rests');
   assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
@@ -260,6 +267,8 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(-1,2.47,4.74);
   walk(-1,4.1,4.74);
   walk(2.1,4.1,4.74);
+  const stun = root.getObjectByName('Stun Device');
+  assert.deepEqual([stun.position.x, stun.position.z], [-21, -3.6]);
   assert.ok(root.getObjectByName('Master Key').position.x < -13);
   for (const name of ['Ivory Key','Copper Key','Cobalt Key','Basement Key','Stun Device','Master Key','Panel note','Archive note']) {
     const item = root.getObjectByName(name);
