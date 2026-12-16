@@ -24,7 +24,7 @@ export class MansionAtmosphere {
     root.traverse((light) => {
       if (!(light instanceof THREE.PointLight)) return;
       const outside = light.position.y > 12;
-      const power = light.intensity * (outside ? 0.18 : light.position.y < 0 ? 0.84 : 0.32);
+      const power = light.intensity * (outside ? 0.14 : light.position.y < 0 ? 0.59 : 0.235);
       light.intensity = power;
       light.castShadow = false;
       this.lamps.push({ light, power, distance: 0 });
@@ -39,7 +39,7 @@ export class MansionAtmosphere {
     this.warningDelay = Math.max(0, this.warningDelay - dt);
     if (threat < 0.12 || this.warningDelay > 0) return false;
     this.disturbLight();
-    this.warningDelay = 6 - 3.5 * threat;
+    this.warningDelay = 5.5 - 3.4 * threat;
     return true;
   }
 

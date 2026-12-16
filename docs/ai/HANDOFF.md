@@ -2,6 +2,12 @@
 
 Last reviewed: 2026-12-16
 
+## Pemulihan progres mekanik/game · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md di root tidak tersedia (UNKNOWN); acuan docs/ai/DEVELOPMENT_STATUS.md pada e69d77d. Setelah fetch, pulihkan index.html, src/{core,game,systems,ui,world}, src/main.ts, src/style.css, public/assets/audio dan tes terkait dari e69d77d: UI Indonesia, menu/pengaturan, peta dengan zona kunci dan koordinat, alat kejut di peti B1 (-21; -3,6).
+- Game.ts memakai pendengaran sesuai kesulitan saat buka dan tutup pintu. GhostAI.ts mempertahankan patroli barat–vault–timur dan kembali lewat lorong tengah karena rute balik lewat vault gagal tes kembali ke sel. Prison.test.mjs memeriksa patroli 240 detik dan posisi alat. Stash dipertahankan.
+- npm test 13/13 dan npm run build lulus (advisory JS 757,53 kB). Browser belum diuji; berikutnya cek menu, peta dan pengambilan alat di B1 secara langsung. Tanpa commit.
+
 ## Pemulihan build Vite · 16 Desember 2026
 
 - DEVELOPMENT_STATUS.md tidak ditemukan (status tidak diketahui). Catatan lama dari cabang lain di bawah bersifat historis. Konflik Git dibersihkan di handoff ini, src/core/Game.ts, src/systems/GhostAI.ts dan tests/Prison.test.mjs. Game memakai satu hotbar, aktivasi enemies dan playLatch yang tersedia untuk buka/tutup pintu, tetap memberi tahu Husband.

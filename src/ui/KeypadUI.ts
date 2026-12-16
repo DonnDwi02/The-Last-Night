@@ -12,8 +12,8 @@ export class KeypadUI {
   private readonly feedback = document.createElement('p');
   private readonly attempts = document.createElement('p');
   private readonly digitButtons: HTMLButtonElement[] = [];
-  private readonly clearButton = this.createButton('Clear', 'keypad-clear');
-  private readonly enterButton = this.createButton('Enter', 'keypad-enter');
+  private readonly clearButton = this.createButton('Hapus', 'keypad-clear');
+  private readonly enterButton = this.createButton('Masukkan', 'keypad-enter');
   private readonly closeButton = this.createButton('×', 'keypad-close');
   private readonly onSubmit: (code: string) => KeypadResult;
   private readonly onLockChange: (locked: boolean) => void;
@@ -78,11 +78,13 @@ export class KeypadUI {
 
     const header = document.createElement('header');
     this.title.id = 'keypad-title';
-    this.title.textContent = 'Door Keypad';
+    this.title.textContent = 'Panel Kode Pintu';
+    this.closeButton.setAttribute('aria-label', 'Tutup panel kode');
+    this.closeButton.title = 'Tutup';
     header.append(this.title, this.closeButton);
 
     this.display.className = 'keypad-display';
-    this.display.setAttribute('aria-label', 'Four digit code');
+    this.display.setAttribute('aria-label', 'Kode empat angka');
     this.display.setAttribute('aria-live', 'polite');
     this.feedback.className = 'keypad-feedback';
     this.feedback.setAttribute('role', 'status');
@@ -98,7 +100,7 @@ export class KeypadUI {
     grid.append(this.enterButton);
 
     this.padHint.hidden = true;
-    this.padHint.textContent = 'D-pad Move · A Select · X Clear · Y Enter · B Close';
+    this.padHint.textContent = 'D-pad Bergerak · A Pilih · X Hapus · Y Masukkan · B Tutup';
     dialog.append(header, this.display, this.feedback, this.attempts, grid, this.padHint);
     this.root.append(dialog);
     document.body.append(this.root);
@@ -152,11 +154,11 @@ export class KeypadUI {
       .replace(/\bdoor\b/gi, '')
       .replace(/\s+/g, ' ')
       .trim();
-    this.title.textContent = `${readableName || 'Door'} Keypad`;
+    this.title.textContent = `Panel Kode • ${readableName || 'Pintu'}`;
   }
 
   close = (): void => {
-    const wasOpen = !this.root.hidden;
+    if (this.root.hidden) return;
     this.root.hidden = true;
     if (this.refreshInterval !== undefined) {
       window.clearInterval(this.refreshInterval);
@@ -166,8 +168,7 @@ export class KeypadUI {
     // another UI path hid the overlay before close() was called.
     this.onLockChange(false);
     this.padHint.hidden = true;
-    this.root.querySelector('.pad-selected')?.classList.remove('pad-selected');
-    if (wasOpen) this.closeButton.blur();
+    this.root.querySelector?.('.pad-selected')?.classList.remove('pad-selected');
   };
 
   dispose(): void {
@@ -226,13 +227,13 @@ export class KeypadUI {
     switch (result) {
       case 'correct':
       case 'solved':
-        return 'Correct Code — Bedroom unlocked.';
+        return 'Kode benar — pintu terbuka.';
       case 'incorrect':
-        return 'Incorrect Code.';
+        return 'Kode salah.';
       case 'invalid':
-        return 'Enter exactly four digits.';
+        return 'Masukkan tepat empat angka.';
       case 'locked':
-        return 'Keypad is temporarily locked.';
+        return 'Panel kode terkunci sementara.';
     }
   }
 
@@ -241,11 +242,11 @@ export class KeypadUI {
     const locked = state.lockoutMilliseconds > 0 || state.solved;
     this.display.value = `${this.entry.value.padEnd(4, '·')}`;
     this.feedback.textContent = state.lockoutMilliseconds > 0
-      ? `Keypad locked. Try again in ${Math.ceil(state.lockoutMilliseconds / 1000)}s.`
+      ? `Panel kode terkunci. Coba lagi dalam ${Math.ceil(state.lockoutMilliseconds / 1000)} detik.`
       : this.feedbackMessage;
     this.attempts.textContent = state.attemptsRemaining === null
-      ? 'Attempts: unlimited'
-      : `Attempts remaining: ${state.attemptsRemaining}`;
+      ? 'Kesempatan: tidak terbatas'
+      : `Sisa kesempatan: ${state.attemptsRemaining}`;
 
     for (const button of this.digitButtons) {
       button.disabled = locked || this.entry.value.length >= 4;

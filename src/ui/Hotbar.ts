@@ -1,3 +1,5 @@
+import { itemName } from './PlayerText';
+
 const icons: Record<string, string> = {
   Flashlight: '<g transform="rotate(38 16 16)"><path fill="#b9d5d4" d="M9 3h14v6l-3 5v15h-8V14L9 9z"/><path fill="#434d52" d="M13 15h6v12h-6zM10 7h12l-3 5h-6z"/><path stroke="#ffb65e" stroke-width="2" d="M12 14h8"/></g>',
   'Stun Device': '<rect x="9" y="4" width="14" height="24" rx="5" fill="#65797a" stroke="#bed2d4"/><path stroke="#71f0fb" stroke-width="2" d="M8 8h16M8 12h16"/><path fill="#ffcb6e" d="M17 14l-5 7h4l-1 5 5-8h-4z"/>',
@@ -12,13 +14,13 @@ export class Hotbar {
 
   constructor(private readonly select: (index: number) => void) {
     this.element.className = 'hotbar';
-    this.element.setAttribute('aria-label', 'Inventory, select with 1 to 4');
+    this.element.setAttribute('aria-label', 'Inventaris, pilih dengan tombol 1 sampai 4');
   }
 
   render(items: readonly string[], active: number, charges: number, lit: boolean, installed: boolean): void {
     this.element.replaceChildren();
     const label = document.createElement('span');
-    label.textContent = items[active] ?? 'Empty';
+    label.textContent = items[active] ? itemName(items[active]) : 'Kosong';
     this.element.append(label);
     for (let i = 0; i < SLOT_COUNT; i++) {
       const slot = document.createElement('button');
@@ -26,16 +28,16 @@ export class Hotbar {
       const name = items[i];
       slot.className = 'slot';
       slot.setAttribute('aria-current', String(i === active));
-      slot.setAttribute('aria-label', (i + 1) + ' ' + (name ?? 'Empty'));
+      slot.setAttribute('aria-label', `${i + 1} ${name ? itemName(name) : 'Kosong'}`);
       slot.innerHTML = '<small>' + (i + 1) + '</small>';
       slot.disabled = !name;
       if (name) {
-        slot.title = name;
+        slot.title = itemName(name);
         slot.addEventListener('click', () => this.select(i));
         slot.innerHTML += '<svg viewBox="0 0 32 32" aria-hidden="true">' + icons[name] + '</svg>';
         const badge = document.createElement('b');
         badge.textContent = name === 'Stun Device' ? String(charges) :
-          name === 'Flashlight' && lit ? 'ON' : name === 'Fuse' && installed ? '✓' : '';
+          name === 'Flashlight' && lit ? 'NYALA' : name === 'Fuse' && installed ? '✓' : '';
         slot.append(badge);
       }
       this.element.append(slot);
