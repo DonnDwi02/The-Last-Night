@@ -1,11 +1,21 @@
-// Quiet detuned drone with a slow breath. Audio starts only on player input.
+// Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
+  private readonly music = new Audio('/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3');
+  private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
+  private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
   private context?: AudioContext;
   private volume?: GainNode;
   private target = 0;
   private pulse?: OscillatorNode;
 
+  constructor() {
+    this.music.loop = true;
+    this.music.preload = 'auto';
+    this.music.volume = 0.28;
+  }
+
   start = (): void => {
+    if (this.music.paused) void this.music.play().catch(() => {});
     if (!window.AudioContext) return;
     if (!this.context) {
       const ctx = this.context = new AudioContext();
@@ -38,6 +48,13 @@ export class Ambience {
     }
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
+
+  playDoor(open: boolean): void {
+    if (document.hidden) return;
+    const sound = new Audio(open ? this.doorOpen : this.doorClose);
+    sound.volume = 0.55;
+    void sound.play().catch(() => {});
+  }
 
   private stride = 0;
 
@@ -106,6 +123,9 @@ export class Ambience {
   }
 
   dispose(): void {
+    this.music.pause();
+    this.music.removeAttribute('src');
+    this.music.load();
     void this.context?.close();
   }
 }
