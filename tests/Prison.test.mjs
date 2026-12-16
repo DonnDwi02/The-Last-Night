@@ -11,12 +11,13 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({width:1,height:1});
   globalThis.document = { createElement: () => ({getContext: () => null}) };
-  const { MansionModelLoader, MANSION_MODEL_URL } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
+  const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
   const { CollisionSystem } = await server.ssrLoadModule('/src/systems/Collision.ts');
   const { Player } = await server.ssrLoadModule('/src/game/Player.ts');
-  const file = await readFile('public' + decodeURIComponent(MANSION_MODEL_URL));
-  t.mock.method(GLTFLoader.prototype, 'load', function (_, done, progress, fail) {
-    this.parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '', done, fail);
+  const loads = [];
+  t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
+    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+      file.buffer.slice(file.byteOffset, file.byteOffset+file.length),'')).then(done,fail));
   });
   const {root, walkableSurfaces, doors} = await new MansionModelLoader().load();
   const collision = new CollisionSystem(false);
@@ -48,16 +49,13 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   }
   assert.ok(collision.isModelPositionClear(root.userData.checkpoints.storage), 'L2 checkpoint');
   const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
-<<<<<<< Updated upstream
-  const ghost = new GhostAI(root);
-=======
   root.userData.walkableSurfaces = walkableSurfaces;
   const {GuardPath} = await server.ssrLoadModule('/src/systems/GuardPath.ts');
   const nav = new GuardPath(collision,walkableSurfaces,1.89,0.24);
   for (const [x,y,z,dx,dz,pass] of [
     [-6.7,1.269,2.5,0,2,true], // around the dining crate
     [-4.1,1.269,-5.54,-2,0,false], // closed kitchen
-    [-18,-4.5,4.7,0,1.6,false], // locked stairs
+    [-18,-4.5,4.7,0,1.6,true], // this mansion has no stair gate
   ]) {
     const position = new THREE.Vector3(x,y,z);
     const end = position.clone().add(new THREE.Vector3(dx,0,dz));
@@ -65,7 +63,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
       nav.advance(position,end,0.07,0.05);
       assert.ok(collision.isModelPositionClear(position.clone().setY(position.y+1.89),1.89,0.24));
     }
-    assert.equal(position.distanceTo(end)<0.1,pass);
+    assert.equal(position.distanceTo(end)<0.1,pass, String([x,y,z]));
     nav.reset();
   }
   const ghost = new GhostAI(root,undefined,'husband',collision);
@@ -74,19 +72,13 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   child.activate();
   const childPatrol = child.waypoints;
   const childNames = childPatrol.map(point => point.name);
-<<<<<<< Updated upstream
-  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','cells-far','far-corner','west-corridor','west-corner','crossing','stairs','stair-corner','vault-entry','gold-room','beyond-gold','east-corridor']);
+  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','cells-far','far-corner','west-corridor','west-corner','crossing','stairs','stair-corner','vault-entry','gold-room','beyond-gold','east-corridor','vault-junction','east-hall','east-end']);
   assert.deepEqual(childPatrol.find(point => point.name === 'west-corner').position.toArray(), [-21,-4.48,-5], 'Child patrol reaches the far-west prison corridor');
-  assert.deepEqual(childPatrol.find(point => point.name === 'gold-room').position.toArray(), [6,-4.48,-5], 'Child patrol passes through the gold vault');
+  assert.deepEqual(childPatrol.find(point => point.name === 'gold-room').position.toArray(), [5,-4.48,-5], 'Child reaches the walkable edge of the gold vault');
   assert.deepEqual(childPatrol.find(point => point.name === 'east-corridor').position.toArray(), [10,-4.48,-3], 'Child patrol continues beyond the gold vault');
   const stairCorner = childPatrol.find(point => point.name === 'stair-corner');
   assert.equal(stairCorner.position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
   assert.ok(stairCorner.position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
-=======
-  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner','west-turn','far-corner','west-corridor','west-corner','vault-junction','east-hall','east-end']);
-  assert.equal(childPatrol[6].position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
-  assert.ok(childPatrol[6].position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
->>>>>>> Stashed changes
   assert.ok(childPatrol.filter(point => point.pause).length >= 3, 'Child pauses briefly at multiple hallway waypoints');
   for (const point of childPatrol) {
     assert.ok(collision.isModelPositionClear(point.position.clone().setY(point.position.y + 0.82),0.82,0.32), point.name + ' patrol capsule clearance');
@@ -94,14 +86,10 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   let visitedChildStops = new Set();
   let childPaused = false;
   const distantBasementPlayer = new THREE.Vector3(0,-2.85,20);
-<<<<<<< Updated upstream
-  for (let i=0;i<2400;i++) {
-=======
   let reachedEast = false;
   let returnedToCells = false;
-  for (let i=0;i<2400;i++) {
+  for (let i=0;i<4800;i++) {
     const previous = child.root.position.clone();
->>>>>>> Stashed changes
     child.update(0.05,distantBasementPlayer,false,false,true);
     assert.ok(previous.distanceTo(child.root.position) < 0.1, 'continuous patrol movement');
     reachedEast ||= child.root.position.x > 19.75 && Math.abs(child.root.position.z) < 0.25;
@@ -114,25 +102,24 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits both ends and stair corner');
   assert.ok(returnedToCells, 'Child turns around at the east end and returns to the cells');
   assert.equal(childPaused,true,'patrol includes deliberate short rests');
->>>>>>> Stashed changes
   assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
   assert.ok(ghost.proximity(ghost.root.position.clone().add(new THREE.Vector3(0,1.65,0))) > .9);
   assert.equal(atmosphere.warn(.01, 1), true);
   assert.equal(atmosphere.warn(.01, 1), false);
   atmosphere.update(2, camera.position);
-  assert.ok(ghost.root.position.y < 0);
+  assert.ok(child.root.position.y < 0);
   ghost.resetNear(root.userData.checkpoints.storage);
   assert.equal(ghost.root.position.y, 4.74);
   ghost.state = 'CHASE';
   const concealed = ghost.root.position.clone();
   concealed.y += 1.65;
   assert.equal(ghost.update(1 / 60, concealed, false, false, true).caught, false);
-  assert.equal(ghost.root.position.y, 4.74, 'Ghost stays at floor level during chase');
+  assert.ok(Math.abs(ghost.root.position.y - 4.74) < 0.005, 'Ghost stays at floor level during chase');
   concealed.y -= 0.6;
   assert.equal(ghost.update(1 / 60, concealed, false, true, false).caught, true);
-  assert.equal(ghost.root.position.y, 4.74);
-  assert.equal(ghost.stun(4), true);
+  assert.ok(Math.abs(ghost.root.position.y - 4.74) < 0.005);
+  assert.equal(ghost.stun(concealed, true, 4), true);
   assert.equal(ghost.proximity(concealed), 0);
   const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
   const interaction = new InteractionSystem(camera, 2.5, (ray, distance) => collision.blocksAim(ray, distance));

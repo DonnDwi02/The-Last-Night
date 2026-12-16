@@ -1,21 +1,20 @@
 # AI Project Handoff
 
-<<<<<<< Updated upstream
-Last reviewed: 2026-12-15
-=======
 Last reviewed: 2026-12-16
 
-<<<<<<< Updated upstream
-## Perluasan patroli Child melewati ruang emas · 16 Desember 2026
-=======
+## Pemulihan build Vite · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md tidak ditemukan (status tidak diketahui). Catatan lama dari cabang lain di bawah bersifat historis. Konflik Git dibersihkan di handoff ini, src/core/Game.ts, src/systems/GhostAI.ts dan tests/Prison.test.mjs. Game memakai satu hotbar, aktivasi enemies dan playLatch yang tersedia untuk buka/tutup pintu, tetap memberi tahu Husband.
+- src/systems/GuardPath.ts dipulihkan dari e69d77d untuk navigasi patroli. Probe model tidak menemukan lintasan ke (6,-5); target digeser ke tepi vault (5,-5). Simulasi 240 detik mencapai semua titik dan kembali dari ujung timur. Tes memakai model musuh asli dan tangga tanpa gerbang sesuai model cabang ini. tests/GameplayBlockerRegression.test.mjs melengkapi mock DOM keypad.
+- npm run build lulus (peringatan ukuran JS 725,86 kB), transform Vite empat modul lulus, npm test 9/9 lulus. Belum diuji langsung di browser; berikutnya cek suara pintu dan patroli secara visual. Tidak ada commit.
+
 ## Patroli Child sampai ujung timur B1 · 16 Desember 2026
 
 - src/systems/GhostAI.ts: dari simpang lama X -6, jalur tengah Z 0 diteruskan melalui X 4 dan 12 sampai X 20 (jeda 0,7 detik). Probe kapsul Child pada GLB masih lolos di X 20,4, terhalang di 20,5. Posisi awal, arah pertama ke sel, tangga dan pojok barat dipertahankan.
 - node tests/Prison.test.mjs lulus: simulasi patroli 120 detik mengunjungi seluruh waypoint, mencapai X > 19,75 dan kembali ke sel tanpa lompatan posisi atau benturan kapsul. npm run build lulus (advisory JS 757,24 kB). Tidak ada commit atau perubahan audio.
 - Berikutnya: amati frekuensi pertemuan pemain dengan Child setelah pengejaran di lorong timur; playtest browser untuk rute baru belum dilakukan.
 
-## AI, teras, minimap dan lemari · 16 Desember 2026
->>>>>>> Stashed changes
+## Perluasan patroli Child melewati ruang emas · 16 Desember 2026
 
 - Ruang yang dimaksud terpetakan sebagai `B1_Vault`. Rute Child kini diteruskan dari pojok lorong barat ke `vault-entry` (4,-5), `gold-room` (6,-5), lalu keluar melewati ruang emas ke koridor timur (9,-3 dan 10,-3), seluruhnya di elevasi B1. GuardPath pada model aktif menemukan rute dari pojok tangga ke vault (127 node), vault ke koridor setelahnya (70 node), dan titik akhir koridor (4 node); posisi akhir berada di area yang clear.
 - Ekspektasi waypoint dan waktu simulasi cakupan di `tests/Prison.test.mjs` diperbarui, namun suite tes tidak dijalankan. Build produksi dan gameplay browser untuk rute lengkap masih perlu diverifikasi.
@@ -96,7 +95,6 @@ Last reviewed: 2026-12-16
 - Changed: `src/game/GamepadInput.ts`, `src/ui/KeypadUI.ts`, `tests/GamepadInput.test.mjs`, this handoff and `docs/ai/DEVELOPMENT_STATUS.md`.
 - Commit identity uses the configured Git author `donyristanto14-rgb <donyristanto14@gmail.com>`. No push.
 - Next: investigate the existing Prison ghost-position test separately and verify focus recovery with a physical controller.
->>>>>>> Stashed changes
 
 ## In progress — drop selected inventory item, 2026-12-15
 

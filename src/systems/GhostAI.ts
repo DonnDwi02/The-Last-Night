@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GuardPath } from './GuardPath';
+import type { CollisionSystem } from './Collision';
 
 export type GhostState = 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'SEARCH' | 'RETURN';
 
@@ -7,6 +9,7 @@ interface Waypoint {
   readonly name: string;
   readonly position: THREE.Vector3;
   readonly links: string[];
+  readonly pause?: number;
 }
 
 const FLOOR_Y = [0.65, 3.1];
@@ -36,14 +39,21 @@ export class GhostAI {
   private walk?: THREE.AnimationAction;
   private idle?: THREE.AnimationAction;
   private readonly authored: boolean;
+  private readonly navigation?: GuardPath;
+  private patrolPauseTimer = 0;
   private mixer?: THREE.AnimationMixer;
 
   constructor(
     private readonly houseRoot: THREE.Object3D,
     onStateChange?: (state: GhostState) => void,
     readonly modelKind: 'child' | 'husband' = 'husband',
+    collision?: CollisionSystem,
   ) {
     this.authored = houseRoot.userData.authoredMansion === true;
+    if (collision && this.authored && houseRoot.userData.walkableSurfaces) {
+      const child = modelKind === 'child';
+      this.navigation = new GuardPath(collision, houseRoot.userData.walkableSurfaces, child ? 0.82 : 1.89, child ? 0.32 : 0.24);
+    }
 
     this.waypoints = buildWaypoints(this.authored, modelKind);
     this.byName = new Map(this.waypoints.map((waypoint) => [waypoint.name, waypoint]));
@@ -131,6 +141,8 @@ export class GhostAI {
 
   deactivate(): void {
     this.active = false;
+    this.navigation?.reset();
+    this.patrolPauseTimer = 0;
     this.state = 'PATROL';
     this.currentWaypoint = this.waypoints[0].name;
     this.patrolTarget = this.waypoints[0].links[0];
@@ -149,6 +161,8 @@ export class GhostAI {
   }
 
   resetNear(position: THREE.Vector3): void {
+    this.navigation?.reset();
+    this.patrolPauseTimer = 0;
     const nearest = this.nearestWaypoint(position);
     this.currentWaypoint = nearest.name;
     this.patrolTarget = nearest.links[0] ?? this.waypoints[0].name;
@@ -168,7 +182,8 @@ export class GhostAI {
     hidden: boolean,
   ): { caught: boolean; alerted: boolean } {
     if (!this.root.visible) return { caught: false, alerted: false };
-    const resting = this.stunTimer > 0 || this.state === 'SEARCH';
+    const resting = this.stunTimer > 0 || this.state === 'SEARCH' ||
+      (this.state === 'PATROL' && this.patrolPauseTimer > 0);
     if (this.walk && this.idle) {
       this.walk.enabled = !resting;
       this.idle.enabled = resting;
@@ -227,6 +242,10 @@ export class GhostAI {
   }
 
   private move(deltaTime: number, playerPosition: THREE.Vector3): void {
+    if (this.state === 'PATROL' && this.patrolPauseTimer > 0) {
+      this.patrolPauseTimer = Math.max(0, this.patrolPauseTimer - deltaTime);
+      return;
+    }
     let speed = 1.15;
     let destination: THREE.Vector3;
     if (this.state === 'CHASE') {
@@ -266,6 +285,10 @@ export class GhostAI {
         const links = this.byName.get(this.currentWaypoint)!.links;
         const neighbors = links.length > 1 ? links.filter(name => name !== previous) : links;
         this.patrolTarget = neighbors[Math.floor(Math.random() * neighbors.length)] ?? this.waypoints[0].name;
+        this.patrolPauseTimer = this.byName.get(this.currentWaypoint)!.pause ?? 0;
+        if (this.patrolPauseTimer > 0) {
+          return;
+        }
         destination = this.byName.get(this.patrolTarget)!.position;
       }
     }
@@ -274,7 +297,8 @@ export class GhostAI {
     const remaining = this.direction.length();
     if (remaining > 0.01) {
       this.direction.normalize();
-      this.root.position.addScaledVector(this.direction, Math.min(remaining, speed * deltaTime));
+      if (this.navigation) this.navigation.advance(this.root.position, destination, speed * deltaTime, deltaTime);
+      else this.root.position.addScaledVector(this.direction, Math.min(remaining, speed * deltaTime));
       this.root.rotation.y = Math.atan2(this.direction.x, this.direction.z);
     }
   }
@@ -357,8 +381,8 @@ export class GhostAI {
 
 function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[] {
   const nodes = new Map<string, Waypoint>();
-  const add = (name: string, x: number, y: number, z: number): Waypoint => {
-    const node = { name, position: new THREE.Vector3(x, y, z), links: [] };
+  const add = (name: string, x: number, y: number, z: number, pause?: number): Waypoint => {
+    const node = { name, pause, position: new THREE.Vector3(x, y, z), links: [] };
     nodes.set(name, node);
     return node;
   };
@@ -371,10 +395,6 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
     // Separate floor graphs keep each character assigned to its intended area.
     const path: [string, number, number, number][] = kind === 'child'
       ? [
-<<<<<<< Updated upstream
-        ['east', -12, -4.48, 0], ['cell', -17.61, -4.48, 0],
-        ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
-=======
         ['east', -6, -4.48, 0], ['cells-east', -9.5, -4.48, 0],
         ['cells-west', -13.5, -4.48, 0], ['cell', -17.61, -4.48, 0],
         // Turn west of the last cell and sweep the walkable far-west corridor.
@@ -382,9 +402,8 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
         ['west-corridor', -21.8, -4.48, -3], ['west-corner', -21, -4.48, -5],
         ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
         ['stair-corner', -19.2, -4.48, 3.8],
-        ['vault-entry', 4, -4.48, -5], ['gold-room', 6, -4.48, -5],
+        ['vault-entry', 4, -4.48, -5], ['gold-room', 5, -4.48, -5],
         ['beyond-gold', 9, -4.48, -3], ['east-corridor', 10, -4.48, -3],
->>>>>>> Stashed changes
       ]
       : [
         ['landing', 2.1, 4.74, 4.1], ['west', -1, 4.74, 4.1],
@@ -392,16 +411,17 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
         ['hall', 2.45, 4.74, -0.2], ['study', 4.1, 4.74, -0.2],
         ['door', 4.1, 4.74, 1.47],
       ];
+    const pauses: Record<string, number> = { east: 0.45, 'cells-west': 0.7, 'stair-corner': 0.45 };
     path.forEach(([name, x, y, z], i) => {
-      add(name, x, y, z);
+      add(name, x, y, z, kind === 'child' ? pauses[name] : undefined);
       if (i) connect(path[i - 1][0], name);
     });
     if (kind === 'child') {
-      // Append the east arm after linking the cells to preserve the first patrol leg.
+      // Continue through the east arm, then retrace the route back to the cells.
       add('vault-junction', 4, -4.48, 0);
       add('east-hall', 12, -4.48, 0);
       add('east-end', 20, -4.48, 0, 0.7);
-      connect('east', 'vault-junction');
+      connect('east-corridor', 'vault-junction');
       connect('vault-junction', 'east-hall');
       connect('east-hall', 'east-end');
     }

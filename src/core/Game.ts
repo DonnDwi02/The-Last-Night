@@ -34,7 +34,6 @@ export class Game {
   private readonly saveGroundDirection = new THREE.Vector3(0, -1, 0);
   private readonly dropDirection = new THREE.Vector3(0, -1, 0);
   private readonly dropForward = new THREE.Vector3();
-  private readonly hotbar = new Hotbar();
   private readonly roomMap = new RoomMap();
   private readonly handItems = new Map<string, THREE.Object3D>();
   private readonly hotbar = new Hotbar(index => {
@@ -119,10 +118,8 @@ export class Game {
         const result = this.puzzle.submitCode(code);
         if (result === 'correct') {
           this.unlockActiveDoor();
-          this.ghost?.activate();
           this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside.' + (this.pad.active ? '' : ' Click to resume.') : 'A sound moves somewhere in the hallway.');
           this.enemies.forEach((enemy) => enemy.activate());
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
           this.updateHud();
         }
         return result;
@@ -158,10 +155,10 @@ export class Game {
       this.collision.setModelRoot(this.scene.mansionModel);
       const child = new GhostAI(this.scene.mansionModel, (state) => {
         if (state === 'CHASE') this.showMessage('The Child', 'It saw you. Run or hide.');
-      }, 'child');
+      }, 'child', this.collision);
       const husband = new GhostAI(this.scene.mansionModel, (state) => {
         if (state === 'CHASE') this.showMessage('The Husband', 'He saw you. Run or hide.');
-      }, 'husband');
+      }, 'husband', this.collision);
       this.enemies.push(child, husband);
       this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
@@ -454,11 +451,8 @@ export class Game {
             if (this.opening.has(door)) return;
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
-<<<<<<< Updated upstream
-=======
-              this.ambience.playDoor(false);
+              this.ambience.playLatch();
               this.alertHusbandToDoor();
->>>>>>> Stashed changes
               return;
             }
             // Legacy saves may place players inside the archive without a key.
@@ -469,16 +463,10 @@ export class Game {
               return;
             }
             this.opening.set(door, { time: 0, open: true });
-<<<<<<< Updated upstream
             this.ambience.playLatch();
+            this.alertHusbandToDoor();
             if (door.userData.requiresKey) {
               this.showMessage('A ledger lies open', 'Every name is crossed out. The last line is still wet.');
-=======
-            this.ambience.playDoor(true);
-            this.alertHusbandToDoor();
-            if (door.userData.key === 'Master Key') {
-              this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
->>>>>>> Stashed changes
               this.scene.disturbLight();
               this.ambience.knock();
             }
