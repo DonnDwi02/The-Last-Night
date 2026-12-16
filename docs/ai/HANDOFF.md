@@ -2,6 +2,12 @@
 
 Last reviewed: 2026-12-16
 
+## Penyesuaian dengan PR #34 · 16 Desember 2026
+
+- Branch lokal `mekanik/game` maju lewat fast-forward ke `ddbac47`. Progres pengaturan, jeda dan inventaris dipulihkan. Konflik hanya pada handoff ini dan kedua catatan tetap tersimpan. Cadangan lokal `0c76773` sudah diterapkan, jangan diterapkan lagi.
+- `src/core/Game.ts` mempertahankan pemicu musik saat masuk permainan dan efek buka/tutup pintu dari PR #34. Di `src/systems/Ambience.ts`, volume umum mengalikan level asli musik 0,28 dan pintu 0,55, termasuk efek aktif. Gain Web Audio juga mengikuti pengaturan yang sama. Ketiga MP3 asli tetap utuh.
+- `tests/GameplayPause.test.mjs` menguji audio simulasi saat masuk dari menu, mengubah volume, membisukan suara, dan berhenti. Build produksi lulus dengan peringatan JS 751,62 kB. Hash ketiga MP3 di dist cocok dengan sumber. Seluruh 70 tes lulus. Berikutnya periksa autoplay, timing dan keseimbangan audio di browser desktop dengan perangkat asli. Belum ada commit baru atau push.
+
 ## Integrasi sound baru · 16 Desember 2026
 
 - Menghubungkan `Backsound Game The Last Night.mp3` sebagai musik latar berulang, dimulai saat pemain memilih masuk dari Menu Utama agar memenuhi kebijakan autoplay browser. Pemilihan dengan mouse, keyboard, dan gamepad melewati callback masuk yang sama. Musik memakai volume awal 0,28.
@@ -9,6 +15,14 @@ Last reviewed: 2026-12-16
 - Berubah: `src/systems/Ambience.ts`, `src/core/Game.ts`, dan handoff ini. Tidak ada perubahan gameplay/progresi. Tidak ada commit.
 - Verifikasi: `npm run build` lulus; Vite memberi advisory chunk JS 745,54 kB (>500 kB). Audio belum didengarkan langsung di browser, jadi keseimbangan volume, kecocokan timing, dan codec/playback pada perangkat sasaran masih UNKNOWN. Tes otomatis tidak dijalankan.
 - Berikutnya: dengarkan backsound dan buka/tutup beberapa pintu pada browser desktop; sesuaikan level jika diperlukan.
+
+## Pengaturan, jeda dan inventaris · 16 Desember 2026
+
+- Pengaturan tersedia di Menu Utama dan Jeda. Klik, Enter atau A menggilir nilai, kiri/kanan mengubahnya dua arah. Preferensi disimpan di `the-last-night.settings`. Jika akses penyimpanan ditolak, preferensi hanya berlaku selama sesi. Sensitivitas kamera mouse dan stik kanan 25–200%, volume umum 0–100%. Perubahan di `src/systems/Ambience.ts` terbatas pada gain keluaran bersama. Materi suara, BGM, SFX dan cutscene tidak diubah.
+- Easy, Normal dan Hard memberi 5/3/2 nyawa awal, percobaan keypad tanpa batas/5/3, pengali kecepatan dan jarak deteksi penjaga 0,85/1/1,15 serta pencarian 8/12/16 detik. Mengubah kesulitan di Jeda mempertahankan nyawa saat ini. Penguncian aktif tetap berjalan setelah beralih Normal ↔ Hard dan dihapus pada Easy. Muat dan Lanjutkan memakai nyawa dan kesulitan dari simpanan v1 melalui kolom lama `puzzle.difficulty`. Sensitivitas dan volume tetap mengikuti preferensi perangkat.
+- Esc membuka/menutup Jeda dan kembali dari submenu. Mulai Ulang dari Checkpoint memindahkan pemain ke titik terakhir dan memakai mekanisme respawn yang ada, dengan progres, barang dan nyawa saat ini. Simpan, Muat, Permainan Baru serta konfirmasi kembali ke Menu Utama dipertahankan. I, Tab atau View membuka/menutup Inventaris berisi barang, daya alat kejut, kunci serta barang di tangan. Memilih barang mengganti slot aktif. Inventaris dan submenu memakai jeda simulasi yang sama.
+- Berkas lain yang berubah adalah `src/core/Game.ts`, `src/ui/MainMenu.ts`, `src/ui/Settings.ts` (baru), `src/style.css`, `src/systems/GhostAI.ts`, `src/systems/Puzzle.ts`, `tests/GameplayPause.test.mjs`, `tests/SaveLoadRegression.test.mjs` dan dokumen ini. Tidak ada commit.
+- Verifikasi pada branch `mekanik/game` dengan `npm.cmd run build` berhasil (peringatan bundel JS 750,62 kB) dan `npm.cmd test` lulus 69/69. Tes headless mencakup input keyboard, klik dan kontroler simulasi, jeda, keypad, inventaris, checkpoint, persistensi, Muat, serta nilai gain keluaran tiruan. Belum diuji langsung di browser dengan Pointer Lock asli, perangkat audio dan kontroler fisik. Berikutnya uji ketiganya di desktop dan cek keseimbangan pengejaran pada setiap kesulitan.
 
 ## Menu utama · 16 Desember 2026
 

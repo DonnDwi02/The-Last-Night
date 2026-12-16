@@ -1,6 +1,7 @@
 import type { GamepadInput } from '../game/GamepadInput';
 import { GAME_SAVE_KEY, type GameSaveData, type GameSaveStore } from '../systems/GameSave';
 import { checkpointName } from './PlayerText';
+import type { SettingRows } from './Settings';
 
 const controls = [
   ['Bergerak / melihat', 'WASD / Mouse', 'LS / RS'],
@@ -9,10 +10,11 @@ const controls = [
   ['Pilih barang', '1–4', 'LB / RB'],
   ['Jatuhkan barang', 'G', 'R3'],
   ['Senter / alat kejut', 'F / Q', 'X / RT'],
+  ['Inventaris', 'I / Tab', 'View'],
   ['Jeda / simpan', 'Esc', 'Menu'],
 ];
 
-type Page = 'home' | 'help' | 'confirm';
+type Page = 'home' | 'help' | 'confirm' | 'settings';
 
 /** Modal while the loaded mansion waits for the player's choice. */
 export class MainMenu {
@@ -28,6 +30,7 @@ export class MainMenu {
   constructor(
     private readonly store: GameSaveStore,
     private readonly play: (save: GameSaveData | undefined, usingPad: boolean) => boolean,
+    private readonly rows: SettingRows,
   ) {
     this.dialog.className = 'main-menu';
     this.dialog.setAttribute('aria-label', 'Menu utama The Last Night');
@@ -87,7 +90,7 @@ export class MainMenu {
     this.buttons.push(button);
   }
 
-  private home(message = '', focus?: 'help' | 'new'): void {
+  private home(message = '', focus?: 'help' | 'new' | 'settings'): void {
     const result = this.store.load();
     this.begin('home', `
       <h1><span>THE LAST</span> NIGHT</h1>
@@ -106,13 +109,14 @@ export class MainMenu {
     const newIndex = this.buttons.length;
     this.button('Mulai Baru', () => this.startNew());
     this.button('Cara Bermain', () => this.help());
+    this.button('Pengaturan', () => this.settings());
     this.status.textContent = message || (
       result.status === 'unavailable' ? 'Penyimpanan browser tidak tersedia. Progres tidak dapat disimpan.' :
       result.status === 'invalid' ? 'Simpanan tidak dapat dibaca.' :
       result.status === 'ok' && !this.playable(result.data) ? 'Permainan sebelumnya telah berakhir.' : ''
     );
     this.panel.append(this.status);
-    this.select(focus === 'help' ? newIndex + 1 : focus === 'new' ? newIndex : 0);
+    this.select(focus === 'settings' ? newIndex + 2 : focus === 'help' ? newIndex + 1 : focus === 'new' ? newIndex : 0);
   }
 
   private playable(save: GameSaveData): boolean {
@@ -164,7 +168,16 @@ export class MainMenu {
     this.panel.scrollTop = 0;
   }
 
+  private settings(): void {
+    this.begin('settings', `<h2>Pengaturan</h2>
+      <p>Klik atau tekan ← / → untuk mengubah nilai. Kesulitan berlaku untuk permainan baru. Lanjutkan memakai kesulitan dari simpanan.</p>`);
+    this.rows.forEach((row, i) => this.button(row.label(), () => row.adjust(this.buttons[i], 1)));
+    this.button('Kembali', () => this.back());
+    this.select(0);
+  }
+
   private back(): void {
+    if (this.page === 'settings') return this.home('', 'settings');
     if (this.page !== 'home') this.home('', this.page === 'help' ? 'help' : 'new');
   }
 
@@ -198,7 +211,9 @@ export class MainMenu {
     const step = key === 'ArrowUp' || key === 'ArrowLeft' || event.code === 'KeyW' ? -1 :
       key === 'ArrowDown' || key === 'ArrowRight' || event.code === 'KeyS' ? 1 : 0;
     if (this.usingPad) this.inputHint(false);
-    if (step) this.move(step);
+    if (this.page === 'settings' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      this.rows[this.index]?.adjust(this.buttons[this.index], step);
+    } else if (step) this.move(step);
     else if (key === 'Escape') { if (!event.repeat) this.back(); }
     else if (key === 'Enter' || key === ' ') { if (!event.repeat) this.buttons[this.index].click(); }
     else return;
@@ -211,6 +226,7 @@ export class MainMenu {
     if (!this.usingPad) this.inputHint(true);
     if (pad.pressed(1)) this.back();
     else if (pad.pressed(0)) this.buttons[this.index].click();
+    else if (this.page === 'settings' && pad.dx) this.rows[this.index]?.adjust(this.buttons[this.index], pad.dx);
     else this.move(step);
   }
 }

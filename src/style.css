@@ -157,6 +157,9 @@ canvas {
 }
 
 .pad-menu {
+  box-sizing: border-box;
+  max-height: 92dvh;
+  overflow-y: auto;
   background: #161410;
   color: #eee1c6;
   border: 1px solid #806b50;
@@ -166,6 +169,9 @@ canvas {
 }
 .pad-menu::backdrop { background: #050609aa; }
 .pad-menu h2 { margin-top: 0; font: 1.45rem Georgia, serif; }
+.pad-menu p { margin: .45rem 0; text-align: left; }
+.pad-menu small { color: #ccb997; }
+.pad-menu button:hover { border-color: #ffda91; }
 .pad-menu button {
   display: block;
   margin: 0.7rem auto;

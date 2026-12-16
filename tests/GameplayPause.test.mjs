@@ -54,7 +54,17 @@ class Element extends EventTarget {
   }
 }
 
+class AudioStub extends EventTarget {
+  paused = true;
+  constructor(src) { super(); this.src = src; }
+  async play() { this.paused = false; }
+  pause() { this.paused = true; }
+  removeAttribute() {}
+  load() {}
+}
+
 function start(t) {
+  globalThis.Audio = AudioStub;
   globalThis.document = new EventTarget();
   document.createElement = name => new Element(name);
   document.body = new Element('body');
@@ -92,10 +102,185 @@ function menuSession(t) {
   return game;
 }
 
+test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu berikutnya', t => {
+  const game = menuSession(t);
+  const audio = game.ambience;
+  game.openMainMenu();
+  assert.equal(audio.music.paused, true);
+  assert.equal(audio.music.volume, 0.28);
+  assert.equal(audio.music.loop, true);
+  game.mainMenu.buttons.at(-1).click();
+  press('ArrowDown');
+  press('ArrowDown');
+  for (let i = 0; i < 5; i++) press('ArrowLeft');
+  press('Escape');
+  game.mainMenu.buttons[0].click();
+  assert.equal(audio.music.paused, false);
+  assert.equal(audio.music.volume, 0.14);
+  audio.playDoor(true);
+  const [open] = audio.playingDoors;
+  assert.match(open.src, /MembukaPintu/);
+  assert.equal(open.volume, 0.275);
+  audio.setVolume(0);
+  assert.equal(open.volume, 0);
+  assert.equal(audio.music.volume, 0);
+  audio.playDoor(false);
+  const close = [...audio.playingDoors].at(-1);
+  assert.match(close.src, /MenutupPintu/);
+  assert.equal(close.volume, 0);
+  open.dispatchEvent(new Event('ended'));
+  audio.setVolume(100);
+  assert.equal(audio.playingDoors.size, 1);
+  assert.equal(close.volume, 0.55);
+  assert.equal(audio.music.volume, 0.28);
+  game.stop();
+  assert.ok(close.paused && audio.music.paused);
+});
+
+test('Preferensi tersimpan dapat dibaca ulang, nilai rusak atau penyimpanan diblokir memakai nilai awal', async t => {
+  const { readSettings, storeSettings } = await server.ssrLoadModule('/src/ui/Settings.ts');
+  menuSession(t);
+  const expected = { difficulty: 'easy', sensitivity: 175, volume: 0 };
+  storeSettings(expected);
+  assert.deepEqual(readSettings(), expected);
+  const defaults = { difficulty: 'normal', sensitivity: 100, volume: 100 };
+  window.localStorage.getItem = () => '{"difficulty":"invalid","sensitivity":-1,"volume":110}';
+  assert.deepEqual(readSettings(), defaults);
+  Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+  assert.deepEqual(readSettings(), defaults);
+  assert.doesNotThrow(() => storeSettings(expected));
+});
+
+test('Kesulitan Easy memulai dengan lima nyawa dan klik volume mengatur keluaran umum', t => {
+  const game = menuSession(t);
+  game.openMainMenu();
+  game.mainMenu.buttons.at(-1).click();
+  press('ArrowLeft');
+  game.ambience.output = { gain: { value: 1 } };
+  game.mainMenu.buttons[2].click();
+  assert.equal(game.ambience.output.gain.value, 0);
+  game.mainMenu.buttons[2].click();
+  assert.equal(game.ambience.output.gain.value, 0.1);
+  game.mainMenu.buttons.at(-1).click();
+  game.mainMenu.buttons[0].click();
+  assert.equal(game.lives, 5);
+  assert.equal(game.puzzle.getState().attemptsRemaining, null);
+});
+
+test('Pengaturan tidak menghabiskan waktu penguncian keypad selama jeda', t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const game = menuSession(t);
+  for (let i = 0; i < 5; i++) game.puzzle.submitCode('0000');
+  now += 3000;
+  for (const key of ['Escape', 'ArrowDown', 'Enter']) press(key);
+  now += 50000;
+  for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'Escape', 'Escape']) press(key);
+  const data = game.createSaveData();
+  assert.equal(data.puzzle.difficulty, 'hard');
+  assert.equal(data.puzzle.attemptsUsed, 3);
+  assert.equal(data.puzzle.lockoutMilliseconds, 7000);
+  assert.ok(game.saveStore.save(data));
+});
+
+test('Pengaturan menu utama dan jeda berbagi nilai, Muat memulihkan kesulitan dan nyawa', t => {
+  const game = menuSession(t);
+  game.openMainMenu();
+  for (const code of ['ArrowUp', 'Enter', 'ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) press(code);
+  assert.equal(game.mainMenu.page, 'settings');
+  assert.equal(game.controls.pointerLock.pointerSpeed, 1.25);
+  assert.equal(game.ambience.level, 0.9);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('the-last-night.settings')),
+    { difficulty: 'hard', volume: 90, sensitivity: 125 });
+  for (const key of ['Escape', 'ArrowDown', 'Enter']) press(key);
+  assert.equal(game.lives, 2);
+  assert.equal(game.puzzle.getState().attemptsRemaining, 3);
+  assert.ok(game.saveStore.save(game.createSaveData()));
+  for (const key of ['Escape', 'ArrowDown', 'Enter', 'ArrowRight']) press(key);
+  assert.equal(game.puzzle.getState().difficulty, 'easy');
+  assert.equal(game.puzzle.getState().attemptsRemaining, null);
+  assert.equal(game.lives, 2);
+  press('Escape');
+  assert.equal(game.menuPage, 'pause');
+  assert.ok(game.padMenu.open);
+  game.padMenu.children.find(el => el.textContent === 'Muat').click();
+  assert.equal(game.settings.difficulty, 'hard');
+  assert.equal(game.puzzle.getState().attemptsRemaining, 3);
+  assert.equal(game.lives, 2);
+  assert.equal(game.controls.pointerLock.pointerSpeed, 1.25);
+});
+
+test('I dan Tab membuka inventaris, menghentikan waktu dan memilih slot', t => {
+  const game = menuSession(t);
+  game.inventory.add('Flashlight').add('Stun Device');
+  game.keys.add('Basement Key');
+  game.stunCharges = 1;
+  game.stunCooldown = 6;
+  game.controls.pointerLock.lock();
+  press('KeyI');
+  game.renderFrame(1000);
+  game.renderFrame(3000);
+  assert.equal(game.stunCooldown, 6);
+  const labels = () => game.padMenu.children.map(el => el.textContent).join(' ');
+  assert.match(labels(), /Dipegang · Senter/);
+  assert.match(labels(), /Alat Kejut · 1\/3 daya/);
+  assert.match(labels(), /Kunci Basement · Dimiliki/);
+  assert.match(labels(), /Kunci Utama · Tidak dibawa/);
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(game.activeSlot, 1);
+  assert.equal(game.padMenu.open, false);
+  press('Tab');
+  assert.match(labels(), /Dipegang · Alat Kejut/);
+  press('Tab');
+  assert.equal(game.padMenu.open, false);
+  press('Escape');
+  assert.ok(game.padMenu.open);
+  press('Escape');
+  assert.equal(game.padMenu.open, false);
+});
+
+test('Mulai ulang dari checkpoint mengeluarkan pemain dari persembunyian dan mempertahankan progres', t => {
+  const game = menuSession(t);
+  game.checkpoint.set(1, 6.39, 2);
+  game.hiddenSpot = new THREE.Group();
+  game.lives = 1;
+  game.inventory.add('Master Key');
+  press('Escape');
+  game.padMenu.children.find(el => el.textContent === 'Mulai Ulang dari Checkpoint').click();
+  assert.ok(game.camera.position.equals(game.checkpoint));
+  assert.equal(game.hiddenSpot, undefined);
+  assert.equal(game.lives, 1);
+  assert.ok(game.inventory.has('Master Key'));
+  assert.equal(game.padMenu.open, false);
+});
+
+test('Kontroler mengatur kesulitan, kembali ke jeda dan membuka inventaris', t => {
+  const game = menuSession(t);
+  const step = (button, dx = 0, dy = 0) => {
+    game.pad.poll = () => Object.assign(game.pad, { active: true, dx, dy });
+    game.pad.pressed = i => i === button;
+    game.renderFrame(1000);
+  };
+  step(9);
+  step(null, 0, 1);
+  step(0);
+  assert.equal(game.menuPage, 'settings');
+  step(null, -1);
+  assert.equal(game.settings.difficulty, 'easy');
+  step(1);
+  assert.equal(game.menuPage, 'pause');
+  step(9);
+  step(8);
+  assert.equal(game.menuPage, 'inventory');
+  step(1);
+  assert.equal(game.padMenu.open, false);
+});
+
 test('Menu tanpa simpanan menahan gameplay, membuka panduan dan memulai game dengan keyboard', t => {
   const game = menuSession(t);
   game.openMainMenu();
-  assert.deepEqual(game.mainMenu.buttons.map(b => b.textContent), ['Mulai Baru', 'Cara Bermain']);
+  assert.deepEqual(game.mainMenu.buttons.map(b => b.textContent), ['Mulai Baru', 'Cara Bermain', 'Pengaturan']);
   const player = t.mock.method(game.player, 'update', () => {});
   press('KeyE');
   game.renderFrame(1000);
@@ -188,11 +373,11 @@ test('Kembali ke Menu Utama dari Jeda memerlukan konfirmasi dan tidak menghapus 
   window.location = { reload: t.mock.fn() };
   press('Escape');
   const choose = text => game.padMenu.children.find(el => el.textContent === text).click();
-  choose('Menu Utama');
+  choose('Kembali ke Menu Utama');
   choose('Batal');
   assert.equal(game.padMenu.open, true);
   assert.equal(window.location.reload.mock.callCount(), 0);
-  choose('Menu Utama');
+  choose('Kembali ke Menu Utama');
   choose('Kembali ke Menu Utama');
   assert.equal(window.location.reload.mock.callCount(), 1);
   assert.equal(game.saveStore.load().status, 'ok');
