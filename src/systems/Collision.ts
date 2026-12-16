@@ -151,7 +151,11 @@ export class CollisionSystem {
       }
       return tree.subTrees.some(blocked);
     };
-    return !!this.modelOctree && blocked(this.modelOctree);
+    if (this.modelOctree && blocked(this.modelOctree)) return true;
+    for (const door of this.doorCollisionTrees.values()) {
+      if (door.blocking && blocked(door.octree)) return true;
+    }
+    return false;
   }
 
   openModelDoor(doorId: string): void {
@@ -285,7 +289,7 @@ export class CollisionSystem {
 
     // Large coplanar GLB faces otherwise get copied down to millimetre-sized
     // cells. Keep six subdivisions and the same exact triangle narrow phase.
-    if (this.modelRoot?.userData.authoredMansion && meshes.length > 1) {
+    if (meshes.length > 1) {
       octree.calcBox();
       octree.split(Math.max(0, octree.maxLevel - 5));
       return octree;

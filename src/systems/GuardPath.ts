@@ -64,6 +64,7 @@ export class GuardPath {
     this.retry -= dt;
     if (this.goal.distanceToSquared(goal)>0.49) {
       this.goal.copy(goal);
+      this.retry = 0;
       this.detour = [];
     }
     if (this.detour[0]?.distanceTo(at)<0.04) this.detour.shift();
@@ -75,8 +76,10 @@ export class GuardPath {
     for (let i=0;i<steps;i++) {
       const p = this.sample(at,at.x+next.x/steps,at.z+next.z/steps);
       if (!p) {
+        // A moving leaf can invalidate a cached path before its next node.
+        this.detour = [];
         if (this.retry<=0) {
-          this.detour = this.route(at.clone(),goal);
+          this.detour = this.route(at.clone(), goal, 850);
           this.retry = 0.65;
         }
         return false;

@@ -617,10 +617,30 @@ function addHideSpot(root: THREE.Group, box: (name: string, mat: THREE.Material,
   const group = new THREE.Group();
   group.name = name;
   group.position.set(x, floorY, z);
-  const body = box(`${name} body`, m.darkWood, 0.9, 2.05, 0.72, 0, 1.025, 0);
-  group.add(body);
+  // Build an opaque, solid cabinet shell instead of one monolithic block. The
+  // split front leaves a narrow eye slit; the player can see out without
+  // relying on transparent materials or disabling the cabinet's collision.
+  const part = (partName: string, w: number, h: number, d: number, px: number, py: number, pz: number, mat = m.darkWood) => {
+    const mesh = box(`${name} ${partName}`, mat, w, h, d, px, py, pz);
+    group.add(mesh);
+    return mesh;
+  };
+  part('left shell', 0.09, 2.05, 0.72, -0.405, 1.025, 0);
+  part('right shell', 0.09, 2.05, 0.72, 0.405, 1.025, 0);
+  part('back shell', 0.9, 2.05, 0.09, 0, 1.025, -0.315);
+  part('top shell', 0.9, 0.08, 0.72, 0, 2.01, 0);
+  part('bottom shell', 0.9, 0.08, 0.72, 0, 0.04, 0);
+  part('door left stile', 0.09, 1.9, 0.07, -0.405, 1.03, 0.325, m.wood);
+  part('door right stile', 0.09, 1.9, 0.07, 0.405, 1.03, 0.325, m.wood);
+  part('door upper panel', 0.72, 0.28, 0.07, 0, 1.91, 0.325, m.wood);
+  part('door lower panel', 0.72, 1.49, 0.07, 0, 0.805, 0.325, m.wood);
+  const trim = new THREE.MeshStandardMaterial({color: 0x674832, emissive: 0x29190f});
+  for (const y of [1.55, 1.77]) part('inner lip', 0.72, 0.045, 0.045, 0, y, 0.27, trim);
+  part('door seam', 0.022, 1.89, 0.04, 0.18, 1.025, 0.26, trim);
+  part('interior shelf', 0.68, 0.035, 0.45, 0, 1.18, -0.02, m.wood);
+  part('interior hanging rail', 0.58, 0.035, 0.035, 0, 1.72, -0.12, m.brass);
   group.userData.isHidingSpot = true;
-  group.userData.hidePosition = new THREE.Vector3(x, floorY + 1.65, z);
+  group.userData.hidePosition = new THREE.Vector3(x, floorY + 1.66, z - 0.03);
   const exitPositions: Record<string, THREE.Vector3> = {
     // Bedroom A's previous +X exit landed inside its bed footprint.
     'Bedroom Wardrobe': new THREE.Vector3(-3.55, floorY + 1.65, -2.65),
@@ -805,7 +825,12 @@ export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
     ['Storage Cover', -2.45, 4.74, 3.6, -1.25],
   ] as const) {
     addHideSpot(root, box, name, x, y, z, materials);
-    root.getObjectByName(name)!.userData.hideExitPosition = new THREE.Vector3(exitX, y + 1.65, name === 'Bedroom Wardrobe' ? -4.66 : z);
+    const spot = root.getObjectByName(name)!;
+    const exit = new THREE.Vector3(exitX, y + 1.65, name === 'Bedroom Wardrobe' ? -4.66 : z);
+    spot.userData.hideExitPosition = exit;
+    spot.rotation.y = name === 'Bedroom Wardrobe' ? 0 : Math.PI / 2;
+    spot.userData.hideYaw = spot.rotation.y - Math.PI;
+    spot.userData.hidePosition = spot.localToWorld(new THREE.Vector3(0, 1.66, -0.03));
   }
   return [gate];
 }

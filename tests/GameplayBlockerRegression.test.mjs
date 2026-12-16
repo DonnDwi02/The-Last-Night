@@ -137,6 +137,8 @@ test('all runtime hiding exits are clear for the actual standing player capsule'
 });
 
 class FakeElement {
+  blur() {}
+  querySelector() { return null; }
   children = [];
   handlers = new Map();
   hidden = false;

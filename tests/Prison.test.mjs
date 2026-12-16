@@ -48,7 +48,12 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
     assert.ok(collision.isModelPositionClear(root.getObjectByName(name).userData.hideExitPosition), name);
   }
   assert.ok(collision.isModelPositionClear(root.userData.checkpoints.storage), 'L2 checkpoint');
-  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const { GhostAI, GHOST_DIFFICULTY } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  for (const field of ['pace','detection','chase','search','hearing','attack']) {
+    assert.ok(GHOST_DIFFICULTY.easy[field] < GHOST_DIFFICULTY.normal[field] || field === 'attack');
+    if (field === 'attack') assert.ok(GHOST_DIFFICULTY.easy.attack > GHOST_DIFFICULTY.normal.attack && GHOST_DIFFICULTY.normal.attack > GHOST_DIFFICULTY.hard.attack);
+    else assert.ok(GHOST_DIFFICULTY.normal[field] < GHOST_DIFFICULTY.hard[field]);
+  }
   root.userData.walkableSurfaces = walkableSurfaces;
   const {GuardPath} = await server.ssrLoadModule('/src/systems/GuardPath.ts');
   const nav = new GuardPath(collision,walkableSurfaces,1.89,0.24);
@@ -72,24 +77,42 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   child.activate();
   const childPatrol = child.waypoints;
   const childNames = childPatrol.map(point => point.name);
-  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner']);
-  assert.equal(childPatrol.at(-1).position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
-  assert.ok(childPatrol.at(-1).position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
+  assert.deepEqual(childNames, ['east','cells-east','cells-west','cell','crossing','stairs','stair-corner','west-turn','far-corner','west-corridor','west-corner','vault-entry','gold-room','beyond-gold','east-corridor','vault-junction','east-hall','east-end']);
+  assert.equal(childPatrol[6].position.z, 3.8, 'patrol reaches the basement stair corner without entering the gate');
+  assert.ok(childPatrol[6].position.x < -19, 'stair-corner waypoint stays clear of the gate centerline');
   assert.ok(childPatrol.filter(point => point.pause).length >= 3, 'Child pauses briefly at multiple hallway waypoints');
   for (const point of childPatrol) {
     assert.ok(collision.isModelPositionClear(point.position.clone().setY(point.position.y + 0.82),0.82,0.32), point.name + ' patrol capsule clearance');
   }
+  for (const name of ['left shell','right shell','back shell','top shell','bottom shell','door upper panel','door lower panel']) {
+    assert.ok(root.getObjectByName('Bedroom Wardrobe ' + name), 'opaque wardrobe detail: ' + name);
+  }
+  const wardrobe = root.getObjectByName('Bedroom Wardrobe');
+  const cabinetRay = new THREE.Raycaster(
+    wardrobe.localToWorld(new THREE.Vector3(0,1.66,-0.03)), new THREE.Vector3(0,0,1), 0, 0.7,
+  );
+  assert.equal(cabinetRay.intersectObject(wardrobe,true).length,0,'eye slit remains open without transparent cabinet materials');
+  let translucentCabinetMaterials = 0;
+  wardrobe.traverse(o => { if (o.isMesh && o.material.transparent) translucentCabinetMaterials++; });
+  assert.equal(translucentCabinetMaterials,0,'hiding cabinet is opaque');
   let visitedChildStops = new Set();
   let childPaused = false;
   const distantBasementPlayer = new THREE.Vector3(0,-2.85,20);
-  for (let i=0;i<1200;i++) {
+  let reachedEast = false;
+  let returnedToCells = false;
+  for (let i=0;i<4800;i++) {
+    const previous = child.root.position.clone();
     child.update(0.05,distantBasementPlayer,false,false,true);
+    assert.ok(previous.distanceTo(child.root.position) < 0.1, 'continuous patrol movement');
+    reachedEast ||= child.root.position.x > 19.75 && Math.abs(child.root.position.z) < 0.25;
+    returnedToCells ||= reachedEast && child.root.position.x < -9;
     for (const point of childPatrol) if (child.root.position.distanceTo(point.position) < 0.22) visitedChildStops.add(point.name);
     childPaused ||= child.patrolPauseTimer > 0;
     assert.ok(collision.isModelPositionClear(child.root.position.clone().setY(child.root.position.y + 0.82),0.82,0.32));
     assert.ok(child.root.position.distanceTo(new THREE.Vector3(-18.6,-4.48,5.55)) > 1.4, 'Child does not occupy the stair-gate opening');
   }
-  assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits the hallway and stair corner');
+  assert.deepEqual([...visitedChildStops].sort(), [...childNames].sort(), 'Child patrol visits both ends and stair corner');
+  assert.ok(returnedToCells, 'Child turns around at the east end and returns to the cells');
   assert.equal(childPaused,true,'patrol includes deliberate short rests');
   assert.equal(ghost.proximity(camera.position), 0);
   ghost.activate();
@@ -112,6 +135,41 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.equal(child.stun(camera.position,false),false);
   ghost.resetNear(root.userData.checkpoints.storage);
   assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
+  ghost.resetNear(new THREE.Vector3(4.1,4.74,1.47));
+  for (const level of ['easy','normal','hard']) {
+    ghost.setDifficulty(level);
+    const source = ghost.root.position.clone();
+    source.x += GHOST_DIFFICULTY[level].hearing + 0.01;
+    assert.equal(ghost.hearDoor(source),false);
+    source.x -= 0.02;
+    assert.equal(ghost.hearDoor(source),true);
+    source.y -= 3.47;
+    assert.equal(ghost.hearDoor(source),false);
+  }
+  ghost.setDifficulty('easy');
+  const tooFarForEasy = ghost.root.position.clone().add(new THREE.Vector3(5,0,0));
+  assert.equal(ghost.hearDoor(tooFarForEasy),false,'Easy Husband hearing is bounded to its profile radius');
+  ghost.setDifficulty('normal');
+  const sourceDoor = root.getObjectByName('L2 Upper study');
+  const nearbyDoor = sourceDoor.getWorldPosition(new THREE.Vector3());
+  const behindDoor = new THREE.Vector3(5.9,6.39,1.47);
+  assert.equal(ghost.stun(behindDoor,false),false,'closed door blocks a nearby stun');
+  assert.equal(ghost.stun(new THREE.Vector3(1.6,6.39,1.47),false),false,'stun requires proximity');
+  assert.ok(collision.rotateDoor(sourceDoor,sourceDoor.userData.swing));
+  assert.equal(ghost.hearDoor(nearbyDoor),true,'Husband investigates a nearby same-floor door sound');
+  assert.equal(ghost.currentState,'INVESTIGATE');
+  assert.equal(ghost.lastKnownPosition.distanceTo(nearbyDoor),0,'investigation target is the actual sound source');
+  assert.equal(child.hearDoor(nearbyDoor),false,'Child does not consume Husband-only door sound events');
+  for(let i=0;i<30;i++) {
+    const before = ghost.root.position.clone();
+    ghost.update(0.05,new THREE.Vector3(0,-2.85,20),false,false,true);
+    assert.ok(before.distanceTo(ghost.root.position)<0.33,'door investigation moves without teleporting');
+    assert.ok(collision.isModelPositionClear(ghost.root.position.clone().setY(ghost.root.position.y+1.89),1.89,0.24));
+  }
+  assert.ok(ghost.root.position.distanceTo(nearbyDoor)<0.35);
+  assert.equal(ghost.currentState,'SEARCH');
+  collision.rotateDoor(sourceDoor,0);
+  ghost.resetNear(root.userData.checkpoints.storage);
   ghost.state = 'CHASE';
   const concealed = ghost.root.position.clone();
   concealed.y += 1.65;
@@ -119,6 +177,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002, 'Ghost stays at floor level during chase');
   concealed.y -= 0.6;
   assert.equal(ghost.update(1 / 60, concealed, false, true, false).caught, true);
+  assert.equal(ghost.update(1 / 60, concealed, false, true, false).caught, false,'attack cooldown prevents a second immediate hit');
   assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
   assert.equal(ghost.stun(concealed,true), true);
   assert.equal(ghost.proximity(concealed), 0);
@@ -175,6 +234,28 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
     porch.ray.origin.set(x,1,z);
     assert.ok(porch.intersectObjects(walkableSurfaces,false).some(h=>Math.abs(h.point.y-0.7)<0.002));
   }
+  // The authored porch rails meet at corners via measured runtime collision
+  // proxies. Test both sides, the entry/stair cross-rails, and diagonal corner approaches.
+  for (const [x,z,dx,dz,label] of [
+    [5,9,2,0,'east fence'],[-5,9,-2,0,'west fence'],
+    [4,8.5,0,-3,'entry-side wall'],[4,8.5,0,3,'stair-side fence'],
+    [4,9.5,3,3,'east front corner'],[-4,9.5,-3,3,'west front corner'],
+    [5,8,1,-1,'east entry corner'],[-5,8,-1,-1,'west entry corner'],
+  ]) {
+    const start = new THREE.Vector3(x,2.35,z);
+    assert.ok(collision.isModelPositionClear(start), label + ' approach is not occupied');
+    const moved = collision.movePlayerInModel(start,new THREE.Vector3(dx,0,dz),1.65);
+    assert.ok(moved.distanceTo(start) < Math.hypot(dx,dz) * 0.9, label + ' blocks penetration');
+    assert.ok(Math.abs(moved.x) < 6.5 && moved.z > 6.3 && moved.z < 10.9, label + ' keeps player on the porch side');
+  }
+  for (const sign of [-1,1]) {
+    for (const [x,z,dx,dz] of [[9,9,-4,0],[4,14,0,-4]]) {
+      const start = new THREE.Vector3(sign*x,1.65,z);
+      assert.ok(collision.isModelPositionClear(start),start.toArray().join());
+      const end = collision.movePlayerInModel(start,new THREE.Vector3(sign*dx,0,dz),1.65);
+      assert.ok(dx ? sign*end.x > 6.5 : end.z > 11.2, 'outside porch approach');
+    }
+  }
   walk(-2.3,4.6,1.27);
   aim('Caretaker ledger');
   walk(0,4,1.27);
@@ -186,6 +267,8 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(-1,2.47,4.74);
   walk(-1,4.1,4.74);
   walk(2.1,4.1,4.74);
+  const stun = root.getObjectByName('Stun Device');
+  assert.deepEqual([stun.position.x, stun.position.z], [-21, -3.6]);
   assert.ok(root.getObjectByName('Master Key').position.x < -13);
   for (const name of ['Ivory Key','Copper Key','Cobalt Key','Basement Key','Stun Device','Master Key','Panel note','Archive note']) {
     const item = root.getObjectByName(name);
@@ -254,10 +337,21 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
       collision.rotateDoor(door,0);
     }
   }
-  // Check floor connectivity after doors have been opened. Flood from the
+  // Sweep locked jambs from both rooms, including oblique approaches.
+  for (const door of doors.filter(d => d.userData.requiresKey)) {
+    for (const side of [-1, 1]) for (const edge of [-1, 1]) {
+      const start = door.localToWorld(new THREE.Vector3(edge * 0.28, 1.65, side * 0.55));
+      const target = door.localToWorld(new THREE.Vector3(edge * 0.88, 1.65, -side * 0.7));
+      assert.ok(collision.isModelPositionClear(start), door.name + ' jamb approach');
+      const end = collision.movePlayerInModel(start, target.sub(start), 1.65);
+      assert.ok(door.worldToLocal(end).z * side > 0, door.name + ' diagonal bypass');
+    }
+  }
+  // With ordinary doors open, no key room may be reachable through a partition.
+  // Then check floor connectivity after all doors have been opened. Flood from the
   // hall over standing-capsule samples, not through the narrow central void.
-  for (const d of doors.slice(2)) collision.rotateDoor(d, d.userData.swing);
-  for (const level of [1,2]) {
+  for (const [level, locked] of [[2,true],[1,false],[2,false]]) {
+    for (const d of doors.slice(2)) collision.rotateDoor(d, locked && d.userData.requiresKey ? 0 : d.userData.swing);
     const y = level === 1 ? 2.919 : 6.389;
     const queue = [[0,16]], visited = new Set(), clear = new Set();
     const probe = new THREE.Vector3();
@@ -274,6 +368,16 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
       if(!collision.isModelPositionClear(probe) || !down.intersectObjects(surfaces,false).length) continue;
       clear.add(id);
       queue.push([x-1,z],[x+1,z],[x,z-1],[x,z+1]);
+    }
+    if (locked) {
+      for (const d of doors.filter(d => d.name.startsWith('L2') && d.userData.requiresKey)) {
+        const reached = [-1,1].map(side => {
+          const p = d.localToWorld(new THREE.Vector3(0,1.65,side*0.6));
+          return clear.has(Math.round(p.x*4)*100 + Math.round(p.z*4));
+        });
+        assert.ok(!reached.every(Boolean), 'Both sides reachable around ' + d.name);
+      }
+      continue;
     }
     for(const d of doors.slice(2).filter(d=>d.name.startsWith('L'+level))) {
       const id = Math.round(d.position.x*4)*100+Math.round(d.position.z*4);

@@ -12,6 +12,12 @@ interface Waypoint {
   readonly pause?: number;
 }
 
+export const GHOST_DIFFICULTY = {
+  easy: { pace: 0.82, detection: 6.5, chase: 2.8, search: 8, hearing: 4.5, attack: 3.4 },
+  normal: { pace: 1, detection: 8.5, chase: 3.8, search: 12, hearing: 7, attack: 2.4 },
+  hard: { pace: 1.18, detection: 10.5, chase: 5.2, search: 16, hearing: 9, attack: 1.6 },
+} as const;
+
 const FLOOR_Y = [0.65, 3.1];
 const ENEMY_MODELS = {
   child: '/assets/models/files/child_slendrina.glb',
@@ -32,10 +38,21 @@ export class GhostAI {
   private lastKnownPosition = new THREE.Vector3();
   private pace = 1;
   private searchDuration = 12;
+  private detectionRange = 8.5;
+  private hearingRange = 7;
+  private chaseDuration = 3.8;
+  private attackCooldown = 2.4;
+  private chaseTimer = 0;
+  private attackTimer = 0;
 
   setDifficulty(level: 'easy' | 'normal' | 'hard'): void {
-    this.pace = { easy: 0.85, normal: 1, hard: 1.15 }[level];
-    this.searchDuration = { easy: 8, normal: 12, hard: 16 }[level];
+    const profile = GHOST_DIFFICULTY[level];
+    this.pace = profile.pace;
+    this.detectionRange = profile.detection;
+    this.chaseDuration = profile.chase;
+    this.searchDuration = profile.search;
+    this.hearingRange = profile.hearing;
+    this.attackCooldown = profile.attack;
   }
 
   private searchTimer = 0;
@@ -56,7 +73,7 @@ export class GhostAI {
     private readonly houseRoot: THREE.Object3D,
     onStateChange?: (state: GhostState) => void,
     readonly modelKind: 'child' | 'husband' = 'husband',
-    collision?: CollisionSystem,
+    private readonly collision?: CollisionSystem,
   ) {
     this.authored = houseRoot.userData.authoredMansion === true;
 
@@ -95,7 +112,7 @@ export class GhostAI {
         bounds.expandByObject(node, true);
         if (node.material instanceof THREE.MeshStandardMaterial && node.material.map) {
           node.material.emissiveMap = node.material.map;
-          node.material.emissive.setScalar(0.19);
+          node.material.emissive.setScalar(0.32);
           node.material.needsUpdate = true;
         }
       });
@@ -140,6 +157,8 @@ export class GhostAI {
   deactivate(): void {
     this.navigation?.reset();
     this.stalled = 0;
+    this.attackTimer = 0;
+    this.chaseTimer = 0;
     this.patrolPauseTimer = 0;
     this.active = false;
     this.state = 'PATROL';
@@ -154,12 +173,27 @@ export class GhostAI {
   }
 
   stun(eye: THREE.Vector3, crouching: boolean, duration = 4): boolean {
-    if (this.distanceToPlayer(eye, crouching) > 3.2 || !this.hasLineOfSight(eye)) return false;
+    if (this.distanceToPlayer(eye, crouching) > 2.2 || !this.hasLineOfSight(eye)) return false;
     this.stunTimer = Math.max(this.stunTimer, duration);
     return true;
   }
 
+  /** Door sounds are investigated only on the same floor and within this difficulty's radius. */
+  hearDoor(position: THREE.Vector3): boolean {
+    if (!this.root.visible || this.stunTimer > 0 || this.modelKind !== 'husband' || this.state === 'CHASE') return false;
+    const floorDelta = Math.abs(this.root.position.y - position.y);
+    if (floorDelta > 1.1 || this.root.position.distanceTo(position) > this.hearingRange) return false;
+    this.navigation?.reset();
+    this.route = [];
+    this.lastKnownPosition.copy(position);
+    this.returnTarget = this.nearestWaypoint(this.root.position, false).name;
+    this.searchTimer = 0;
+    this.transition('INVESTIGATE');
+    return true;
+  }
+
   resetNear(position: THREE.Vector3): void {
+    this.navigation?.reset();
     const nearest = this.nearestWaypoint(position);
     this.currentWaypoint = nearest.name;
     this.patrolTarget = nearest.links[0] ?? this.waypoints[0].name;
@@ -167,6 +201,8 @@ export class GhostAI {
     this.route = [];
     this.stunTimer = 0;
     this.searchTimer = 0;
+    this.chaseTimer = 0;
+    this.attackTimer = 0;
     this.root.position.copy(nearest.position);
     this.transition('PATROL');
   }
@@ -179,7 +215,8 @@ export class GhostAI {
     hidden: boolean,
   ): { caught: boolean; alerted: boolean } {
     if (!this.root.visible) return { caught: false, alerted: false };
-    const resting = this.stunTimer > 0 || this.state === 'SEARCH' ||
+    this.attackTimer = Math.max(0, this.attackTimer - deltaTime);
+    const resting = this.stunTimer > 0 || (this.state === 'SEARCH' && this.root.position.distanceTo(this.lastKnownPosition) < 0.32) ||
       (this.state === 'PATROL' && this.patrolPauseTimer > 0);
     if (this.walk && this.idle) {
       this.walk.enabled = !resting;
@@ -196,16 +233,21 @@ export class GhostAI {
     // Sight targets the eyes, but routes and the ghost root are at ground level.
     this.playerFeet.copy(playerPosition);
     this.playerFeet.y -= crouching ? 1.05 : 1.65;
-    if (this.authored && (this.modelKind === 'child' ? this.playerFeet.y > -4 : this.playerFeet.y < -0.1)) {
+    const outsideArea = this.authored && (this.modelKind === 'child' ? this.playerFeet.y > -4 : this.playerFeet.y < -0.1);
+    if (outsideArea && this.state !== 'INVESTIGATE' && this.state !== 'SEARCH') {
       if (this.state !== 'PATROL') this.transition('RETURN');
       this.move(deltaTime, this.playerFeet);
       this.mixer?.update(deltaTime);
       return { caught: false, alerted: false };
     }
     const distance = this.root.position.distanceTo(this.playerFeet);
-    const seesPlayer = !hidden && distance < (crouching ? 5.2 : 8.5) * this.pace && (distance < 1.2 || this.withinVisionCone(playerPosition)) && this.hasLineOfSight(playerPosition);
+    const canSpot = hidden ? distance < 1.1 && this.withinVisionCone(playerPosition)
+      : distance < 1.2 || this.withinVisionCone(playerPosition);
+    const seesPlayer = !outsideArea && distance < this.detectionRange * (crouching ? 0.62 : 1)
+      && canSpot && this.hasLineOfSight(playerPosition);
     let alerted = false;
     if (seesPlayer) {
+      this.chaseTimer = 0;
       this.lastKnownPosition.copy(this.playerFeet);
       this.returnTarget = this.nearestWaypoint(this.root.position, false).name;
       this.searchTimer = 0;
@@ -214,12 +256,12 @@ export class GhostAI {
         alerted = true;
       }
     } else if (this.state === 'CHASE') {
-      this.searchTimer += deltaTime;
-      if (this.searchTimer > 2.8) {
+      this.chaseTimer += deltaTime;
+      if (this.chaseTimer >= this.chaseDuration) {
         this.searchTimer = 0;
         this.transition('SEARCH');
       }
-    } else if (!hidden && sprinting && !crouching && distance < 11 * this.pace && this.state === 'PATROL') {
+    } else if (!outsideArea && !hidden && sprinting && !crouching && distance < this.hearingRange * 1.5 && Math.abs(this.playerFeet.y - this.root.position.y) < 1.5 && this.state === 'PATROL') {
       this.lastKnownPosition.copy(this.playerFeet);
       this.returnTarget = this.nearestWaypoint(this.root.position, false).name;
       this.transition('INVESTIGATE');
@@ -235,12 +277,18 @@ export class GhostAI {
         this.transition('RETURN');
       }
     }
-    return { caught: seesPlayer && this.state === 'CHASE' && distance < 0.78, alerted };
+    const caught = seesPlayer && this.state === 'CHASE' && distance < 0.78 && this.attackTimer <= 0;
+    if (caught) this.attackTimer = this.attackCooldown;
+    return { caught, alerted };
   }
 
   private move(deltaTime: number, playerPosition: THREE.Vector3): void {
     if (this.state === 'PATROL' && this.patrolPauseTimer > 0) {
       this.patrolPauseTimer = Math.max(0, this.patrolPauseTimer - deltaTime);
+      return;
+    }
+    if (this.state === 'SEARCH' && this.root.position.distanceTo(this.lastKnownPosition) < 0.32) {
+      this.root.rotation.y += deltaTime * 1.4;
       return;
     }
     let speed = 1.15;
@@ -256,11 +304,12 @@ export class GhostAI {
     } else if (this.state === 'INVESTIGATE' || this.state === 'SEARCH') {
       speed = this.state === 'INVESTIGATE' ? 1.8 : 1.25;
       const targetNode = this.nearestWaypoint(this.lastKnownPosition, false).name;
-      this.followRoute(targetNode);
+      if (Math.abs(this.root.position.y - this.lastKnownPosition.y) < 0.35) this.route = [];
+      else this.followRoute(targetNode);
       destination = this.route.length > 0
         ? this.byName.get(this.route[0])!.position
         : this.lastKnownPosition;
-      if (this.root.position.distanceTo(destination) < 0.22 && this.state === 'INVESTIGATE') {
+      if (this.root.position.distanceTo(this.lastKnownPosition) < 0.32 && this.state === 'INVESTIGATE') {
         this.searchTimer = 0;
         this.transition('SEARCH');
       }
@@ -370,8 +419,9 @@ export class GhostAI {
     const target = player.clone();
     const distance = origin.distanceTo(target);
     this.direction.subVectors(target, origin).normalize();
+    if (this.collision?.blocksAim(new THREE.Ray(origin, this.direction), distance)) return false;
     this.raycaster.set(origin, this.direction);
-    this.raycaster.far = Math.max(0, distance - 0.45);
+    this.raycaster.far = Math.max(0, distance - 0.025);
     return !this.raycaster.intersectObject(this.houseRoot, true).some(({object}) => {
       for (let node: THREE.Object3D | null = object; node; node = node.parent) {
         if (!node.visible) return false;
@@ -411,6 +461,8 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
         ['cells-west', -13.5, -4.48, 0], ['cell', -17.61, -4.48, 0],
         ['crossing', -18.6, -4.48, 0], ['stairs', -18.6, -4.48, 2.8],
         ['stair-corner', -19.2, -4.48, 3.8],
+        ['west-turn', -18.6, -4.48, 0], ['far-corner', -21.8, -4.48, 0],
+        ['west-corridor', -21.8, -4.48, -3], ['west-corner', -21, -4.48, -5],
       ]
       : [
         ['study', 4.1, 4.74, 1.47], ['east', 4.1, 4.74, -0.2],
@@ -430,6 +482,24 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
       add(name, x, y, z, kind === 'child' ? childPauses[name] : undefined);
       if (i) connect(path[i - 1][0], name);
     });
+    if (kind === 'child') {
+      add('vault-entry', 4, -4.48, -5);
+      add('gold-room', 5, -4.48, -5);
+      add('beyond-gold', 9, -4.48, -3);
+      add('east-corridor', 10, -4.48, -3);
+      add('vault-junction', 4, -4.48, 0);
+      add('east-hall', 12, -4.48, 0);
+      add('east-end', 20, -4.48, 0, 0.7);
+      connect('west-corner', 'vault-entry');
+      connect('vault-entry', 'gold-room');
+      connect('gold-room', 'beyond-gold');
+      connect('beyond-gold', 'east-corridor');
+      connect('east-corridor', 'vault-junction');
+      connect('vault-junction', 'east-hall');
+      connect('east-hall', 'east-end');
+      // Return through the central corridor instead of crossing the vault twice.
+      connect('east-end', 'east');
+    }
     return [...nodes.values()];
   }
 

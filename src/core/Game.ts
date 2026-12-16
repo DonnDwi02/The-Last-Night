@@ -11,7 +11,7 @@ import { CollisionSystem } from '../systems/Collision';
 import { InteractionSystem } from '../systems/Interaction';
 import { PuzzleSystem } from '../systems/Puzzle';
 import { EndingSystem } from '../systems/Ending';
-import { GhostAI } from '../systems/GhostAI';
+import { GhostAI, GHOST_DIFFICULTY } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
@@ -66,6 +66,17 @@ export class Game {
   private stunCharges = 0;
   private stunCooldown = 0;
   private hiddenSpot: THREE.Object3D | undefined;
+  private hideMotion?: {
+    readonly from: THREE.Vector3;
+    readonly to: THREE.Vector3;
+    readonly fromYaw: number;
+    readonly toYaw: number;
+    readonly fromPitch: number;
+    readonly toPitch: number;
+    readonly entering: boolean;
+    elapsed: number;
+  };
+  private hideReturnView?: { yaw: number; pitch: number };
   private safeRespawnTime = 0;
   private readonly scene: Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -336,6 +347,7 @@ export class Game {
     const before = this.camera.position.clone();
     if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
     this.ambience.step(Math.hypot(before.x-this.camera.position.x,before.z-this.camera.position.z),this.controls.crouching,this.threat);
+    this.advanceHideMotion(this.currentDeltaTime);
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (floors?.length && this.camera.position.y < floors[0] - 2) {
       this.returnToCheckpoint();
@@ -367,10 +379,10 @@ export class Game {
       if (this.hiddenSpot) {
         const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
         if (exit && this.collision.isModelPositionClear(exit) && this.isSafeSavePosition(exit)) {
-          this.camera.position.copy(exit);
-          this.player.resetMotion();
-          this.hiddenSpot = undefined;
-          this.showMessage('Tempat Persembunyian', 'Kamu keluar dari tempat persembunyian.');
+          if (!this.hideMotion) {
+            const view = this.hideReturnView ?? { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
+            this.beginHideMotion(exit, view.yaw, view.pitch, false);
+          }
         } else {
           this.showMessage('Tempat Persembunyian', 'Jalan keluar terhalang. Coba lagi nanti.');
         }
@@ -403,13 +415,13 @@ export class Game {
           this.showMessage('Hantu Tersengat', 'Hantu di dekatmu tertahan sesaat. Terus bergerak.');
           this.updateHud();
         } else {
-          this.showMessage('Alat Kejut', 'Dekati hantu hingga 3,2 m dan pastikan pandanganmu tidak terhalang.');
+          this.showMessage('Alat Kejut', 'Dekati hantu hingga 2,2 m dan pastikan pandanganmu tidak terhalang.');
         }
       } else {
         this.showMessage('Alat Kejut Habis', 'Tidak ada daya tersisa.');
       }
     }
-    if (this.controls.consumeDropPressed()) this.dropSelectedItem();
+    if (this.controls.consumeDropPressed() && !this.hiddenSpot) this.dropSelectedItem();
     this.renderer.render(this.scene.instance, this.camera);
     this.frameId = requestAnimationFrame(this.renderFrame);
   };
@@ -418,6 +430,12 @@ export class Game {
     this.fuseInstalled = installed;
     const indicator = this.scene.mansionModel?.getObjectByName('Panel indicator');
     if (indicator instanceof THREE.Mesh) indicator.material.color.setHex(installed ? 0x94d9aa : 0xe95b36);
+  }
+
+  private alertHusbandToDoor(door: THREE.Object3D): void {
+    door.updateWorldMatrix(true, false);
+    const soundPosition = door.getWorldPosition(new THREE.Vector3());
+    this.enemies.find(enemy => enemy.modelKind === 'husband')?.hearDoor(soundPosition);
   }
 
   private dropSelectedItem(): void {
@@ -516,6 +534,7 @@ export class Game {
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
               this.ambience.playDoor(false);
+              this.alertHusbandToDoor(door);
               return;
             }
             const key = door.userData.key;
@@ -527,6 +546,7 @@ export class Game {
             }
             this.opening.set(door, { time: 0, open: true });
             this.ambience.playDoor(true);
+            this.alertHusbandToDoor(door);
             if (door.userData.key === 'Master Key') {
               this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
               this.scene.disturbLight();
@@ -666,9 +686,12 @@ export class Game {
         prompt: 'Tekan E untuk bersembunyi',
         onInteract: () => {
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
-          if (position) this.camera.position.copy(position);
-          this.hiddenSpot = spot;
-          this.showMessage('Bersembunyi', this.pad.active ? 'Jangan bergerak. Tekan A untuk keluar.' : 'Jangan bergerak. Tekan E untuk keluar.');
+          if (position && !this.hideMotion) {
+            this.hideReturnView = { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
+            this.hiddenSpot = spot;
+            this.beginHideMotion(position, spot.userData.hideYaw ?? Math.PI, 0, true);
+            this.showMessage('Bersembunyi', this.pad.active ? 'Jangan bergerak. Tekan A untuk keluar.' : 'Jangan bergerak. Tekan E untuk keluar.');
+          }
         },
       });
     }
@@ -696,6 +719,44 @@ export class Game {
     }
     this.showMessage('Titik Simpan Dicapai', `Titik simpan di ${checkpointLabel(this.checkpointName, this.prisonStart)} aktif.`);
     this.updateHud();
+  }
+
+  private beginHideMotion(target: THREE.Vector3, yaw: number, pitch: number, entering: boolean): void {
+    this.hideMotion = {
+      from: this.camera.position.clone(), to: target.clone(),
+      fromYaw: this.camera.rotation.y, toYaw: yaw,
+      fromPitch: this.camera.rotation.x, toPitch: pitch,
+      entering, elapsed: 0,
+    };
+  }
+
+  private advanceHideMotion(deltaTime: number): void {
+    const motion = this.hideMotion;
+    if (!motion) return;
+    motion.elapsed = Math.min(0.32, motion.elapsed + deltaTime);
+    const linear = motion.elapsed / 0.32;
+    const t = linear * linear * (3 - 2 * linear);
+    const yawDelta = THREE.MathUtils.euclideanModulo(motion.toYaw - motion.fromYaw + Math.PI, Math.PI * 2) - Math.PI;
+    // Blink at the threshold: neither half of the animation travels through wood.
+    const shade = Math.min(1, (1 - Math.abs(2 * linear - 1)) * 1.4);
+    this.renderer.instance.domElement.style.filter = 'brightness(' + (1 - shade) + ')';
+    this.camera.position.copy(linear < 0.5 ? motion.from : motion.to);
+    this.camera.position.y -= 0.035 * shade;
+    this.camera.rotation.set(
+      THREE.MathUtils.lerp(motion.fromPitch, motion.toPitch, t),
+      motion.fromYaw + yawDelta * t,
+      0,
+      'YXZ',
+    );
+    if (linear < 1) return;
+    this.renderer.instance.domElement.style.filter = '';
+    this.hideMotion = undefined;
+    this.player.resetMotion();
+    if (!motion.entering) {
+      this.hiddenSpot = undefined;
+      this.hideReturnView = undefined;
+      this.showMessage('Tempat Persembunyian', 'Kamu keluar dari tempat persembunyian.');
+    }
   }
 
   private updateFloorIndicator(): void {
@@ -1086,7 +1147,7 @@ export class Game {
 
     this.keypad.close();
     this.controls.setGameplayInputLocked(false);
-    this.hiddenSpot = undefined;
+    this.cancelHideMotion();
     this.activeDoor = undefined;
     this.terminalOverlay?.remove();
     this.terminalOverlay = undefined;
@@ -1190,7 +1251,7 @@ export class Game {
 
   private handlePlayerCaught(): void {
     this.lives -= 1;
-    this.hiddenSpot = undefined;
+    this.cancelHideMotion();
     if (this.lives <= 0) {
       this.showGameOver();
       return;
@@ -1200,11 +1261,19 @@ export class Game {
     this.updateHud();
   }
 
+  private cancelHideMotion(): void {
+    if (this.hideMotion) this.renderer.instance.domElement.style.filter = '';
+    this.hideMotion = undefined;
+    this.hideReturnView = undefined;
+    this.hiddenSpot = undefined;
+  }
+
   private returnToCheckpoint(): void {
+    this.cancelHideMotion();
     this.camera.position.copy(this.checkpoint);
     this.player.setView(this.prisonStart && this.checkpointName === 'Bedroom' ? Math.PI : 0);
     this.player.resetMotion();
-    this.safeRespawnTime = 2.5;
+    this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     if (this.puzzle.isSolved) this.enemies.forEach(enemy => enemy.restartPatrol());
     this.updateFloorIndicator();
   }

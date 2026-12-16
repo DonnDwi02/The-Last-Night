@@ -2,6 +2,57 @@
 
 Last reviewed: 2026-12-16
 
+## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
+
+- Gabungkan riwayat kedua cabang di handoff ini. DEVELOPMENT_STATUS.md root tidak tersedia (UNKNOWN); baca docs/ai/DEVELOPMENT_STATUS.md. UI Indonesia, menu, minimap dan audio identik di kedua cabang. Pertahankan src/core/Game.ts dan tests/Prison.test.mjs dari 7e47f00 untuk respons Husband saat pintu ditutup, tes patroli Child sampai timur dan kembali, serta posisi alat kejut.
+- npm run build lulus (advisory JS 757,53 kB), npm test 13/13 lulus. Browser belum diuji. Berikutnya tinjau staging sebelum commit merge.
+
+## Pemulihan progres mekanik/game · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md di root tidak tersedia (UNKNOWN); acuan docs/ai/DEVELOPMENT_STATUS.md pada e69d77d. Setelah fetch, pulihkan index.html, src/{core,game,systems,ui,world}, src/main.ts, src/style.css, public/assets/audio dan tes terkait dari e69d77d: UI Indonesia, menu/pengaturan, peta dengan zona kunci dan koordinat, alat kejut di peti B1 (-21; -3,6).
+- Game.ts memakai pendengaran sesuai kesulitan saat buka dan tutup pintu. GhostAI.ts mempertahankan patroli barat–vault–timur dan kembali lewat lorong tengah karena rute balik lewat vault gagal tes kembali ke sel. Prison.test.mjs memeriksa patroli 240 detik dan posisi alat. Stash dipertahankan.
+- npm test 13/13 dan npm run build lulus (advisory JS 757,53 kB). Browser belum diuji; berikutnya cek menu, peta dan pengambilan alat di B1 secara langsung. Tanpa commit.
+
+## Pemulihan build Vite · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md tidak ditemukan (status tidak diketahui). Catatan lama dari cabang lain di bawah bersifat historis. Konflik Git dibersihkan di handoff ini, src/core/Game.ts, src/systems/GhostAI.ts dan tests/Prison.test.mjs. Game memakai satu hotbar, aktivasi enemies dan playLatch yang tersedia untuk buka/tutup pintu, tetap memberi tahu Husband.
+- src/systems/GuardPath.ts dipulihkan dari e69d77d untuk navigasi patroli. Probe model tidak menemukan lintasan ke (6,-5); target digeser ke tepi vault (5,-5). Simulasi 240 detik mencapai semua titik dan kembali dari ujung timur. Tes memakai model musuh asli dan tangga tanpa gerbang sesuai model cabang ini. tests/GameplayBlockerRegression.test.mjs melengkapi mock DOM keypad.
+- npm run build lulus (peringatan ukuran JS 725,86 kB), transform Vite empat modul lulus, npm test 9/9 lulus. Belum diuji langsung di browser; berikutnya cek suara pintu dan patroli secara visual. Tidak ada commit.
+
+## Patroli Child sampai ujung timur B1 · 16 Desember 2026
+
+- src/systems/GhostAI.ts: dari simpang lama X -6, jalur tengah Z 0 diteruskan melalui X 4 dan 12 sampai X 20 (jeda 0,7 detik). Probe kapsul Child pada GLB masih lolos di X 20,4, terhalang di 20,5. Posisi awal, arah pertama ke sel, tangga dan pojok barat dipertahankan.
+- node tests/Prison.test.mjs lulus: simulasi patroli 120 detik mengunjungi seluruh waypoint, mencapai X > 19,75 dan kembali ke sel tanpa lompatan posisi atau benturan kapsul. npm run build lulus (advisory JS 757,24 kB). Tidak ada commit atau perubahan audio.
+- Berikutnya: amati frekuensi pertemuan pemain dengan Child setelah pengejaran di lorong timur; playtest browser untuk rute baru belum dilakukan.
+
+## Perluasan patroli Child melewati ruang emas · 16 Desember 2026
+
+- Ruang yang dimaksud terpetakan sebagai `B1_Vault`. Rute Child kini diteruskan dari pojok lorong barat ke `vault-entry` (4,-5), `gold-room` (6,-5), lalu keluar melewati ruang emas ke koridor timur (9,-3 dan 10,-3), seluruhnya di elevasi B1. GuardPath pada model aktif menemukan rute dari pojok tangga ke vault (127 node), vault ke koridor setelahnya (70 node), dan titik akhir koridor (4 node); posisi akhir berada di area yang clear.
+- Ekspektasi waypoint dan waktu simulasi cakupan di `tests/Prison.test.mjs` diperbarui, namun suite tes tidak dijalankan. Build produksi dan gameplay browser untuk rute lengkap masih perlu diverifikasi.
+- Berikutnya: jalankan tes Prison saat diminta/tersedia, lalu amati patroli penuh hingga Child melewati vault dan mencapai koridor timur.
+
+## Patroli Child sampai lorong paling ujung barat · 16 Desember 2026
+
+- Klarifikasi pemain: targetnya adalah lorong paling ujung barat. Waypoint lama `far-corner` di x=-22,2 tidak dapat dilalui kapsul dan karena itu rute tak pernah mencapainya. Diagnostik geometri model menunjukkan rangkaian yang walkable dari simpang melalui `far-corner` (-21,8; 0), `west-corridor` (-21,8; -3), dan `west-corner` (-21; -5), lalu kembali ke crossing.
+- Waypoint dan ekspektasi di `tests/Prison.test.mjs` diperbarui. Diagnostik `GuardPath.route` pada model mansion menemukan lintasan di tiap segmen (12, 14, 11, dan 35 node). Ini pemeriksaan rute terhitung, bukan gameplay browser; lintasan penuh saat patroli berlangsung masih belum diuji.
+- Berikutnya: lihat Child berpatroli di browser dan pastikan ia mencapai pojok lorong barat tanpa tersangkut.
+
+## Respons suara pintu dan patroli Child · 16 Desember 2026
+
+- Husband kini bereaksi terhadap suara interaksi membuka/menutup pintu kamar ketika berada dalam radius 12 m, belum sedang mengejar, tidak terkena stun, dan berada pada elevasi lantai yang sama (toleransi 1,5 m). Ia beralih ke INVESTIGATE menuju posisi pintu, lalu menggunakan state pencarian/kembali yang sudah ada. SFX pintu tetap dimainkan.
+- Rute patroli Child diperpanjang ke waypoint `far-corner` di ujung barat koridor B1, sebelum kembali melewati sel dan persimpangan tangga. Detail perluasan terbaru tercatat di bagian atas handoff ini.
+- Berubah: `src/core/Game.ts`, `src/systems/GhostAI.ts`, `tests/Prison.test.mjs`, dan handoff ini. Tidak ada commit.
+- Verifikasi: `npm run build` lulus (bundle JS 746,08 kB; advisory ukuran >500 kB) dan `git diff --check` lulus. Tes otomatis tidak dijalankan. Reaksi Husband dan lintasan Child di browser tetap perlu dimainkan langsung.
+- Berikutnya: uji pintu dalam jarak/jauh dari Husband dan pastikan Child benar-benar mencapai ujung koridor tanpa menabrak geometri.
+## AI, teras, minimap dan lemari · 16 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md tidak tersedia (UNKNOWN); acuan docs/ai/DEVELOPMENT_STATUS.md. Tanpa commit, perubahan audio, cutscene atau GLB.
+- src/core/Game.ts dan src/systems/{GhostAI,GuardPath,Collision}.ts: profil Easy/Normal/Hard untuk laju, deteksi, ingatan setelah kehilangan pandangan, pencarian, pendengaran dan jeda serangan. Husband menyelidiki pintu dibuka pada radius 4,5/7/9 m dengan selisih tinggi maksimal 1,1 m. Child mencapai pojok barat (-21,-5). Rute lokal diperbarui saat terhalang. Stun maksimal 2,2 m dengan garis pandang. Ray memeriksa daun pintu bergerak. Batas subdivisi Octree juga diterapkan pada model lama setelah OOM.
+- src/world/{MansionModelLoader,MansionInteriorBuilder}.ts dan src/ui/RoomMap.ts: pagar mengikuti ukuran Exterior_Details_1, bukan pot di Porch; lemari runtime solid bercelah dengan perpindahan kamera saat gelap, koordinat X/Z dan arah kamera di bawah peta.
+- npm run build lulus (JS 757,06 kB, advisory Vite). npm test lulus 13 berkas. tests/Prison.test.mjs mencakup patroli B1, perjalanan L2–L1–halaman pulang pergi, pintu Upper study, batas pendengaran, stun, sudut kusen, akses grid 25 cm, teras dari dalam/luar dan tangga. tests/RoomMap.test.mjs memeriksa yaw; tests/GameplayPause.test.mjs memeriksa masuk/keluar dan pembatalan transisi (20/20).
+- Chromium dibantu: kamera diposisikan dan AI diaktifkan lewat instance Game sementara, render WebGL 640×360 tanpa shadow map, canvas peta ditumpangkan untuk dokumentasi. [Sel](screenshots/guards/cell.jpg), [lemari](screenshots/guards/wardrobe.jpg), [Child](screenshots/guards/child.jpg), [Husband](screenshots/guards/husband.jpg). Renderer sempat berhenti pada pengambilan beruntun; gambar diambil terpisah. Bukan bukti playthrough tanpa bantuan atau tata letak CSS aktual.
+- Berikutnya: uji manual dengan pointer lock di semua lemari, pengejaran dan teras saat sprint. Semua kombinasi sudut, pintu bergerak, animasi, kemungkinan stuck dan performa perangkat tetap UNKNOWN. Tidak ditemukan bypass sekat pada sampel terkunci; tidak menambahkan dinding spekulatif.
+
 ## Penyesuaian dengan PR #34 · 16 Desember 2026
 
 - Branch lokal `mekanik/game` maju lewat fast-forward ke `ddbac47`. Progres pengaturan, jeda dan inventaris dipulihkan. Konflik hanya pada handoff ini dan kedua catatan tetap tersimpan. Cadangan lokal `0c76773` sudah diterapkan, jangan diterapkan lagi.
