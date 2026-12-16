@@ -1,4 +1,4 @@
-import type { Difficulty, PuzzleClueId } from './Puzzle';
+import type { Difficulty, PuzzleClueId, PuzzleProgress } from './Puzzle';
 
 export const GAME_SAVE_KEY = 'the-last-night.save';
 export const GAME_SAVE_VERSION = 1;
@@ -30,15 +30,12 @@ export interface GameSaveData {
   readonly inventory: readonly InventoryItemId[];
   readonly fuseInstalled: boolean;
   readonly masterKeyOwned: boolean;
-  readonly puzzle: {
-    readonly difficulty: Difficulty;
-    readonly solved: boolean;
-    readonly examinedClues: readonly PuzzleClueId[];
-    readonly attemptsUsed: number;
-  };
+  readonly puzzle: PuzzleProgress & { readonly difficulty: Difficulty };
   readonly checkpoint: CheckpointId;
   readonly lives: number;
   readonly stunCharges: number;
+  readonly stunDropped?: boolean;
+  readonly stunCooldown?: number;
   readonly doors: {
     readonly bedroomOpen: boolean;
     readonly mainExitOpen: boolean;
@@ -106,10 +103,25 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
   if (!isRecord(value.puzzle) || typeof value.puzzle.solved !== 'boolean' ||
       typeof value.puzzle.difficulty !== 'string' || !DIFFICULTIES.has(value.puzzle.difficulty as Difficulty) ||
       !Array.isArray(value.puzzle.examinedClues) || value.puzzle.examinedClues.length > CLUE_IDS.size ||
-      !Number.isInteger(value.puzzle.attemptsUsed) || (value.puzzle.attemptsUsed as number) < 0 ||
-      (value.puzzle.attemptsUsed as number) > (value.puzzle.difficulty === 'hard' ? 3 : value.puzzle.difficulty === 'normal' ? 5 : 10_000) ||
+      !isFiniteNumber(value.puzzle.attemptsUsed) || !Number.isInteger(value.puzzle.attemptsUsed) ||
+      value.puzzle.attemptsUsed < 0 ||
       value.puzzle.examinedClues.some((clue) => typeof clue !== 'string' || !CLUE_IDS.has(clue as PuzzleClueId)) ||
       new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
+    return undefined;
+  }
+  const { difficulty, attemptsUsed, lockoutMilliseconds } = value.puzzle;
+  const limit = difficulty === 'hard' ? 3 : difficulty === 'normal' ? 5 : null;
+  if (attemptsUsed > (limit ?? 10_000)) return undefined;
+  const { stunCooldown, stunDropped } = value;
+  if (lockoutMilliseconds !== undefined &&
+      (!isFiniteNumber(lockoutMilliseconds) || lockoutMilliseconds < 0 || lockoutMilliseconds > 10_000 ||
+       (lockoutMilliseconds > 0 && (value.puzzle.solved || attemptsUsed !== limit)))) {
+    return undefined;
+  }
+  if (stunCooldown !== undefined &&
+      (!isFiniteNumber(stunCooldown) || stunCooldown < 0 || stunCooldown > 8)) return undefined;
+  if (stunDropped !== undefined &&
+      (typeof stunDropped !== 'boolean' || (stunDropped && value.inventory.includes('Stun Device')))) {
     return undefined;
   }
   if (typeof value.fuseInstalled !== 'boolean' || typeof value.masterKeyOwned !== 'boolean' ||
@@ -153,11 +165,14 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       difficulty: value.puzzle.difficulty as Difficulty,
       solved,
       examinedClues: [...value.puzzle.examinedClues] as PuzzleClueId[],
-      attemptsUsed: value.puzzle.attemptsUsed as number,
+      attemptsUsed,
+      ...(lockoutMilliseconds !== undefined ? { lockoutMilliseconds } : {}),
     },
     checkpoint: value.checkpoint,
     lives: value.lives as number,
     stunCharges: value.stunCharges as number,
+    ...(stunDropped !== undefined ? { stunDropped } : {}),
+    ...(stunCooldown !== undefined ? { stunCooldown } : {}),
     doors: {
       bedroomOpen: value.doors.bedroomOpen,
       mainExitOpen: value.doors.mainExitOpen,

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export interface KeySearchArea {
   readonly id: string;
-  readonly level: 'B1' | 'L1' | 'L2';
+  readonly level: 'B1' | 'courtyard' | 'L1' | 'L2';
   readonly label: string;
   /** Approximate zone center; intentionally offset from the pickup itself. */
   readonly x: number;
@@ -25,6 +25,17 @@ export interface MasterKeySearchPosition {
   readonly level: KeySearchArea['level'];
   readonly x: number;
   readonly z: number;
+}
+
+export function droppedMasterKeyArea(root: THREE.Object3D): MasterKeySearchPosition | undefined {
+  const key = root.getObjectByName('Master Key');
+  if (!key?.visible || (key.userData.home && key.position.equals(key.userData.home))) return;
+  const floors = root.userData.floorHeights as number[] | undefined;
+  if (!floors?.length) return;
+  key.getWorldPosition(_masterPosition);
+  const index = floors.reduce((level, height, i) => _masterPosition.y >= height - 0.1 ? i : level, 0);
+  const level = (['B1', 'courtyard', 'L1', 'L2'] as const)[index];
+  return { level, x: _masterPosition.x - 1.8, z: _masterPosition.z + 1.3 };
 }
 
 export function getVisibleKeySearchAreas(
@@ -139,18 +150,7 @@ export class RoomMap {
     const c = this.ctx;
     c.clearRect(0,0,640,320);
     c.drawImage(plan,0,0);
-    let masterPosition: MasterKeySearchPosition | undefined;
-    if (remainingKeys.has('Master Key')) {
-      const key = root.getObjectByName('Master Key');
-      if (key?.visible) {
-        key.getWorldPosition(_masterPosition);
-        const floors = root.userData.floorHeights as number[] | undefined;
-        const masterLevel = floors?.length
-          ? ['B1', 'courtyard', 'L1', 'L2'][floors.reduce((floor, height, index) => _masterPosition.y >= height - 0.1 ? index : floor, 0)]
-          : 'L2';
-        masterPosition = {level:masterLevel as KeySearchArea['level'],x:_masterPosition.x - 1.8,z:_masterPosition.z + 1.3};
-      }
-    }
+    const masterPosition = remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
     const hints = getVisibleKeySearchAreas(level, remainingKeys, masterPosition);
     if (hints.length) {
       c.save();

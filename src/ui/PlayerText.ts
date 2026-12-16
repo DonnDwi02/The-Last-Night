@@ -55,6 +55,7 @@ export function roomName(id: string): string {
   return room ? `Lantai ${room[1]} • ${ROOM_NAMES[room[2]] ?? 'Ruangan'}` : ROOM_NAMES[id] ?? id;
 }
 
-export function checkpointName(id: string): string {
+export function checkpointName(id: string, prisonStart = false): string {
+  if (prisonStart) return id === 'Storage Room' ? 'Bordes Lantai 2' : 'Sel B1';
   return id === 'Storage Room' ? 'Ruang Penyimpanan' : 'Kamar';
 }

@@ -562,9 +562,9 @@ export class MansionModelLoader {
     }
 
     this.addInteriorStairs(root, levels, shaft, addBox, trim);
-    this.addClueBoard(root, 'Note', 'THE LAST NOTE', 'The house remembers\nwhat the calendar hides.', -3.75, 1.65, 1.15, trim);
-    this.addClueBoard(root, 'Photograph', 'FAMILY PHOTO', 'EST. 1987', -3.75, 1.65, -0.15, trim);
-    this.addClueBoard(root, 'Calendar', 'OCTOBER', '14 circled', -3.75, 1.65, -1.35, trim);
+    this.addClueBoard(root, 'Note', 'CATATAN TERAKHIR', 'Rumah ini mengingat\napa yang disembunyikan kalender.', -3.75, 1.65, 1.15, trim);
+    this.addClueBoard(root, 'Photograph', 'FOTO KELUARGA', 'SEJAK 1987', -3.75, 1.65, -0.15, trim);
+    this.addClueBoard(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -3.75, 1.65, -1.35, trim);
     const atticDoor = this.addDoor(root, 'Attic Door', -2.9, levels[2], -2.72, darkWood, trim);
     atticDoor.userData.locked = true;
     doors.push(atticDoor);

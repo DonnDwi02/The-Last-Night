@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import test, { after } from 'node:test';
+import * as THREE from 'three';
+import { createServer } from 'vite';
+
+// Run Game's frame loop and event handlers without a GPU or an asynchronous GLB load.
+const server = await createServer({
+  configFile: false, server: { middlewareMode: true, ws: false, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true, include: [] },
+  plugins: [{
+    name: 'headless-game',
+    load(id) {
+      if (id.endsWith('/src/core/Renderer.ts')) return `
+        export class Renderer {
+          instance = { domElement: document.createElement('canvas') };
+          render() {}
+          dispose() {}
+        }`;
+      if (id.endsWith('/src/world/Scene.ts')) return `
+        import { Group } from 'three';
+        export class Scene {
+          instance = new Group();
+          mansionModel = new Group();
+          modelReady = new Promise(() => {});
+          warn() { return false; }
+          updateEffects() {}
+        }`;
+    },
+  }],
+});
+after(() => server.close());
+const { Game } = await server.ssrLoadModule('/src/core/Game.ts');
+const { droppedMasterKeyArea } = await server.ssrLoadModule('/src/ui/RoomMap.ts');
+
+class Element extends EventTarget {
+  children = [];
+  open = false;
+  constructor(name) { super(); this.name = name; this.ownerDocument = document; }
+  set innerHTML(value) { this.children = []; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  querySelector(name) { return this.children.find(el => el.name === name); }
+  querySelectorAll(name) { return this.children.filter(el => el.name === name); }
+  setAttribute() {}
+  getContext() { return null; }
+  remove() {}
+  focus() { document.activeElement = this; this.dispatchEvent(new Event('focus')); }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  click() { this.dispatchEvent(new Event('click')); }
+  requestPointerLock() {
+    document.pointerLockElement = this;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  }
+}
+
+function start(t) {
+  globalThis.document = new EventTarget();
+  document.createElement = name => new Element(name);
+  document.body = new Element('body');
+  document.exitPointerLock = () => {
+    document.pointerLockElement = null;
+    document.dispatchEvent(new Event('pointerlockchange'));
+  };
+  globalThis.window = Object.assign(new EventTarget(), { setInterval, clearInterval });
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  const game = new Game(document.body);
+  game.scene.mansionModel.userData.authoredMansion = true;
+  game.start();
+  t.after(() => game.stop());
+  return game;
+}
+
+function press(code) {
+  const event = Object.assign(new Event('keydown', { cancelable: true }), { code, key: code });
+  document.dispatchEvent(event);
+  window.dispatchEvent(event);
+}
+
+function menuSession(t) {
+  const game = start(t);
+  const data = game.scene.mansionModel.userData;
+  data.checkpoints = { bedroom: new THREE.Vector3(0, -2.85, 0), storage: new THREE.Vector3(0, 6.39, 4.1) };
+  data.modelDoors = ['Bedroom Door', 'Main Exit Door'].map(name => Object.assign(new THREE.Group(), { name }));
+  const values = new Map();
+  window.localStorage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  return game;
+}
+
+test('Menu tanpa simpanan menahan gameplay, membuka panduan dan memulai game dengan keyboard', t => {
+  const game = menuSession(t);
+  game.openMainMenu();
+  assert.deepEqual(game.mainMenu.buttons.map(b => b.textContent), ['Mulai Baru', 'Cara Bermain']);
+  const player = t.mock.method(game.player, 'update', () => {});
+  press('KeyE');
+  game.renderFrame(1000);
+  assert.equal(player.mock.callCount(), 0);
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(game.mainMenu.page, 'help');
+  press('Escape');
+  assert.equal(game.mainMenu.page, 'home');
+  assert.equal(document.activeElement.textContent, 'Cara Bermain');
+  press('ArrowUp');
+  press('Enter');
+  assert.equal(game.mainMenu, undefined);
+  assert.equal(game.controls.isLocked, true);
+  assert.equal(game.controls.consumeInteractPressed(), false);
+  game.renderFrame(2000);
+  assert.equal(player.mock.callCount(), 1);
+  assert.equal(game.deltaTime, 0);
+});
+
+test('Lanjutkan memulihkan checkpoint, kunci dan waktu tunggu tanpa menimpa simpanan', t => {
+  const game = menuSession(t);
+  const save = { ...game.createSaveData(), checkpoint: 'storage', lives: 2, keys: ['Basement Key'],
+    inventory: ['Stun Device'], stunCharges: 1, stunCooldown: 3.5 };
+  assert.ok(game.saveStore.save(save));
+  const stored = window.localStorage.getItem('the-last-night.save');
+  game.openMainMenu();
+  assert.equal(document.activeElement.textContent, 'Lanjutkan');
+  press('Enter');
+  assert.equal(game.mainMenu, undefined);
+  assert.equal(game.camera.position.y, 6.39);
+  assert.ok(game.keys.has('Basement Key'));
+  assert.equal(game.stunCooldown, 3.5);
+  assert.equal(game.lives, 2);
+  assert.equal(window.localStorage.getItem('the-last-night.save'), stored);
+});
+
+test('Mulai Baru meminta persetujuan, membatalkan dengan aman dan menangani gagal hapus', t => {
+  const game = menuSession(t);
+  assert.ok(game.saveStore.save(game.createSaveData()));
+  game.openMainMenu();
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(document.activeElement.textContent, 'Batal');
+  press('Enter');
+  assert.equal(game.saveStore.load().status, 'ok');
+  const remove = window.localStorage.removeItem;
+  window.localStorage.removeItem = () => { throw new Error('blocked'); };
+  for (const key of ['Enter', 'ArrowDown', 'Enter']) press(key);
+  assert.match(game.mainMenu.status.textContent, /tidak dapat dihapus/);
+  assert.equal(game.saveStore.load().status, 'ok');
+  window.localStorage.removeItem = remove;
+  for (const key of ['ArrowDown', 'Enter', 'ArrowDown', 'Enter']) press(key);
+  assert.equal(game.saveStore.load().status, 'missing');
+  assert.equal(game.mainMenu, undefined);
+});
+
+test('Menu memeriksa ulang simpanan yang berubah, rusak, habis nyawa atau tidak bisa diakses', t => {
+  const game = menuSession(t);
+  const save = game.createSaveData();
+  game.saveStore.save(save);
+  game.openMainMenu();
+  window.localStorage.setItem('the-last-night.save', '{');
+  press('Enter');
+  assert.equal(document.activeElement.textContent, 'Mulai Baru');
+  assert.equal(game.saveStore.load().status, 'invalid');
+  const refresh = () => window.dispatchEvent(Object.assign(new Event('storage'), { key: 'the-last-night.save' }));
+  game.saveStore.save({ ...save, lives: 0 });
+  refresh();
+  assert.equal(document.activeElement.textContent, 'Mulai Baru');
+  assert.ok(game.saveStore.save({
+    ...save, ending: 'escape', inventory: ['Master Key', 'Fuse'], masterKeyOwned: true, fuseInstalled: true,
+    puzzle: { ...save.puzzle, solved: true }, doors: { bedroomOpen: true, mainExitOpen: true },
+  }));
+  refresh();
+  assert.equal(document.activeElement.textContent, 'Mulai Baru');
+  game.saveStore.save(save);
+  refresh();
+  assert.equal(document.activeElement.textContent, 'Lanjutkan');
+  window.localStorage.getItem = () => { throw new Error('blocked'); };
+  refresh();
+  assert.match(game.mainMenu.status.textContent, /tidak tersedia/);
+  press('Enter');
+  assert.equal(game.mainMenu, undefined);
+});
+
+test('Kembali ke Menu Utama dari Jeda memerlukan konfirmasi dan tidak menghapus simpanan', t => {
+  const game = menuSession(t);
+  assert.ok(game.saveStore.save(game.createSaveData()));
+  window.location = { reload: t.mock.fn() };
+  press('Escape');
+  const choose = text => game.padMenu.children.find(el => el.textContent === text).click();
+  choose('Menu Utama');
+  choose('Batal');
+  assert.equal(game.padMenu.open, true);
+  assert.equal(window.location.reload.mock.callCount(), 0);
+  choose('Menu Utama');
+  choose('Kembali ke Menu Utama');
+  assert.equal(window.location.reload.mock.callCount(), 1);
+  assert.equal(game.saveStore.load().status, 'ok');
+});
+
+test('D-pad, stik, A dan B menavigasi menu tanpa membawa aksi A ke gameplay', t => {
+  const game = menuSession(t);
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const pad = { mapping: 'standard', connected: true, index: 0, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [pad] } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+  });
+  document.hasFocus = () => true;
+  const step = (button, y = 0) => {
+    pad.buttons.forEach((b, i) => { b.pressed = i === button; });
+    pad.axes[1] = y;
+    game.renderFrame(1000);
+  };
+  game.openMainMenu();
+  step(13);
+  step(0);
+  assert.equal(game.mainMenu.page, 'help');
+  step(1);
+  step(null, -1);
+  step(0);
+  assert.equal(game.mainMenu, undefined);
+  const interact = t.mock.method(game.interaction, 'interactCurrent', () => true);
+  step(0);
+  assert.equal(game.controls.isLocked, true);
+  assert.equal(interact.mock.callCount(), 0);
+  step(null);
+  step(0);
+  assert.equal(interact.mock.callCount(), 1);
+});
+
+test('Esc menghentikan simulasi, menahan waktu panel dan membersihkan input sebelum lanjut', t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const game = start(t);
+  const motion = { time: 0.2, open: true };
+  game.opening.set({ userData: { swing: 1 } }, motion);
+  game.collision.rotateDoor = () => true;
+  const player = t.mock.method(game.player, 'update', () => {});
+  const enemy = { root: { visible: true }, proximity: () => 0, update: t.mock.fn(() => ({})) };
+  game.enemies.push(enemy);
+  game.stunCooldown = 6;
+  game.showMessage('Catatan', 'Petunjuk');
+  for (let i = 0; i < 5; i++) game.puzzle.submitCode('0000');
+  game.controls.pointerLock.lock();
+  press('KeyE');
+  press('KeyW');
+  now += 3000;
+  press('Escape');
+  assert.ok(game.padMenu.open);
+  for (const code of ['KeyE', 'KeyF', 'KeyQ', 'KeyG', 'Digit3', 'KeyW']) press(code);
+  game.renderFrame(now);
+  now += 30000;
+  game.renderFrame(now);
+  assert.equal(game.puzzle.exportProgress().lockoutMilliseconds, 7000);
+  assert.equal(game.stunCooldown, 6);
+  assert.equal(game.clueFeedback.remainingSeconds, 6);
+  assert.equal(motion.time, 0.2);
+  assert.equal(player.mock.callCount(), 0);
+  assert.equal(enemy.update.mock.callCount(), 0);
+  game.padMenu.querySelector('button').click();
+  assert.equal(game.padMenu.open, false);
+  assert.equal(game.controls.isLocked, true);
+  assert.equal(game.controls.forwardAxis, 0);
+  assert.equal(game.controls.consumeSlot(), undefined);
+  for (const input of ['Interact', 'Flashlight', 'Stun', 'Drop']) {
+    assert.equal(game.controls['consume' + input + 'Pressed'](), false);
+  }
+  game.renderFrame(now);
+  assert.equal(game.deltaTime, 0);
+  now += 50;
+  game.renderFrame(now);
+  assert.equal(game.puzzle.getState().lockoutMilliseconds, 6950);
+  assert.equal(game.stunCooldown, 5.95);
+  assert.equal(game.clueFeedback.remainingSeconds, 5.95);
+  assert.ok(motion.time > 0.2);
+  assert.ok(player.mock.callCount() && enemy.update.mock.callCount());
+});
+
+test('Lepas kursor menjeda permainan, sedangkan Esc pada panel hanya menutup panel', t => {
+  const game = start(t);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1));
+  door.name = 'Bedroom Door';
+  door.position.copy(game.camera.position).add(game.camera.getWorldDirection(new THREE.Vector3()));
+  game.scene.mansionModel.add(door);
+  game.scene.mansionModel.userData.modelDoors = [door];
+  door.updateMatrixWorld();
+  game.registerModelInteractions();
+  game.controls.pointerLock.lock();
+  press('Escape');
+  game.padMenu.querySelector('button').click();
+  press('KeyE');
+  game.renderFrame(1000);
+  assert.equal(game.keypad.isOpen, true);
+  assert.equal(game.padMenu.open, false);
+  press('Escape');
+  assert.equal(game.keypad.isOpen, false);
+  assert.equal(game.padMenu.open, false);
+  game.controls.pointerLock.lock();
+  document.exitPointerLock();
+  assert.equal(game.padMenu.open, true);
+  game.padMenu.oncancel(new Event('cancel', { cancelable: true }));
+  assert.equal(game.padMenu.open, false);
+  press('Escape');
+  assert.equal(game.padMenu.open, true);
+});
+
+test('Beralih ke kontroler tidak menjeda permainan dan tombol Menu tetap berfungsi', t => {
+  const game = start(t);
+  game.controls.pointerLock.lock();
+  game.pad.poll = () => { game.pad.active = true; };
+  game.pad.pressed = () => false;
+  game.renderFrame(1000);
+  assert.equal(game.padMenu.open, false);
+  assert.equal(game.controls.pointerLock.isLocked, false);
+  game.pad.pressed = button => button === 9;
+  game.renderFrame(1100);
+  assert.equal(game.padMenu.open, true);
+  game.renderFrame(1200);
+  assert.equal(game.padMenu.open, false);
+  assert.equal(game.controls.isLocked, true);
+});
+
+test('Petunjuk, titik simpan dan gerbang mengikuti progres sel B1', t => {
+  const game = start(t);
+  const model = game.scene.mansionModel;
+  const gate = new THREE.Group();
+  gate.name = 'Main Exit Door';
+  model.add(gate);
+  model.userData.modelDoors = [gate];
+  game.registerModelInteractions();
+  for (const id of ['note', 'photograph']) game.puzzle.examineClue(id);
+  assert.match(game.prisonObjective(), /Temukan 3 petunjuk/);
+  game.puzzle.examineClue('calendar');
+  game.updateHud();
+  assert.match(game.hud.children[1].textContent, /Masukkan kode/);
+  assert.match(game.hud.children[2].textContent, /3\/3.*Sel B1/);
+  game.puzzle.submitCode('8714');
+  assert.match(game.prisonObjective(), /Kunci Basement/);
+  game.checkpointName = 'Storage Room';
+  game.updateHud();
+  assert.match(game.hud.children[2].textContent, /Bordes Lantai 2/);
+  game.interaction.interactables.get(gate).onInteract();
+  assert.match(game.clueFeedback.root.textContent, /memasang sekring di panel dan menemukan Kunci Utama/);
+});
+
+test('Objektif dan peta mengikuti Kunci Utama yang jatuh hingga diambil atau kembali ke tempat awal', t => {
+  const game = start(t);
+  const root = game.scene.mansionModel;
+  root.userData.floorHeights = [-4.5, 0, 1.27, 4.74];
+  const key = new THREE.Group();
+  key.name = 'Master Key';
+  key.position.set(-15, 5.6, -3.4);
+  root.add(key);
+  game.registerModelInteractions();
+  game.camera.position.y = 6;
+  game.puzzle.submitCode('8714');
+  game.keys.add('Basement Key').add('Ivory Key');
+  const initial = game.prisonObjective();
+  assert.match(initial, /kamar pribadi/);
+  for (const [height, floor, label] of [[1.29, 'L1', 'Lantai 1'], [0.02, 'courtyard', 'Halaman'],
+    [-4.48, 'B1', 'B1'], [4.76, 'L2', 'Lantai 2']]) {
+    key.position.set(1, height, 1);
+    assert.equal(droppedMasterKeyArea(root).level, floor);
+    assert.ok(game.prisonObjective().includes(label));
+    assert.equal(game.keyHint('Master Key'), game.prisonObjective());
+    assert.doesNotMatch(game.prisonObjective(), /kamar pribadi/);
+  }
+  key.position.copy(key.userData.home);
+  assert.equal(game.prisonObjective(), initial);
+  game.interaction.interactables.get(key).onInteract();
+  assert.match(game.prisonObjective(), /arsip/);
+});
