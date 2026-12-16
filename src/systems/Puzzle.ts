@@ -30,6 +30,7 @@ export interface PuzzleProgress {
   readonly solved: boolean;
   readonly examinedClues: readonly PuzzleClueId[];
   readonly attemptsUsed: number;
+  readonly lockoutMilliseconds?: number;
 }
 
 const CORRECT_CODE = '8714';
@@ -65,6 +66,7 @@ export class PuzzleSystem {
   private difficulty: Difficulty = 'normal';
   private attemptsUsed = 0;
   private lockoutUntil = 0;
+  private pausedAt?: number;
   private solved = false;
   private readonly examinedClues = new Set<PuzzleClueId>();
 
@@ -76,15 +78,19 @@ export class PuzzleSystem {
     return this.solved;
   }
 
-  exportProgress(): PuzzleProgress {
+  exportProgress(now = Date.now()): PuzzleProgress & { difficulty: Difficulty } {
+    // Resolve expired locks before copying the attempt count, even with the keypad closed.
+    const { difficulty, lockoutMilliseconds } = this.getState(now);
     return {
+      difficulty,
       solved: this.solved,
       examinedClues: [...this.examinedClues],
-      attemptsUsed: this.attemptsUsed,
+      attemptsUsed: Math.min(this.attemptsUsed, 10_000),
+      lockoutMilliseconds,
     };
   }
 
-  restoreProgress(progress: PuzzleProgress): void {
+  restoreProgress(progress: PuzzleProgress, now = Date.now()): void {
     this.solved = progress.solved;
     this.examinedClues.clear();
     for (const clueId of progress.examinedClues) {
@@ -92,11 +98,17 @@ export class PuzzleSystem {
         this.examinedClues.add(clueId);
       }
     }
-    const attemptLimit = ATTEMPT_LIMITS[this.difficulty] ?? 10_000;
+    const attemptLimit = ATTEMPT_LIMITS[this.difficulty];
     this.attemptsUsed = Number.isInteger(progress.attemptsUsed)
-      ? Math.max(0, Math.min(progress.attemptsUsed, attemptLimit))
+      ? Math.max(0, Math.min(progress.attemptsUsed, attemptLimit ?? 10_000))
       : 0;
     this.lockoutUntil = 0;
+    if (!this.solved && this.attemptsUsed === attemptLimit) {
+      // Old v1 saves recorded the limit but not the remaining time.
+      const remaining = progress.lockoutMilliseconds ?? LOCKOUT_DURATION_MS;
+      if (remaining > 0) this.lockoutUntil = now + Math.min(remaining, LOCKOUT_DURATION_MS);
+      else this.attemptsUsed = 0;
+    }
   }
 
   setDifficulty(difficulty: Difficulty): void {
@@ -135,7 +147,17 @@ export class PuzzleSystem {
     };
   }
 
+  setPaused(paused: boolean, now = Date.now()): void {
+    if (paused) {
+      this.pausedAt ??= now;
+    } else if (this.pausedAt !== undefined) {
+      if (this.lockoutUntil > this.pausedAt) this.lockoutUntil += now - this.pausedAt;
+      this.pausedAt = undefined;
+    }
+  }
+
   getState(now = Date.now()): KeypadState {
+    now = this.pausedAt ?? now;
     if (this.lockoutUntil > 0 && now >= this.lockoutUntil) {
       this.lockoutUntil = 0;
       this.attemptsUsed = 0;

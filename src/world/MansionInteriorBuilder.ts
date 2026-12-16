@@ -577,7 +577,7 @@ function addClue(root: THREE.Group, name: string, heading: string, text: string,
     }
     if (name === 'Note') {
       context.fillStyle = '#751f19';
-      context.fillText('Do not answer the knocks.', 256, 329);
+      context.fillText('Jangan balas ketukan itu.', 256, 329, 480);
       context.fillStyle = '#30271e';
     }
     text.split('\n').forEach((line, index) => context.fillText(line, 256, 156 + index * 50, 480));

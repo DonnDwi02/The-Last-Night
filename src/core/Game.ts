@@ -1,4 +1,4 @@
-import { RoomMap } from '../ui/RoomMap';
+import { droppedMasterKeyArea, RoomMap } from '../ui/RoomMap';
 import { Hotbar, SLOT_COUNT } from '../ui/Hotbar';
 import { Ambience } from '../systems/Ambience';
 import * as THREE from 'three';
@@ -15,8 +15,10 @@ import { GhostAI } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
+import { MainMenu } from '../ui/MainMenu';
 import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
+import { checkpointName as checkpointLabel, itemName, keyName, roomName } from '../ui/PlayerText';
 import type { PuzzleClueId } from '../systems/Puzzle';
 import {
   GameSaveStore, KEY_IDS, type RingKey,
@@ -37,7 +39,7 @@ export class Game {
   private readonly roomMap = new RoomMap();
   private readonly handItems = new Map<string, THREE.Object3D>();
   private readonly hotbar = new Hotbar(index => {
-    if (this.ended) return;
+    if (this.ended || this.padMenu.open || this.keypad.isOpen) return;
     this.activeSlot = index;
     this.updateHud();
     if (!this.controls.isLocked) this.controls.pointerLock.lock();
@@ -64,6 +66,7 @@ export class Game {
   private readonly renderer: Renderer;
   private readonly controls: Controls;
   private readonly pad = new GamepadInput();
+  private mainMenu?: MainMenu;
   private padHints = false;
   private readonly padMenu = document.createElement('dialog');
   private menuIndex = 0;
@@ -88,7 +91,7 @@ export class Game {
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
-    preview.textContent = 'The Last Night • Entering the estate…';
+    preview.textContent = 'The Last Night • Memasuki rumah…';
     container.append(preview);
     this.scene = new Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -105,7 +108,10 @@ export class Game {
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
     container.append(this.hud, this.hotbar.element, this.roomMap.element);
-    this.controls = new Controls(this.camera, this.renderer.instance.domElement);
+    this.controls = new Controls(this.camera, this.renderer.instance.domElement, () => {
+      if (this.running && this.scene.mansionModel && !this.ended && !this.keypad.isOpen &&
+          !this.padMenu.open && !this.pad.active) this.openPadMenu();
+    });
     this.collision = new CollisionSystem(false);
     this.player = new Player(this.camera, this.controls, this.collision);
     this.interaction = new InteractionSystem(this.camera, 2.5,
@@ -120,7 +126,7 @@ export class Game {
         if (result === 'correct') {
           this.unlockActiveDoor();
           this.enemies.forEach((enemy) => enemy.activate());
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Search the cells east of the crossing for the stair key.' : 'A sound moves somewhere in the hallway.');
+          this.showMessage(this.prisonStart ? 'Pintu Sel Terbuka' : 'Pintu Kamar Terbuka', this.prisonStart ? 'Cari Kunci Basement di sel-sel sebelah timur perempatan.' : 'Ada suara bergerak di lorong.');
           this.updateHud();
         }
         return result;
@@ -128,8 +134,9 @@ export class Game {
       (locked) => this.controls.setGameplayInputLocked(locked),
     );
     void this.scene.modelReady.then((loaded) => {
+      if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
-        preview.textContent = 'Mansion failed to load. Refresh to try again.';
+        preview.textContent = 'Rumah gagal dimuat. Muat ulang halaman untuk mencoba lagi.';
         return;
       }
       preview.remove();
@@ -155,10 +162,10 @@ export class Game {
       this.checkpoint.copy(this.camera.position);
       this.collision.setModelRoot(this.scene.mansionModel);
       const child = new GhostAI(this.scene.mansionModel, (state) => {
-        if (state === 'CHASE') this.showMessage('The Child', 'It saw you. Run or hide.');
+        if (state === 'CHASE') this.showMessage('Child Slendrina', 'Dia melihatmu. Lari atau bersembunyi.');
       }, 'child', this.collision);
       const husband = new GhostAI(this.scene.mansionModel, (state) => {
-        if (state === 'CHASE') this.showMessage('The Husband', 'He saw you. Run or hide.');
+        if (state === 'CHASE') this.showMessage('Slendrinas Husband', 'Dia melihatmu. Lari atau bersembunyi.');
       }, 'husband', this.collision);
       this.enemies.push(child, husband);
       this.scene.instance.add(child.root, husband.root);
@@ -182,6 +189,23 @@ export class Game {
       }
       this.updateFloorIndicator();
       this.updateHud();
+      this.openMainMenu();
+    });
+  }
+
+  private openMainMenu(): void {
+    this.controls.setGameplayInputLocked(true);
+    this.pad.poll();
+    this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
+      if (save && !this.restoreSaveData(save)) return false;
+      this.mainMenu?.dispose();
+      this.mainMenu = undefined;
+      this.previousFrameTime = 0;
+      this.controls.setGameplayInputLocked(false);
+      this.pad.active = usingPad;
+      // Reuse the canvas entry path while the click or key still has user activation.
+      if (!usingPad) this.renderer.instance.domElement.click();
+      return true;
     });
   }
 
@@ -195,6 +219,7 @@ export class Game {
     }
 
     this.running = true;
+    if (!this.scene.mansionModel) this.controls.setGameplayInputLocked(true);
     this.previousFrameTime = 0;
     this.frameId = requestAnimationFrame(this.renderFrame);
   }
@@ -205,6 +230,8 @@ export class Game {
     }
 
     this.running = false;
+    this.mainMenu?.dispose();
+    this.mainMenu = undefined;
     if (this.frameId !== undefined) {
       cancelAnimationFrame(this.frameId);
       this.frameId = undefined;
@@ -234,18 +261,30 @@ export class Game {
       return;
     }
 
+    if (!this.scene.mansionModel || this.mainMenu) {
+      if (this.mainMenu) {
+        this.pad.poll();
+        this.mainMenu.navigate(this.pad);
+      }
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+
     this.currentDeltaTime =
       this.previousFrameTime === 0
         ? 0
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
 
-    if (this.scene.mansionModel) this.updateController();
-    if (this.padMenu.open) {
+    const wasPaused = this.padMenu.open;
+    this.updateController();
+    if (wasPaused || this.padMenu.open) {
+      this.currentDeltaTime = 0;
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
 
+    this.clueFeedback.update(this.currentDeltaTime);
     for (const [door, motion] of this.opening) {
       motion.time = Math.min(1, motion.time + this.currentDeltaTime / 0.58);
       const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
@@ -254,7 +293,7 @@ export class Game {
         // Reverse along the travelled arc instead of pushing the player.
         motion.open = !motion.open;
         motion.time = 1 - motion.time;
-        this.showMessage('Door blocked', 'Step clear of the doorway.');
+        this.showMessage('Pintu Terhalang', 'Menjauhlah dari ambang pintu.');
       } else if (motion.time === 1) {
         door.userData.isOpen = motion.open;
         this.opening.delete(door);
@@ -277,7 +316,7 @@ export class Game {
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (floors?.length && this.camera.position.y < floors[0] - 2) {
       this.returnToCheckpoint();
-      this.showMessage('Back at checkpoint', 'You fell outside the playable area.');
+      this.showMessage('Kembali ke Titik Simpan', 'Kamu terjatuh dari area permainan.');
     }
     this.updateFloorIndicator();
     this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
@@ -293,7 +332,7 @@ export class Game {
           this.hiddenSpot !== undefined,
         );
         if (result.alerted && enemy.currentState === 'INVESTIGATE') {
-          this.showMessage('Noise Heard', `${enemy.root.name} is investigating your footsteps.`);
+          this.showMessage('Suara Terdengar', `${enemy.modelKind === 'child' ? 'Child Slendrina' : 'Slendrinas Husband'} menyelidiki langkah kakimu.`);
         }
         if (result.caught) { this.handlePlayerCaught(); break; }
       }
@@ -308,9 +347,9 @@ export class Game {
           this.camera.position.copy(exit);
           this.player.resetMotion();
           this.hiddenSpot = undefined;
-          this.showMessage('Hiding Place', 'You left the hiding place.');
+          this.showMessage('Tempat Persembunyian', 'Kamu keluar dari tempat persembunyian.');
         } else {
-          this.showMessage('Hiding Place', 'There is no clear space to leave here. Try again.');
+          this.showMessage('Tempat Persembunyian', 'Jalan keluar terhalang. Coba lagi nanti.');
         }
       } else {
         this.interaction.interactCurrent();
@@ -328,9 +367,9 @@ export class Game {
     }
     if (this.controls.consumeStunPressed()) {
       if (!this.inventory.has('Stun Device')) {
-        this.showMessage('Stun Device', 'Check the last cell in the west wing.');
+        this.showMessage('Alat Kejut', 'Periksa sel paling ujung di sayap barat.');
       } else if (this.stunCooldown > 0) {
-        this.showMessage('Stun Device Cooling', `${this.stunCooldown.toFixed(0)} seconds until ready.`);
+        this.showMessage('Alat Kejut Mendingin', `${this.stunCooldown.toFixed(0)} detik lagi hingga siap.`);
       } else if (this.stunCharges > 0) {
         const distance = (enemy: GhostAI) => enemy.distanceToPlayer(this.camera.position, this.controls.crouching);
         const nearestEnemy = [...this.enemies].sort((a,b) => distance(a) - distance(b))[0];
@@ -338,13 +377,13 @@ export class Game {
           this.activeSlot = [...this.inventory].indexOf('Stun Device');
           this.stunCharges -= 1;
           this.stunCooldown = 8;
-          this.showMessage('Enemy Stunned', 'The nearby enemy is stopped briefly. Keep moving.');
+          this.showMessage('Hantu Tersengat', 'Hantu di dekatmu tertahan sesaat. Terus bergerak.');
           this.updateHud();
         } else {
-          this.showMessage('Stun Device', 'Move within 3.2 m with a clear view of the enemy.');
+          this.showMessage('Alat Kejut', 'Dekati hantu hingga 3,2 m dan pastikan pandanganmu tidak terhalang.');
         }
       } else {
-        this.showMessage('Stun Device Empty', 'No charges remain.');
+        this.showMessage('Alat Kejut Habis', 'Tidak ada daya tersisa.');
       }
     }
     if (this.controls.consumeDropPressed()) this.dropSelectedItem();
@@ -362,15 +401,15 @@ export class Game {
     const items = [...this.inventory];
     const name = items[this.activeSlot];
     if (!name) {
-      this.showMessage('Inventory Empty', 'Select an item before dropping it.');
+      this.showMessage('Slot Kosong', 'Pilih barang sebelum menjatuhkannya.');
       return;
     }
     if (name === 'Master Key' && this.camera.position.x > 12 && this.camera.position.y > 5 && this.camera.position.z > -2) {
-      this.showMessage('Keep the key', 'Leave the archive before dropping its key.');
+      this.showMessage('Simpan Kuncinya', 'Keluar dari ruang arsip sebelum menjatuhkan kunci.');
       return;
     }
     if (name === 'Fuse' && this.fuseInstalled) {
-      this.showMessage('Fuse Installed', 'The installed Fuse cannot be removed.');
+      this.showMessage('Sekring Terpasang', 'Sekring yang sudah dipasang tidak dapat dilepas.');
       return;
     }
 
@@ -378,14 +417,14 @@ export class Game {
     const parent = item?.parent;
     const surfaces = this.scene.mansionModel?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
     if (!item || !parent || !surfaces?.length) {
-      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
       return;
     }
 
     this.camera.getWorldDirection(this.dropForward);
     this.dropForward.y = 0;
     if (this.dropForward.lengthSq() < 0.001) {
-      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
       return;
     }
     this.dropForward.normalize();
@@ -398,13 +437,13 @@ export class Game {
       hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65);
     if (!floor || Math.abs(floor.point.y - this.camera.position.y + (this.controls.crouching ? 1.05 : 1.65)) > 0.4 ||
         this.collision.blocksAim(new THREE.Ray(this.camera.position,this.dropForward),0.9)) {
-      this.showMessage('Cannot Drop Item', 'There is no safe place to drop this item.');
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
       return;
     }
 
     const playerPosition = new THREE.Vector3(x, floor.point.y + 1.65, z);
     if (!this.isSafeSavePosition(playerPosition) || !this.collision.isModelPositionClear(playerPosition)) {
-      this.showMessage('Cannot Drop Item', 'The space ahead is blocked.');
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Area di depanmu terhalang.');
       return;
     }
 
@@ -417,7 +456,7 @@ export class Game {
     this.inventory.delete(name);
     if (name === 'Flashlight') this.flashlight.setOwned(false);
     this.activeSlot = Math.min(this.activeSlot, Math.max(0, this.inventory.size - 1));
-    this.showMessage('Item Dropped', `${name} dropped nearby. Press E to pick it up again.`);
+    this.showMessage('Barang Dijatuhkan', `${itemName(name)} jatuh di dekatmu. Tekan E untuk mengambilnya kembali.`);
     this.updateHud();
   }
 
@@ -436,7 +475,7 @@ export class Game {
       if (this.puzzle.isSolved) {
         this.unlockActiveDoor();
       } else {
-        this.keypad.setDoorName(this.prisonStart ? 'Cell Door' : 'Bedroom Door');
+        this.keypad.setDoorName(this.prisonStart ? 'Pintu Sel' : 'Pintu Kamar');
         this.keypad.open();
       }
     };
@@ -448,7 +487,7 @@ export class Game {
 
         this.unregisterDoors.push(this.interaction.register({
           object: door,
-          get prompt() { return motion.has(door) ? door.name : 'E • ' + (door.userData.isOpen ? 'Close ' : 'Open ') + door.name; },
+          get prompt() { return motion.has(door) ? roomName(door.name) : 'E • ' + (door.userData.isOpen ? 'Tutup ' : 'Buka ') + roomName(door.name); },
           onInteract: () => {
             if (this.opening.has(door)) return;
             if (door.userData.isOpen) {
@@ -458,14 +497,14 @@ export class Game {
             const key = door.userData.key;
             const insideArchive = key === 'Master Key' && this.camera.position.x > 13 && this.camera.position.z > -1;
             if (key && !insideArchive && !this.inventory.has(key) && !this.keys.has(key)) {
-              this.showMessage('Locked - ' + key, this.keyHint(key));
+              this.showMessage('Pintu Terkunci • ' + keyName(key), this.keyHint(key));
               this.ambience.knock();
               return;
             }
             this.opening.set(door, { time: 0, open: true });
             this.ambience.playLatch();
             if (door.userData.key === 'Master Key') {
-              this.showMessage('A ledger lies open', 'Every name is crossed out. The last line is still wet.');
+              this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
               this.scene.disturbLight();
               this.ambience.knock();
             }
@@ -476,8 +515,8 @@ export class Game {
       const unregister = this.interaction.register({
         object: door,
         prompt: door.name === 'Bedroom Door'
-          ? 'Press E to Use Keypad'
-          : 'Press E to Use Main Gate',
+          ? 'Tekan E untuk memakai panel kode'
+          : 'Tekan E untuk membuka gerbang utama',
         onInteract: () => {
           if (door.name === 'Bedroom Door') {
             openBedroomKeypad();
@@ -487,10 +526,10 @@ export class Game {
             const hasKey = this.inventory.has('Master Key');
             if (!this.fuseInstalled || !hasKey) {
               const missing = [
-                !this.fuseInstalled ? 'install the Fuse at the panel' : '',
-                !hasKey ? 'find the Master Key' : '',
-              ].filter(Boolean).join(' and ');
-              this.showMessage('Main Exit Locked', `You must ${missing}.`);
+                !this.fuseInstalled ? 'memasang sekring di panel' : '',
+                !hasKey ? 'menemukan Kunci Utama' : '',
+              ].filter(Boolean).join(' dan ');
+              this.showMessage('Gerbang Keluar Terkunci', `Kamu harus ${missing} terlebih dahulu.`);
               return;
             }
             door.visible = false;
@@ -508,33 +547,33 @@ export class Game {
     if (bedroomDoor && bedroomKeypad) {
       this.interaction.register({
         object: bedroomKeypad,
-        prompt: 'Press E to Use Keypad',
+        prompt: 'Tekan E untuk memakai panel kode',
         onInteract: openBedroomKeypad,
       });
     }
 
     const ledger = this.findModelNode(/^Caretaker ledger$/);
     if (ledger) this.interaction.register({
-      object: ledger, prompt: 'E • Read the caretaker’s log',
-      onInteract: () => this.showMessage('14 October', 'The master kept the archive key in his private quarters. Look for ivory where guests ate.'),
+      object: ledger, prompt: 'E • Baca catatan penjaga rumah',
+      onInteract: () => this.showMessage('14 Oktober', 'Sang pemilik menyimpan kunci arsip di kamar pribadinya. Cari benda berwarna gading di ruang makan.'),
     });
 
     for (const key of KEY_IDS) {
       const object = this.scene.mansionModel?.getObjectByName(key);
       if (!object) continue;
-      this.interaction.register({object, prompt: 'E - Take ' + key, onInteract: () => {
+      this.interaction.register({object, prompt: 'E • Ambil ' + keyName(key), onInteract: () => {
         this.keys.add(key);
         object.visible = false;
-        this.showMessage(key, 'Added to the key ring. Use it at the matching lock.');
+        this.showMessage(keyName(key), 'Kunci ditambahkan ke gantungan. Gunakan pada pintu yang sesuai.');
         this.updateHud();
       }});
     }
     for (const [name, hint] of [
-      ['Panel note','The power socket is downstairs beside the front entrance.'],
-      ['Archive note','Follow the east study to the archive. Check the wooden crates.'],
+      ['Panel note','Stopkontak listrik berada di lantai bawah, di samping pintu masuk depan.'],
+      ['Archive note','Lewati ruang kerja timur menuju arsip. Periksa peti-peti kayu.'],
     ]) {
       const object = this.scene.mansionModel?.getObjectByName(name);
-      if (object) this.interaction.register({object,prompt:'E - Read note',onInteract:()=>this.showMessage(name,hint)});
+      if (object) this.interaction.register({object,prompt:'E • Baca catatan',onInteract:()=>this.showMessage(name === 'Panel note' ? 'Catatan Panel' : 'Catatan Arsip',hint)});
     }
 
     const clues: [RegExp, PuzzleClueId][] = [
@@ -561,7 +600,7 @@ export class Game {
       item.userData.home = item.position.clone();
       this.interaction.register({
         object: item,
-        prompt: 'E • Pick up ' + name,
+        prompt: 'E • Ambil ' + itemName(name),
         onInteract: () => {
           if (this.inventory.has(name) || this.inventory.size >= SLOT_COUNT) return;
           item.visible = false;
@@ -572,7 +611,7 @@ export class Game {
             this.stunCharges = typeof item.userData.stunCharges === 'number' ? item.userData.stunCharges : 3;
             delete item.userData.stunCharges;
           }
-          this.showMessage('Item Collected', `${name} added to inventory.`);
+          this.showMessage('Barang Diambil', `${itemName(name)} ditambahkan ke inventaris.`);
           this.updateHud();
         },
       });
@@ -582,14 +621,14 @@ export class Game {
     if (panel) {
       this.interaction.register({
         object: panel,
-        prompt: 'Press E to Install Fuse',
+        prompt: 'Tekan E untuk memasang sekring',
         onInteract: () => {
           if (!this.inventory.has('Fuse')) {
-            this.showMessage('Fuse Panel', this.prisonStart ? 'The upstairs east archive holds the Fuse.' : 'Find the Fuse in the Living Room first.');
+            this.showMessage('Panel Sekring', this.prisonStart ? 'Sekring berada di arsip lantai atas, sayap timur.' : 'Temukan sekring di ruang keluarga terlebih dahulu.');
             return;
           }
           this.setFuseInstalled(true);
-          this.showMessage('Objective Updated', this.prisonStart ? 'Fuse installed.' : 'Fuse installed. Find the Master Key in Storage.');
+          this.showMessage('Tujuan Diperbarui', this.prisonStart ? 'Sekring terpasang.' : 'Sekring terpasang. Temukan Kunci Utama di ruang penyimpanan.');
           this.updateHud();
         },
       });
@@ -600,12 +639,12 @@ export class Game {
       if (!spot) continue;
       this.interaction.register({
         object: spot,
-        prompt: 'Press E to Hide',
+        prompt: 'Tekan E untuk bersembunyi',
         onInteract: () => {
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
           if (position) this.camera.position.copy(position);
           this.hiddenSpot = spot;
-          this.showMessage('Hidden', this.pad.active ? 'Stay quiet. Press A to leave.' : 'Stay quiet. Press E to leave.');
+          this.showMessage('Bersembunyi', this.pad.active ? 'Jangan bergerak. Tekan A untuk keluar.' : 'Jangan bergerak. Tekan E untuk keluar.');
         },
       });
     }
@@ -631,7 +670,7 @@ export class Game {
       this.ambience.knock();
       this.scene.disturbLight();
     }
-    this.showMessage('Checkpoint Reached', this.prisonStart ? 'L2 landing checkpoint activated.' : 'Storage Room checkpoint activated.');
+    this.showMessage('Titik Simpan Dicapai', `Titik simpan di ${checkpointLabel(this.checkpointName, this.prisonStart)} aktif.`);
     this.updateHud();
   }
 
@@ -643,10 +682,17 @@ export class Game {
     for (let index = 0; index < levels.length; index += 1) {
       if (feetY >= levels[index] - 0.1) floor = index + 1;
     }
+    const level = ['B1', 'courtyard', 'L1', 'L2'][floor - 1] ?? 'L2';
     const label = this.prisonStart
-      ? ['B1 · Prison', 'Courtyard', 'L1 · Mansion', 'L2 · Mansion'][floor - 1]
-      : `Floor ${floor}`;
-    if (this.prisonStart) this.roomMap.update(this.scene.mansionModel!, this.camera, label);
+      ? ['B1 • Bawah Tanah', 'Halaman', 'Lantai 1', 'Lantai 2'][floor - 1]
+      : `Lantai ${floor}`;
+    if (this.prisonStart) {
+      const remainingKeys = new Set<string>([
+        ...KEY_IDS.filter(key => !this.keys.has(key)),
+        ...(!this.inventory.has('Master Key') ? ['Master Key'] : []),
+      ]);
+      this.roomMap.update(this.scene.mansionModel!, this.camera, level, remainingKeys);
+    }
     if (label === this.currentFloorLabel) return;
     this.currentFloorLabel = label;
     this.updateHud();
@@ -656,25 +702,40 @@ export class Game {
     return this.scene.mansionModel?.userData.authoredMansion === true;
   }
 
+  private droppedKeyHint(): string | undefined {
+    const model = this.scene.mansionModel;
+    const area = model && droppedMasterKeyArea(model);
+    if (!area) return;
+    const location = { B1: 'Bawah Tanah B1', courtyard: 'Halaman', L1: 'Lantai 1', L2: 'Lantai 2' };
+    return `${location[area.level]} • Ambil kembali Kunci Utama di area yang ditandai pada peta.`;
+  }
+
   private keyHint(key: string): string {
     switch (key) {
-      case 'Basement Key': return 'Search the cells east of the crossing.';
-      case 'Ivory Key': return 'Downstairs, where guests gathered for supper.';
-      case 'Cobalt Key': return 'Downstairs, near the old writing desks.';
-      case 'Copper Key': return 'Downstairs, where the pots have gone cold.';
-      default: return 'Search the private quarters in the west wing upstairs.';
+      case 'Basement Key': return 'Cari Kunci Basement di sel-sel sebelah timur perempatan.';
+      case 'Ivory Key': return 'Kunci kamar lantai 2: cari di ruang makan lantai bawah.';
+      case 'Cobalt Key': return 'Kunci kamar lantai 2: cari di ruang kerja lantai bawah.';
+      case 'Copper Key': return 'Kunci kamar lantai 2: cari di dapur lantai bawah.';
+      default: return this.droppedKeyHint() ?? 'Cari Kunci Utama di kamar pribadi, sayap barat lantai 2.';
     }
   }
 
   private prisonObjective(): string {
-    if (!this.puzzle.isSolved) return 'Unlock the cell • Find three clues';
+    if (!this.puzzle.isSolved) {
+      const { cluesExamined, totalClues } = this.puzzle.getState();
+      return cluesExamined === totalClues
+        ? 'Masukkan kode pada panel untuk membuka pintu sel.'
+        : 'Buka pintu sel • Temukan 3 petunjuk';
+    }
     if (!this.keys.has('Basement Key')) return this.keyHint('Basement Key');
-    if (this.camera.position.y < 0) return 'Take the prison stairs to the courtyard';
+    const dropped = !this.inventory.has('Master Key') && this.droppedKeyHint();
+    if (dropped) return dropped;
+    if (this.camera.position.y < 0) return 'Naiki tangga penjara menuju halaman.';
     if (!this.inventory.has('Master Key')) {
       return this.keyHint(this.keys.has('Ivory Key') ? 'Master Key' : 'Ivory Key');
     }
-    if (!this.inventory.has('Fuse') && !this.fuseInstalled) return 'L2 • Go through the east study. Search the archive crates.';
-    return this.fuseInstalled ? 'Reach the gate at the end of the front path' : 'Install the Fuse by the L1 front door';
+    if (!this.inventory.has('Fuse') && !this.fuseInstalled) return 'Lantai 2 • Lewati ruang kerja timur dan periksa peti di arsip.';
+    return this.fuseInstalled ? 'Capai gerbang di ujung jalan depan.' : 'Pasang sekring di dekat pintu depan lantai 1.';
   }
 
   private updateController(): void {
@@ -691,7 +752,7 @@ export class Game {
     if (!pad.active) return;
     if (this.padMenu.open) {
       const buttons = this.padMenu.querySelectorAll('button');
-      if (pad.pressed(1) || pad.pressed(9)) this.padMenu.close();
+      if (pad.pressed(1) || pad.pressed(9)) this.closePadMenu();
       else if (pad.pressed(0)) buttons[this.menuIndex].click();
       else if (pad.dx || pad.dy) {
         this.menuIndex = (this.menuIndex + (pad.dy || pad.dx) + buttons.length) % buttons.length;
@@ -700,7 +761,8 @@ export class Game {
       return;
     }
     if (this.ended) {
-      if (pad.pressed(0)) this.openPadMenu(true);
+      if (pad.pressed(0)) this.openPadMenu('reset');
+      else if (pad.pressed(1)) window.location.reload();
       return;
     }
     if (this.keypad.isOpen) {
@@ -716,30 +778,50 @@ export class Game {
     }
   }
 
-  private openPadMenu(confirmReset = false): void {
+  private closePadMenu(): void {
+    this.padMenu.close();
+    this.puzzle.setPaused(false);
+    this.previousFrameTime = 0;
+    this.controls.setGameplayInputLocked(this.ended);
+  }
+
+  private openPadMenu(page: 'pause' | 'reset' | 'return' = 'pause'): void {
     const menu = this.padMenu;
     if (!menu.isConnected) {
       document.body.append(menu);
       menu.className = 'pad-menu';
-      menu.onclose = () => this.controls.setGameplayInputLocked(this.ended);
+      menu.oncancel = event => {
+        event.preventDefault();
+        this.closePadMenu();
+      };
     }
+    this.puzzle.setPaused(true);
     this.controls.setGameplayInputLocked(true);
     this.menuIndex = 0;
     const title = document.createElement('h2');
-    title.textContent = confirmReset ? 'Delete your save and start over?' : 'Paused';
+    title.textContent = page === 'return' ? 'Kembali ke menu utama? Progres yang belum disimpan akan hilang.' :
+      page === 'reset' ? 'Hapus simpanan dan mulai dari awal?' : 'Jeda';
     const action = (label: string, run?: () => void) => this.createHudButton(label, () => {
-      menu.close();
+      this.closePadMenu();
       run?.();
     });
     menu.replaceChildren(title);
-    if (confirmReset) {
-      menu.append(action('Cancel'), action('Start over', () => this.resetGame()));
+    if (page === 'return') {
+      menu.append(this.createHudButton('Batal', () => this.openPadMenu()),
+        this.createHudButton('Kembali ke Menu Utama', () => window.location.reload()));
+    } else if (page === 'reset') {
+      menu.append(action('Batal'), action('Mulai ulang', () => this.resetGame()));
     } else {
-      menu.append(action('Resume'), action('Save', () => this.saveGame()),
-        action('Load', () => this.loadGame()), this.createHudButton('New Game', () => this.openPadMenu(true)));
+      menu.append(action('Lanjutkan', () => {
+        if (!this.pad.active && !this.controls.isLocked) this.controls.pointerLock.lock();
+      }), action('Simpan', () => this.saveGame()),
+        action('Muat', () => this.loadGame()), this.createHudButton('Permainan Baru', () => this.openPadMenu('reset')),
+        this.createHudButton('Menu Utama', () => this.openPadMenu('return')));
     }
     const hint = document.createElement('small');
-    hint.textContent = 'D-pad Move · A Select · B Back';
+    hint.textContent = this.pad.active
+      ? 'D-pad Bergerak · A Pilih · B Kembali'
+      : 'Tab untuk memilih · Enter untuk menjalankan';
     menu.append(hint);
     if (!menu.open) menu.showModal();
     menu.querySelector('button')?.focus();
@@ -759,27 +841,26 @@ export class Game {
     title.textContent = 'THE LAST NIGHT';
     const objective = document.createElement('span');
     objective.textContent = this.fuseInstalled
-      ? 'Objective: Find the Master Key, then leave.'
-      : 'Objective: Escape Bedroom • Find Fuse • Find Master Key';
-    if (this.prisonStart) objective.textContent = 'Objective: ' + this.prisonObjective();
+      ? 'Objektif: Temukan Kunci Utama, lalu keluar.'
+      : 'Objektif: Keluar dari kamar • Temukan sekring • Temukan Kunci Utama';
+    if (this.prisonStart) objective.textContent = 'Objektif: ' + this.prisonObjective();
     const progress = document.createElement('span');
-    progress.textContent = `${this.currentFloorLabel} • Clues: ${clues}/3 • Lives: ${this.lives} • Checkpoint: ${this.checkpointName}`;
-    if (this.prisonStart) progress.textContent = progress.textContent.replace('Checkpoint: Bedroom', 'Checkpoint: Prison').replace('Checkpoint: Storage Room', 'Checkpoint: L2 landing');
+    progress.textContent = `${this.currentFloorLabel} • Petunjuk: ${clues}/3 • Nyawa: ${this.lives} • Titik simpan: ${checkpointLabel(this.checkpointName, this.prisonStart)}`;
     const controls = document.createElement('span');
     controls.textContent = this.pad.active
-      ? 'LS Move • RS Look • A Interact • X Light • RT Stun • R3 Drop • LT/L3 Sprint • B Crouch • LB/RB Item • Start Menu'
-      : '1–4 Select • E Interact • G Drop Item • F Light • Q Stun • Shift Sprint • C Crouch • Press a controller button to play';
+      ? 'LS Bergerak • RS Melihat • A Interaksi • X Senter • RT Setrum • R3 Jatuhkan • LT/L3 Lari • B Merunduk • LB/RB Barang • Menu'
+      : '1–4 Pilih • E Interaksi • G Jatuhkan barang • F Senter • Q Setrum • Shift Lari • C Merunduk • Esc Jeda • Tekan tombol kontroler untuk bermain';
     const saveActions = document.createElement('div');
     saveActions.className = 'game-save-actions';
     saveActions.append(
-      this.createHudButton('Save', () => this.saveGame()),
-      this.createHudButton('Load', () => this.loadGame()),
-      this.createHudButton('New Game', () => this.startNewGame()),
+      this.createHudButton('Simpan', () => this.saveGame()),
+      this.createHudButton('Muat', () => this.loadGame()),
+      this.createHudButton('Permainan Baru', () => this.startNewGame()),
     );
     this.hud.append(title, objective, progress);
     if (this.keys.size) {
       const ring = document.createElement('span');
-      ring.textContent = 'Key ring - ' + [...this.keys].join(' / ');
+      ring.textContent = 'Gantungan kunci • ' + [...this.keys].map(keyName).join(' / ');
       this.hud.append(ring);
     }
     this.hud.append(controls, saveActions);
@@ -795,45 +876,45 @@ export class Game {
 
   private saveGame(): void {
     if (!this.scene.mansionModel) {
-      this.showMessage('Save Unavailable', 'Wait for the mansion to finish loading.');
+      this.showMessage('Belum Bisa Menyimpan', 'Tunggu hingga rumah selesai dimuat.');
       return;
     }
     if (!this.saveStore.save(this.createSaveData())) {
-      this.showMessage('Save Failed', 'Browser storage is unavailable or the game state is invalid.');
+      this.showMessage('Gagal Menyimpan', 'Penyimpanan browser tidak tersedia atau kondisi permainan tidak valid.');
       return;
     }
-    this.showMessage('Game Saved', 'Progress saved in this browser.');
+    this.showMessage('Permainan Disimpan', 'Progres tersimpan di browser ini.');
   }
 
   private loadGame(): void {
     const result = this.saveStore.load();
     if (result.status === 'missing') {
-      this.showMessage('No Save Found', 'Save a game before loading.');
+      this.showMessage('Simpanan Tidak Ditemukan', 'Simpan permainan terlebih dahulu sebelum memuat.');
       return;
     }
     if (result.status === 'invalid') {
-      this.showMessage('Save Could Not Load', 'The save is damaged or uses an unsupported version.');
+      this.showMessage('Simpanan Tidak Dapat Dimuat', 'Data simpanan rusak atau menggunakan versi yang tidak didukung.');
       return;
     }
     if (result.status === 'unavailable') {
-      this.showMessage('Load Unavailable', 'Browser storage could not be accessed.');
+      this.showMessage('Belum Bisa Memuat', 'Data penyimpanan browser tidak dapat diakses.');
       return;
     }
     if (!this.restoreSaveData(result.data)) {
-      this.showMessage('Load Failed', 'The save does not match the loaded mansion state.');
+      this.showMessage('Gagal Memuat', 'Data simpanan tidak cocok dengan kondisi rumah yang dimuat.');
       return;
     }
-    this.showMessage('Game Loaded', 'Saved progress restored.');
+    this.showMessage('Permainan Dimuat', 'Progres tersimpan berhasil dipulihkan.');
   }
 
   private startNewGame(): void {
-    if (!window.confirm('Start a new game and delete the saved progress?')) return;
+    if (!window.confirm('Mulai permainan baru dan hapus progres tersimpan?')) return;
     this.resetGame();
   }
 
   private resetGame(): void {
     if (!this.saveStore.clear()) {
-      this.showMessage('New Game Failed', 'Browser storage could not clear the old save.');
+      this.showMessage('Gagal Memulai Permainan Baru', 'Data simpanan lama tidak dapat dihapus dari browser.');
       return;
     }
     window.location.reload();
@@ -843,7 +924,9 @@ export class Game {
     const position = !this.hiddenSpot && this.isSafeSavePosition(this.camera.position)
       ? { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
       : null;
-    const progress = this.puzzle.exportProgress();
+    const savedAt = Date.now();
+    const progress = this.puzzle.exportProgress(savedAt);
+    const stunDevice = this.scene.mansionModel?.getObjectByName('Stun Device');
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
@@ -853,7 +936,7 @@ export class Game {
         keys: [...this.keys],
         openedRooms: this.roomDoors.filter(d => d.userData.isOpen).map(d => d.name),
       } : {}),
-      savedAt: Date.now(),
+      savedAt,
       player: {
         position,
         pitch: this.camera.rotation.x,
@@ -862,15 +945,12 @@ export class Game {
       inventory: [...this.inventory] as GameSaveData['inventory'],
       fuseInstalled: this.fuseInstalled,
       masterKeyOwned: this.inventory.has('Master Key'),
-      puzzle: {
-        difficulty: this.puzzle.getState().difficulty,
-        solved: progress.solved,
-        examinedClues: progress.examinedClues,
-        attemptsUsed: progress.attemptsUsed,
-      },
+      puzzle: progress,
       checkpoint,
       lives: this.lives,
       stunCharges: this.stunCharges,
+      stunDropped: stunDevice?.userData.stunCharges !== undefined,
+      stunCooldown: this.stunCooldown,
       doors: {
         bedroomOpen: progress.solved,
         mainExitOpen: this.endings.current === 'escape',
@@ -915,20 +995,21 @@ export class Game {
       if (item) {
         item.visible = !this.inventory.has(name);
         if (item.userData.home) item.position.copy(item.userData.home);
-        delete item.userData.stunCharges;
+        if (name === 'Stun Device') {
+          // Legacy v1 also used zero for a device that was never picked up.
+          const dropped = data.stunDropped ?? (data.stunCharges > 0);
+          if (item.visible && dropped) item.userData.stunCharges = data.stunCharges;
+          else delete item.userData.stunCharges;
+        }
       }
     }
     this.flashlight.setOwned(this.inventory.has('Flashlight'));
     this.setFuseInstalled(data.fuseInstalled);
     this.lives = data.lives;
     this.stunCharges = data.stunCharges;
-    this.stunCooldown = 0;
+    this.stunCooldown = data.stunCooldown ?? 0;
     this.puzzle.setDifficulty(data.puzzle.difficulty);
-    this.puzzle.restoreProgress({
-      solved: data.puzzle.solved,
-      examinedClues: data.puzzle.examinedClues,
-      attemptsUsed: data.puzzle.attemptsUsed,
-    });
+    this.puzzle.restoreProgress(data.puzzle);
     for (const door of this.roomDoors) {
       this.setRoomOpen(door, !!data.openedRooms?.includes(door.name));
     }
@@ -1001,7 +1082,7 @@ export class Game {
       return;
     }
     this.returnToCheckpoint();
-    this.showMessage('Caught', `You lost a life. ${this.lives} remaining.`);
+    this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
     this.updateHud();
   }
 
@@ -1019,8 +1100,8 @@ export class Game {
     this.ended = true;
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
-    overlay.innerHTML = '<section><h1>GAME OVER</h1><p>The house took its last chance.</p><button type="button">RETRY</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    overlay.innerHTML = '<section><h1>PERMAINAN BERAKHIR</h1><p>Rumah itu telah merenggut kesempatan terakhirmu.</p><button type="button">COBA LAGI</button></section>';
+    this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
     this.controls.setGameplayInputLocked(true);
@@ -1028,6 +1109,15 @@ export class Game {
 
   private showMessage(title: string, information: string): void {
     this.clueFeedback.show({ id: 'note', title, information, examined: true });
+  }
+
+  private addEndingActions(overlay: HTMLDivElement): void {
+    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    const section = overlay.querySelector('section');
+    section?.append(this.createHudButton('MENU UTAMA', () => window.location.reload()));
+    const hint = document.createElement('p');
+    hint.textContent = 'Kontroler • A Main lagi · B Menu utama';
+    section?.append(hint);
   }
 
   private showVictory(): void {
@@ -1038,8 +1128,8 @@ export class Game {
     this.ended = true;
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
-    overlay.innerHTML = '<section><h1>YOU ESCAPED</h1><p>You survived the last night.</p><button type="button">PLAY AGAIN</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    overlay.innerHTML = '<section><h1>KAMU BERHASIL KELUAR</h1><p>Kamu selamat melewati malam terakhir.</p><button type="button">MAIN LAGI</button></section>';
+    this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
     this.controls.setGameplayInputLocked(true);
