@@ -87,7 +87,7 @@ for (const [level, lives, limit] of [['easy', 5, null], ['normal', 3, 5], ['hard
 
 test('Restart manual diblokir saat dikejar dan konfirmasi dapat dibatalkan', t => {
   const game = menuSession(t);
-  const enemy = { currentState: 'CHASE' };
+  const enemy = { currentState: 'CHASE', root: { visible: true } };
   game.enemies.push(enemy);
   press('Escape');
   click(game, restart);

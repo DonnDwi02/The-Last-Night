@@ -5,7 +5,7 @@ import { objectiveText, type StatusEffect } from '../ui/ObjectiveTracker';
 import { bindGuardSounds } from '../systems/GuardSounds';
 import { GameplayEvents } from './GameplayEvents';
 import { Hotbar, SLOT_COUNT } from '../ui/Hotbar';
-import { Ambience } from '../systems/Ambience';
+import { Ambience, type SoundArea, type Alert } from '../systems/Ambience';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
@@ -112,7 +112,7 @@ export class Game {
   private checkpoint = new THREE.Vector3(-3.55, 2.2, 2.05);
   private checkpointName = 'Bedroom';
   private currentFloorLabel = '';
-  private currentLevel = '';
+  private currentLevel: SoundArea | '' = '';
   private readonly menuHint = document.createElement('small');
   private fuseInstalled = false;
   private ended = false;
@@ -181,7 +181,6 @@ export class Game {
     // The same array is populated after the model loads. stop() clears the bus.
     bindGuardSounds(this.events, this.enemies);
     this.renderer = new Renderer(container, this.camera);
-    this.renderer.instance.domElement.addEventListener('click', this.ambience.start);
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
     container.append(this.hud, this.hotbar.element, this.roomMap.element);
@@ -314,13 +313,16 @@ export class Game {
       this.mainMenu = undefined;
       this.previousFrameTime = 0;
       this.controls.setGameplayInputLocked(false);
-      this.ambience.start();
+      this.ambience.start(this.soundArea);
       this.pad.requireNeutral();
       this.pad.active = usingPad;
       // Reuse the canvas entry path while the click or key still has user activation.
       if (!usingPad) this.renderer.instance.domElement.click();
       return true;
     }, this.preferences);
+    // Let the menu handle Start/Continue before retrying blocked playback.
+    window.addEventListener('click', this.ambience.unlock);
+    window.addEventListener('keydown', this.ambience.unlock, true);
   }
 
   get deltaTime(): number {
@@ -362,15 +364,30 @@ export class Game {
     window.removeEventListener('keydown', this.onMenuKey);
     this.padMenu.remove();
     this.controls.dispose();
-    this.renderer.instance.domElement.removeEventListener('click', this.ambience.start);
     document.removeEventListener('visibilitychange', this.updateAmbience);
+    window.removeEventListener('click', this.ambience.unlock);
+    window.removeEventListener('keydown', this.ambience.unlock, true);
     this.ambience.dispose();
     this.events.clear();
     this.renderer.dispose();
   }
 
+  private get soundArea(): SoundArea {
+    return this.currentLevel || (this.camera.position.y < 0 ? 'B1' : 'L1');
+  }
+
   private readonly updateAmbience = (): void => {
-    this.ambience.update(this.camera.position.y < 0, this.ended || this.padMenu.open || document.hidden, this.threat);
+    let alert: Alert = 'calm';
+    for (const enemy of this.enemies) {
+      if (!enemy.root.visible || this.safeRespawnTime > 0) continue;
+      if (enemy.currentState === 'CHASE') {
+        alert = 'chase';
+        break;
+      }
+      if ((enemy.currentState === 'INVESTIGATE' || enemy.currentState === 'SEARCH') &&
+          enemy.proximity(this.camera.position) > 0) alert = 'search';
+    }
+    this.ambience.update(this.soundArea, this.ended || this.padMenu.open || document.hidden, this.threat, alert);
   };
 
   private readonly renderFrame = (time: number): void => {
@@ -432,7 +449,10 @@ export class Game {
     const before = this.camera.position.clone();
     if (Number.isFinite(before.x + before.y + before.z)) {
       if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
-      this.ambience.step(Math.hypot(before.x-this.camera.position.x,before.z-this.camera.position.z),this.controls.crouching,this.threat);
+      const surface = this.player.onStairs ? 'stairs' : this.soundArea === 'B1' ? 'concrete'
+        : this.soundArea === 'courtyard' ? 'soil' : 'wood';
+      this.ambience.step(Math.hypot(before.x - this.camera.position.x, before.z - this.camera.position.z),
+        this.controls.crouching, this.controls.sprinting, surface);
     }
     this.advanceHideMotion(this.currentDeltaTime);
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
@@ -503,7 +523,7 @@ export class Game {
   private useItem(id: string): void {
     if (id === 'Flashlight' && this.inventory.has('Flashlight')) {
       this.activeSlot = [...this.inventory].indexOf('Flashlight');
-      this.flashlight.toggle();
+      this.ambience.flashlight(this.flashlight.toggle());
       this.updateHud();
     }
     if (id === 'Stun Device') {
@@ -517,6 +537,7 @@ export class Game {
         if (!this.hiddenSpot && nearestEnemy?.stun(this.camera.position, this.controls.crouching)) {
           this.activeSlot = [...this.inventory].indexOf('Stun Device');
           this.stunCharges -= 1;
+          this.ambience.stun();
           this.stunCooldown = 8;
           this.showMessage('Hantu Tersengat', 'Hantu di dekatmu tertahan sesaat. Terus bergerak.');
           this.updateHud();
@@ -826,6 +847,7 @@ export class Game {
       this.interaction.register({object, prompt: 'E • Ambil ' + keyName(key), onInteract: () => {
         if (this.keys.has(key)) return;
         this.keys.add(key);
+        this.ambience.pickupKey();
         object.visible = false;
         this.events.emit({ type: 'pickup', item: key, position: object.getWorldPosition(new THREE.Vector3()) });
         this.showMessage(keyName(key), 'Kunci ditambahkan ke gantungan. Gunakan pada pintu yang sesuai.');
@@ -867,6 +889,7 @@ export class Game {
           }
           item.visible = false;
           this.inventory.add(name);
+          if (name === 'Master Key') this.ambience.pickupKey();
           delete item.userData.dropped;
           this.events.emit({ type: 'pickup', item: name, position: item.getWorldPosition(new THREE.Vector3()) });
           this.activeSlot = this.inventory.size - 1;
@@ -1020,7 +1043,7 @@ export class Game {
     for (let index = 0; index < levels.length; index += 1) {
       if (feetY >= levels[index] - 0.1) floor = index + 1;
     }
-    const level = ['B1', 'courtyard', 'L1', 'L2'][floor - 1] ?? 'L2';
+    const level = (['B1', 'courtyard', 'L1', 'L2'] as const)[floor - 1] ?? 'L2';
     const label = this.prisonStart
       ? ['B1 • Bawah Tanah', 'Halaman', 'Lantai 1', 'Lantai 2'][floor - 1]
       : `Lantai ${floor}`;
@@ -1079,7 +1102,7 @@ export class Game {
       if (this.padMenu.open) this.updateMenuHint();
       if (pad.active) {
         if (this.controls.pointerLock.isLocked) this.controls.pointerLock.unlock();
-        this.ambience.start();
+        this.ambience.unlock();
       }
       this.updateHud();
     }

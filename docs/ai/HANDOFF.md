@@ -2,6 +2,35 @@
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
 
+## Resolusi Develop dan main · 17 Desember 2026
+
+- Merge lokal origin/main (1d6a791) ke Develop (83cf9c9). Tiga konflik src/core/Game.ts: pertahankan musik area, pembukaan audio dan peringatan musuh dari Develop bersama preferences, requireNeutral dan kondisi jeda main. Perubahan lain dari main tergabung otomatis.
+- Build lulus (advisory 796,92 kB). npm test awal 18/20; lengkapi root.visible pada musuh tiruan tests/MechanicsCheckpoint.test.mjs dan tests/MechanicsInventory.test.mjs karena membuka dan menutup jeda sekarang memeriksa audio. Keduanya dan GameplayPause lulus saat diuji ulang. Browser setelah merge UNKNOWN. Target publikasi: Develop saja, sesuai permintaan pengguna. Berikutnya uji perpindahan audio menu, jeda, dan pengejaran di browser.
+- Verifikasi pengaturan 784dff1: commit merupakan leluhur MERGE_HEAD. UI, CSS, Renderer, Controls dan GamepadInput identik dengan versi itu; perbedaan Game.ts mempertahankan integrasi audio Develop. GameplayPause 26/26 lulus, tidak ada berkas unmerged. Tidak perlu pull ulang.
+
+## Pemulihan stash audio · 17 Desember 2026
+
+- feat/audio pada 7881b9d: git stash apply --index stash@{0} memulihkan 9 berkas pada dua entri berikut tanpa konflik. Sebelum catatan ini, working tree dan indeks identik dengan stash (git diff); diff --cached --check dan 3 berkas tes terkait lulus. Stash dipertahankan. Perubahan audio kemudian masuk ke commit 5a50af4 di feat/audio; origin/feat/audio menunjuk ke commit tersebut saat pemeriksaan.
+- Hasil pull mekanik/game masih terpisah. Kompatibilitas gabungan UNKNOWN; berikutnya uji integrasi ketika kedua branch digabungkan.
+
+## Musik khusus menu · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts memproses pilihan menu sebelum mencoba audio pada input. src/systems/Ambience.ts membatalkan pemutaran menu tertunda dan melepas sumber tanpa menyimpan posisinya sebelum memulai musik area. Fallback B1 hanya untuk gameplay.
+- tests/GameplayPause.test.mjs 26/26 lulus, termasuk Mulai Baru, percobaan ulang klik dan Lanjutkan L2. Build lulus (advisory 785,66 kB), git diff --check bersih. Transisi di speaker fisik UNKNOWN; berikutnya dengarkan perpindahan menu ke B1 dan simpanan L2. Tanpa commit.
+
+## Efek interaksi, langkah dan musik adaptif · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts, src/game/Player.ts dan src/systems/Ambience.ts: bunyi kunci biasa dan Master Key, sakelar senter dua nada, tembakan saat daya stun terpakai. Tambah public/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3 orisinal dan perbarui AUDIO_CREDITS.md.
+- Empat variasi per permukaan, tangga mengikuti pijakan raycast; beton B1, tanah halaman dan kayu mansion berdasarkan zona. B1 memakai musik penjara, halaman angin, L1 eksplorasi, L2 dan pencarian dekat memakai Ketegangan. Pengejaran diprioritaskan, lalu trek sebelumnya dilanjutkan. AI dan aturan stun tidak berubah.
+- Tes GameplayPause, MechanicsInventory dan SaveLoadRegression diperbarui. npm test 20/20 berkas lulus, build lulus (advisory 785,56 kB). Browser melalui Ambience: 19 sampel terdekode dengan sinyal, kunci, dua klik senter, stun dan langkah beton selesai diputar dengan simulasi tab terlihat. Transisi halaman → tegang → kejar → halaman melanjutkan posisi. Keseimbangan speaker UNKNOWN; berikutnya dengarkan saat menyusuri tangga dan dikejar di desktop. Tanpa commit.
+
+## Pemulihan audio · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. Browser menolak AAC/MP4 DASH berlabel MP3 bahkan setelah ekstensi M4A. Konversi rekaman eksplorasi ke MP3 asli di public/assets/audio/Backsound Game The Last Night.mp3, catat di AUDIO_CREDITS.md. Sumber lama tetap di riwayat Git.
+- src/systems/Ambience.ts dan src/core/Game.ts: klik/tombol membuka audio menu dan mencoba ulang jika autoplay diblokir, musik B1 di bawah tanah dan eksplorasi di atas, fallback B1 bila eksplorasi gagal. tests/GameplayPause.test.mjs mencakup transisi, retry dan header file.
+- npm test 20/20 berkas lulus; tes GameplayPause diulang setelah pemeriksaan header. Build lulus (advisory JS 784 kB), cmp musik dist cocok. Browser: Mulai Baru di B1 mencapai 1,26 detik, eksplorasi lewat Ambience 5,24 detik, menu diuji terpisah dengan simulasi tab terlihat. Pointer Lock tidak tersedia. Output speaker dan keseimbangan volume UNKNOWN; berikutnya dengarkan di desktop saat berpindah lantai. Tanpa commit.
+
+
 ## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
 
 - Gabungkan riwayat kedua cabang di handoff ini. DEVELOPMENT_STATUS.md root tidak tersedia (UNKNOWN); baca docs/ai/DEVELOPMENT_STATUS.md. UI Indonesia, menu, minimap dan audio identik di kedua cabang. Pertahankan src/core/Game.ts dan tests/Prison.test.mjs dari 7e47f00 untuk respons Husband saat pintu ditutup, tes patroli Child sampai timur dan kembali, serta posisi alat kejut.

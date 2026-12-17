@@ -16,7 +16,7 @@ Tanpa sampel pihak ketiga. Tautan pencarian YouTube menjadi acuan deskripsi, buk
 
 - **Musik permainan (bukan cutscene):** [Backsound Pengejaran.mp3](<music/Backsound Pengejaran.mp3>), [Backsound Game Over.mp3](<music/Backsound Game Over.mp3>), [Backsound Kemenangan.mp3](<music/Backsound Kemenangan.mp3>)
 - **Lingkungan:** [TetesanAirPenjara_SoundEffect.mp3](<ambience/basement/TetesanAirPenjara_SoundEffect.mp3>), [AnginMalamHalaman_SoundEffect.mp3](<ambience/courtyard/AnginMalamHalaman_SoundEffect.mp3>), [GesekanKertasArsip_SoundEffect.mp3](<ambience/mansion/GesekanKertasArsip_SoundEffect.mp3>), [DetakJamDinding_SoundEffect.mp3](<ambience/mansion/DetakJamDinding_SoundEffect.mp3>)
-- **Interaksi:** [SakelarListrik_SoundEffect.mp3](<interactions/electricity/SakelarListrik_SoundEffect.mp3>), [KunciJatuh_SoundEffect.mp3](<interactions/items/KunciJatuh_SoundEffect.mp3>)
+- **Interaksi:** [TembakanStun_SoundEffect.mp3](<interactions/electricity/TembakanStun_SoundEffect.mp3>) (sintesis orisinal pulsa listrik dan derau), [SakelarListrik_SoundEffect.mp3](<interactions/electricity/SakelarListrik_SoundEffect.mp3>), [KunciJatuh_SoundEffect.mp3](<interactions/items/KunciJatuh_SoundEffect.mp3>)
 - **Detak jantung:** [DetakJantungPemain_SoundEffect.mp3](<player/heartbeat/DetakJantungPemain_SoundEffect.mp3>)
 - **Child:** [LangkahChild01_SoundEffect.mp3](<enemies/basement/LangkahChild01_SoundEffect.mp3>), [LangkahChild02_SoundEffect.mp3](<enemies/basement/LangkahChild02_SoundEffect.mp3>), [LangkahChild03_SoundEffect.mp3](<enemies/basement/LangkahChild03_SoundEffect.mp3>), [LangkahChild04_SoundEffect.mp3](<enemies/basement/LangkahChild04_SoundEffect.mp3>)
 - **Husband:** [LangkahHusband01_SoundEffect.mp3](<enemies/mansion/LangkahHusband01_SoundEffect.mp3>), [LangkahHusband02_SoundEffect.mp3](<enemies/mansion/LangkahHusband02_SoundEffect.mp3>), [LangkahHusband03_SoundEffect.mp3](<enemies/mansion/LangkahHusband03_SoundEffect.mp3>), [LangkahHusband04_SoundEffect.mp3](<enemies/mansion/LangkahHusband04_SoundEffect.mp3>)
@@ -27,4 +27,4 @@ Tanpa sampel pihak ketiga. Tautan pencarian YouTube menjadi acuan deskripsi, buk
 
 ## Aset lama
 
-Backsound Game The Last Night.mp3 (eksplorasi), MembukaPintu_SoundEffect.mp3 dan MenutupPintu-SoundEffect.mp3 dipertahankan. Sumber dan lisensi asli belum diverifikasi. Tidak ada aset opening, ending cutscene atau credits.
+Backsound Game The Last Night.mp3 (eksplorasi, dikonversi dari AAC dalam MP4 ke MP3 untuk kompatibilitas browser), MembukaPintu_SoundEffect.mp3 dan MenutupPintu-SoundEffect.mp3 dipertahankan. Sumber dan lisensi asli belum diverifikasi. Tidak ada aset opening, ending cutscene atau credits.

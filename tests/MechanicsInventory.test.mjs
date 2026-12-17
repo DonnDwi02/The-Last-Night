@@ -116,6 +116,7 @@ test('Drop diteruskan sekali ke tiap penjaga, tanpa suara tambahan saat tempat p
   const {game,take,click,model} = setup(t);
   const heard = [[],[]];
   const guards = heard.map(log => ({
+    root: { visible: true }, currentState: "PATROL",
     hearSound: point => log.push(point.clone()),
     deactivate() {}, setDifficulty() {},
   }));
@@ -151,7 +152,7 @@ test('Setrum gagal, berhasil, jeda, Muat dan daya habis mengikuti timer gameplay
   press('KeyI');
   click('Setrum');
   assert.equal(game.stunCharges,1);
-  game.enemies.push({stun:()=>true});
+  game.enemies.push({ root: { visible: true }, currentState: "PATROL", stun: () => true });
   press('KeyI');
   click('Setrum');
   game.enemies.length = 0;
@@ -247,4 +248,31 @@ test('Controller View, RB, A, Y dan B berpindah panel tanpa mengaktifkan barang'
   assert.equal(game.padMenu.open,false);
   assert.equal(game.stunCharges,3);
   assert.equal(game.flashlight.light.visible,false);
+});
+
+test('Efek hanya mengikuti pengambilan kunci, perubahan senter dan tembakan berhasil', t => {
+  const { game, take } = setup(t);
+  const sounds = () => [...game.ambience.effects.keys()];
+  take('Ivory Key');
+  take('Ivory Key');
+  take('Master Key');
+  assert.equal(sounds().length, 2);
+  for (const sound of sounds()) assert.match(sound.src, /KunciJatuh/);
+  take('Flashlight');
+  game.useItem('Flashlight');
+  game.useItem('Flashlight');
+  const [on, off] = sounds().slice(2);
+  assert.match(on.src, /SakelarListrik/);
+  assert.notEqual(on.playbackRate, off.playbackRate);
+  take('Stun Device');
+  game.useItem('Stun Device');
+  assert.equal(sounds().length, 4);
+  game.enemies.push({ stun: () => true });
+  game.useItem('Stun Device');
+  game.useItem('Stun Device');
+  assert.equal(sounds().length, 5);
+  assert.match(sounds().at(-1).src, /TembakanStun/);
+  game.enemies.pop();
+  game.ambience.setVolume(0);
+  assert.ok(sounds().every(sound => sound.volume === 0));
 });
