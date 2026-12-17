@@ -15,16 +15,29 @@ export class Controls {
   private slotPressed?: number;
   private pad?: GamepadInput;
 
+  invertMouse = false;
   private lockOrigin?: { x: number; y: number };
 
   // Some browsers send a synthetic move back to (0, 0) on pointer capture.
   // Ignore only that initial warp, leaving real mouse movement untouched.
   private readonly handleFirstMove = (event: MouseEvent): void => {
-    if (!this.pointerLock.isLocked || !this.lockOrigin) return;
-    const { x, y } = this.lockOrigin;
+    if (!this.pointerLock.isLocked || this.gameplayInputLocked) return;
+    const origin = this.lockOrigin;
     this.lockOrigin = undefined;
-    if (event.movementX === -x && event.movementY === -y &&
-        Math.hypot(x, y) > 50) {
+    if (origin && event.movementX === -origin.x && event.movementY === -origin.y &&
+        Math.hypot(origin.x, origin.y) > 50) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (this.invertMouse) {
+      // Same YXZ order and radians per mouse count as PointerLockControls r180.
+      const camera = this.pointerLock.object;
+      const view = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+      const speed = 0.002 * this.pointerLock.pointerSpeed;
+      view.y -= event.movementX * speed;
+      view.x = THREE.MathUtils.clamp(view.x + event.movementY * speed,
+        Math.PI / 2 - this.pointerLock.maxPolarAngle, Math.PI / 2 - this.pointerLock.minPolarAngle);
+      camera.quaternion.setFromEuler(view);
       event.stopImmediatePropagation();
     }
   };
@@ -38,7 +51,7 @@ export class Controls {
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.repeat) return;
+    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     if (this.pad && (this.isMovementKey(event.code) || /^(Key[EFGQ]|Digit[1-4]|Escape)$/.test(event.code))) {
       this.pad.active = false;
     }

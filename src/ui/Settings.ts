@@ -1,63 +1,66 @@
 import type { Difficulty } from '../systems/Puzzle';
 
 const storageKey = 'the-last-night.settings';
-const levels: Difficulty[] = ['easy', 'normal', 'hard'];
-const names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
-
-export interface Settings {
-  difficulty: Difficulty;
-  sensitivity: number;
-  volume: number;
-}
+export const difficulties = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+export const qualities = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi' };
+export const controlsDefault = {
+  sensitivity: 100, controllerSensitivity: 100, invertMouse: false, invertController: false, deadzone: 18,
+};
+export const defaults = {
+  difficulty: 'normal' as Difficulty, ...controlsDefault, volume: 100,
+  quality: 'medium' as keyof typeof qualities, brightness: 100, renderScale: 100, fps: 0,
+  minimap: true, objective: true, crosshair: true, hints: true, hud: true,
+  textSize: 100, hudSize: 100, crosshairSize: 100, reducedMotion: false, contrast: false,
+};
+export type Settings = typeof defaults;
+export const ranges = {
+  sensitivity: [25, 200], controllerSensitivity: [25, 200], volume: [0, 100], deadzone: [5, 35],
+  brightness: [80, 120], renderScale: [70, 100], textSize: [90, 120], hudSize: [85, 115], crosshairSize: [75, 200],
+} as const;
+export type RangeKey = keyof typeof ranges;
 
 export function readSettings(): Settings {
-  const settings: Settings = { difficulty: 'normal', sensitivity: 100, volume: 100 };
+  const settings = { ...defaults };
   try {
     const data = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
-    if (levels.includes(data.difficulty)) settings.difficulty = data.difficulty;
-    for (const key of ['sensitivity', 'volume'] as const) {
-      const [min, max] = key === 'volume' ? [0, 100] : [25, 200];
-      if (Number.isInteger(data[key]) && data[key] % (key === 'volume' ? 10 : 25) === 0 && data[key] >= min && data[key] <= max) settings[key] = data[key];
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return settings;
+    if (typeof data.difficulty === 'string' && Object.hasOwn(difficulties, data.difficulty)) settings.difficulty = data.difficulty;
+    if (typeof data.quality === 'string' && Object.hasOwn(qualities, data.quality)) settings.quality = data.quality;
+    if ([0, 30, 60].includes(data.fps)) settings.fps = data.fps;
+    for (const key of Object.keys(ranges) as RangeKey[]) {
+      const [min, max] = ranges[key];
+      if (Number.isInteger(data[key]) && data[key] >= min && data[key] <= max) settings[key] = data[key];
     }
-  } catch { /* Storage may be disabled or corrupt. */ }
+    if (!Object.hasOwn(data, 'controllerSensitivity')) settings.controllerSensitivity = settings.sensitivity;
+    for (const key of Object.keys(settings) as (keyof Settings)[]) {
+      if (typeof settings[key] === 'boolean' && typeof data[key] === 'boolean') Object.assign(settings, { [key]: data[key] });
+    }
+  } catch { /* Data rusak atau penyimpanan tidak diizinkan. */ }
   return settings;
 }
 
-export function storeSettings(settings: Settings): void {
-  try { window.localStorage.setItem(storageKey, JSON.stringify(settings)); }
-  catch { /* Keep the in-memory settings for this session. */ }
+export function storeSettings(settings: Settings): boolean {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(settings));
+    return true;
+  } catch { return false; }
 }
 
-// Share the same controls and step sizes between both dialogs.
-export function settingRows(settings: Settings, apply: () => void) {
-  return [
-    {
-      label: () => 'Kesulitan · ' + names[settings.difficulty],
-      change: (step: number) => {
-        settings.difficulty = levels[(levels.indexOf(settings.difficulty) + step + levels.length) % levels.length];
-      },
-    },
-    {
-      label: () => 'Sensitivitas kamera · ' + settings.sensitivity + '%',
-      change: (step: number) => {
-        settings.sensitivity = 25 + (settings.sensitivity - 25 + step * 25 + 200) % 200;
-      },
-    },
-    {
-      label: () => 'Volume umum · ' + settings.volume + '%',
-      change: (step: number) => {
-        settings.volume = (settings.volume + step * 10 + 110) % 110;
-      },
-    },
-  ].map(row => ({
-    label: row.label,
-    adjust(button: HTMLButtonElement, step: number) {
-      row.change(step);
-      apply();
-      button.textContent = row.label();
-      storeSettings(settings);
-    },
-  }));
+// Only expose channels with a working setter. Ambience currently supplies master alone.
+export type AudioChannel = 'music' | 'sfx' | 'ambience' | 'ui' | 'dialog';
+export interface AudioSettings {
+  setVolume(percent: number): void;
+  channels?: Partial<Record<AudioChannel, { level: number; setVolume(percent: number): void }>>;
 }
 
-export type SettingRows = ReturnType<typeof settingRows>;
+export function previewPreferences(settings: Settings, audio: AudioSettings): void {
+  audio.setVolume(settings.volume);
+  const root = document.documentElement;
+  if (!root) return;
+  for (const key of ['minimap', 'objective', 'crosshair', 'hints', 'hud', 'reducedMotion', 'contrast'] as const) {
+    root.dataset[key] = String(settings[key]);
+  }
+  for (const key of ['textSize', 'hudSize', 'crosshairSize'] as const) {
+    root.style.setProperty('--' + key, String(settings[key] / 100));
+  }
+}

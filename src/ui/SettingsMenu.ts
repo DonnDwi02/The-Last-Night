@@ -1,0 +1,266 @@
+import type { GamepadInput } from '../game/GamepadInput';
+import { controlTable } from './ControlGuide';
+import { defaults, controlsDefault, difficulties, qualities, ranges, type RangeKey, type Settings } from './Settings';
+import './SettingsMenu.css';
+
+const categories = ['Permainan', 'Grafis', 'Audio', 'Kontrol', 'Aksesibilitas'];
+type Action = { element: HTMLButtonElement | HTMLInputElement; adjust?: (step: number) => void };
+type SwitchKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+export interface SettingsHost {
+  values: Settings;
+  preview(values: Settings): void;
+  apply(values: Settings): boolean;
+}
+
+export class SettingsMenu {
+  private readonly draft: Settings;
+  private readonly root = document.createElement('section');
+  private readonly status = document.createElement('p');
+  private actions: Action[] = [];
+  private index = 0;
+  private category = 0;
+  private confirm?: 'discard' | 'reset' | 'controls';
+  private fullscreenButton?: HTMLButtonElement;
+  private pending = false;
+
+  constructor(parent: HTMLElement, private host: SettingsHost, private playing: boolean, private leave: () => void) {
+    this.draft = { ...host.values };
+    this.root.className = 'settings-sheet';
+    this.status.className = 'settings-status';
+    this.status.setAttribute('role', 'status');
+    parent.replaceChildren(this.root);
+    document.addEventListener('fullscreenchange', this.syncFullscreen);
+    this.draw();
+  }
+
+  dispose(): void {
+    document.removeEventListener('fullscreenchange', this.syncFullscreen);
+    this.fullscreenButton = undefined;
+  }
+
+  private get dirty(): boolean {
+    return (Object.keys(defaults) as (keyof Settings)[]).some(key => this.host.values[key] !== this.draft[key]);
+  }
+
+  private change(): void {
+    this.host.preview(this.draft);
+    this.status.textContent = this.dirty ? 'Perubahan belum diterapkan.' : '';
+  }
+
+  private focus(index: number): void {
+    this.index = (index + this.actions.length) % this.actions.length;
+    this.actions[this.index].element.focus();
+  }
+
+  private register(element: Action['element'], adjust?: Action['adjust']): void {
+    const i = this.actions.length;
+    this.actions.push({ element, adjust });
+    element.addEventListener('focus', () => { this.index = i; });
+  }
+
+  private button(parent: HTMLElement, text: string, click: () => void, adjust?: Action['adjust']): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', click);
+    this.register(button, adjust);
+    parent.append(button);
+    return button;
+  }
+
+  private slider(parent: HTMLElement, key: RangeKey, name: string): void {
+    const [min, max] = ranges[key];
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const output = document.createElement('output');
+    label.textContent = name;
+    input.type = 'range';
+    input.setAttribute('aria-label', name);
+    input.min = String(min);
+    input.max = String(max);
+    input.value = String(this.draft[key]);
+    output.textContent = input.value + '%';
+    const update = (value: number) => {
+      this.draft[key] = Math.max(min, Math.min(max, value));
+      input.value = String(this.draft[key]);
+      output.textContent = input.value + '%';
+      this.change();
+    };
+    input.addEventListener('input', () => update(Number(input.value)));
+    this.register(input, step => update(this.draft[key] + step));
+    label.append(input, output);
+    parent.append(label);
+  }
+
+  private choice(parent: HTMLElement, label: string, options: string[], current: string, pick: (i: number) => void): void {
+    let i = options.indexOf(current);
+    const change = (step: number) => {
+      i = (i + step + options.length) % options.length;
+      pick(i);
+      button.textContent = label + ' · ' + options[i];
+      this.change();
+    };
+    const button = this.button(parent, label + ' · ' + current, () => change(1), change);
+  }
+
+  private toggle(parent: HTMLElement, key: SwitchKey, label: string): void {
+    this.choice(parent, label, ['Nonaktif', 'Aktif'], this.draft[key] ? 'Aktif' : 'Nonaktif', i => { this.draft[key] = !!i; });
+  }
+
+  private info(parent: HTMLElement, text: string): void {
+    const p = document.createElement('p');
+    p.textContent = text;
+    parent.append(p);
+  }
+
+  private readonly syncFullscreen = (): void => {
+    if (this.fullscreenButton) this.fullscreenButton.textContent = document.fullscreenElement ? 'Keluar dari layar penuh' : 'Layar penuh';
+  };
+
+  private async fullscreen(): Promise<void> {
+    if (this.pending) return;
+    this.pending = true;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      this.status.textContent = 'Browser menolak layar penuh. Coba klik langsung tombol layar penuh.';
+    } finally {
+      this.pending = false;
+      this.syncFullscreen();
+    }
+  }
+
+  private content(body: HTMLElement): void {
+    const s = this.draft;
+    switch (this.category) {
+      case 0:
+        if (this.playing) this.info(body, 'Kesulitan · ' + difficulties[s.difficulty] + ' (tetap selama permainan)');
+        else this.choice(body, 'Kesulitan', Object.values(difficulties), difficulties[s.difficulty],
+          i => { s.difficulty = (Object.keys(difficulties) as Settings['difficulty'][])[i]; });
+        this.info(body, 'Easy · 5 nyawa, percobaan tanpa batas. Musuh lebih mudah dihindari.\nNormal · 3 nyawa, 5 percobaan. Direkomendasikan.\nHard · 2 nyawa, 3 percobaan. Musuh lebih agresif.');
+        this.info(body, 'Setelah batas tercapai, keypad terkunci 10 detik. Kesulitan hanya berlaku untuk Mulai Baru. Lanjutkan mengikuti simpanan.');
+        this.toggle(body, 'minimap', 'Peta mini');
+        this.toggle(body, 'objective', 'Tujuan');
+        this.toggle(body, 'crosshair', 'Titik bidik');
+        this.toggle(body, 'hints', 'Petunjuk kontrol');
+        this.toggle(body, 'hud', 'Nyawa, titik simpan dan slot');
+        break;
+      case 1:
+        this.choice(body, 'Kualitas', Object.values(qualities), qualities[s.quality],
+          i => { s.quality = (Object.keys(qualities) as Settings['quality'][])[i]; });
+        this.info(body, 'Rendah mengurangi resolusi dan detail bayangan. Sedang mempertahankan tampilan asli. Tinggi memperhalus bayangan dengan beban grafis lebih besar.');
+        this.slider(body, 'renderScale', 'Skala resolusi');
+        this.slider(body, 'brightness', 'Kecerahan');
+        this.choice(body, 'Batas FPS', ['Tanpa batas', '30', '60'], s.fps ? String(s.fps) : 'Tanpa batas', i => { s.fps = [0, 30, 60][i]; });
+        if (document.fullscreenEnabled && typeof document.documentElement?.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function') {
+          this.fullscreenButton = this.button(body, '', () => void this.fullscreen());
+          this.syncFullscreen();
+          this.info(body, 'Layar penuh berlaku langsung untuk jendela ini. Pengaturan grafis lainnya berlaku setelah diterapkan.');
+        } else this.info(body, 'Layar penuh tidak tersedia di browser ini.');
+        break;
+      case 2:
+        this.slider(body, 'volume', 'Volume umum');
+        this.info(body, 'Mengatur seluruh musik dan efek suara. Geser ke 0% untuk membisukan permainan.');
+        break;
+      case 3:
+        this.slider(body, 'sensitivity', 'Sensitivitas mouse');
+        this.slider(body, 'controllerSensitivity', 'Sensitivitas kontroler');
+        this.toggle(body, 'invertMouse', 'Balik sumbu Y mouse');
+        this.toggle(body, 'invertController', 'Balik sumbu Y kontroler');
+        this.slider(body, 'deadzone', 'Zona mati stik');
+        this.button(body, 'Reset kontrol', () => this.draw('controls'));
+        const table = document.createElement('div');
+        table.innerHTML = controlTable;
+        body.append(table);
+        break;
+      case 4:
+        this.slider(body, 'textSize', 'Ukuran teks');
+        this.slider(body, 'hudSize', 'Ukuran HUD');
+        this.slider(body, 'crosshairSize', 'Ukuran titik bidik');
+        this.toggle(body, 'crosshair', 'Titik bidik');
+        this.toggle(body, 'reducedMotion', 'Kurangi animasi menu');
+        this.toggle(body, 'contrast', 'Kontras tinggi');
+    }
+  }
+
+  private draw(confirm?: SettingsMenu['confirm']): void {
+    this.actions = [];
+    this.fullscreenButton = undefined;
+    this.confirm = confirm;
+    const heading = document.createElement('h2');
+    heading.textContent = 'Pengaturan';
+    this.root.replaceChildren(heading);
+    if (confirm) {
+      this.info(this.root, confirm === 'discard' ? 'Keluar dan buang perubahan yang belum diterapkan?' :
+        confirm === 'controls' ? 'Kembalikan pengaturan kontrol ke nilai awal?' : 'Kembalikan semua pengaturan ke nilai awal? Progres permainan tetap tersimpan.');
+      this.button(this.root, 'Batal', () => this.draw());
+      this.button(this.root, confirm === 'discard' ? 'Buang perubahan' : 'Reset', () => {
+        if (confirm === 'discard') {
+          this.host.preview(this.host.values);
+          this.leave();
+        } else {
+          Object.assign(this.draft, confirm === 'controls' ? controlsDefault : defaults);
+          if (this.playing) this.draft.difficulty = this.host.values.difficulty;
+          this.change();
+          this.draw();
+        }
+      });
+      this.focus(0);
+      return;
+    }
+    const tabs = document.createElement('nav');
+    tabs.setAttribute('aria-label', 'Kategori pengaturan');
+    categories.forEach((name, i) => {
+      const tab = this.button(tabs, name, () => this.switchTab(i), step => this.switchTab(i + step));
+      tab.setAttribute('aria-current', String(i === this.category));
+    });
+    const body = document.createElement('div');
+    body.className = 'settings-content';
+    this.content(body);
+    const actions = document.createElement('div');
+    actions.className = 'settings-actions';
+    this.button(actions, 'Terapkan', () => {
+      const saved = this.host.apply(this.draft);
+      this.status.textContent = saved ? 'Pengaturan diterapkan.' : 'Pengaturan berlaku selama sesi ini. Penyimpanan browser tidak tersedia.';
+    });
+    this.button(actions, 'Reset Default', () => this.draw('reset'));
+    this.button(actions, 'Kembali', () => this.back());
+    this.root.append(tabs, body, this.status, actions);
+    this.focus(categories.length);
+  }
+
+  private switchTab(i: number): void {
+    this.category = (i + categories.length) % categories.length;
+    this.draw();
+  }
+
+  back(): void {
+    if (this.confirm) this.draw();
+    else if (this.dirty) this.draw('discard');
+    else this.leave();
+  }
+
+  key(event: KeyboardEvent): void {
+    const key = event.key || event.code;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','Space','Escape','Tab'].includes(key)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (key === 'Escape') this.back();
+    else if (key === 'Tab') this.focus(this.index + (event.shiftKey ? -1 : 1));
+    else if (key === 'ArrowUp' || key === 'ArrowDown') this.focus(this.index + (key === 'ArrowUp' ? -1 : 1));
+    else if (key === 'ArrowLeft' || key === 'ArrowRight') this.actions[this.index].adjust?.(key === 'ArrowLeft' ? -1 : 1);
+    else this.actions[this.index].element.click();
+  }
+
+  navigate(pad: GamepadInput): void {
+    if (!pad.active) return;
+    if (pad.pressed(1) || pad.pressed(9)) this.back();
+    else if (pad.pressed(0)) this.actions[this.index].element.click();
+    else if (!this.confirm && (pad.pressed(4) || pad.pressed(5))) this.switchTab(this.category + (pad.pressed(4) ? -1 : 1));
+    else if (pad.dy) this.focus(this.index + pad.dy);
+    else if (pad.dx) this.actions[this.index].adjust?.(pad.dx);
+  }
+}
