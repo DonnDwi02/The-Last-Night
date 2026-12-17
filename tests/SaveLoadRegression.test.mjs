@@ -8,6 +8,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { Game } = await server.ssrLoadModule('/src/core/Game.ts');
+const { GameplayEvents } = await server.ssrLoadModule('/src/core/GameplayEvents.ts');
 const { PuzzleSystem } = await server.ssrLoadModule('/src/systems/Puzzle.ts');
 const { GameSaveStore, validateGameSave } = await server.ssrLoadModule('/src/systems/GameSave.ts');
 
@@ -21,23 +22,25 @@ function session() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6));
   floor.rotation.x = -Math.PI / 2;
   floor.updateMatrixWorld();
-  for (const name of ['Bedroom Door', 'Main Exit Door', 'Stun Device']) {
+  for (const name of ['Bedroom Door', 'Main Exit Door', 'Stun Device', 'Flashlight', 'Master Key', 'Fuse']) {
     const object = new THREE.Group();
     object.name = name;
     model.add(object);
   }
   model.userData = {
     authoredMansion: true, checkpoints: { bedroom: camera.position.clone() },
-    modelDoors: model.children.slice(0, 2), walkableSurfaces: [floor],
+    modelDoors: model.children.slice(0, 2), walkableSurfaces: [floor], floorHeights: [-4.5, 0, 1.27, 4.74],
   };
   const game = Object.assign(Object.create(Game.prototype), {
+    events: new GameplayEvents(),
     settings: { difficulty: 'normal', sensitivity: 100, volume: 100 },
     camera, scene: { mansionModel: model }, puzzle: new PuzzleSystem(),
     checkpoint: camera.position.clone(), checkpointName: 'Bedroom', lives: 3,
     inventory: new Set(), keys: new Set(), activeSlot: 0, fuseInstalled: false,
     stunCharges: 0, stunCooldown: 0, roomDoors: [], enemies: [], unregisterDoors: [],
     dropGroundRay: new THREE.Raycaster(), dropDirection: new THREE.Vector3(0, -1, 0),
-    dropForward: new THREE.Vector3(), isSafeSavePosition: () => true,
+    dropForward: new THREE.Vector3(), saveGroundRay: new THREE.Raycaster(),
+    saveGroundDirection: new THREE.Vector3(0, -1, 0),
     interaction: { register: a => actions.set(a.object.name, a.onInteract) },
     collision: { setModelDoorBlocking: noop, blocksAim: () => false, isModelPositionClear: () => true },
     controls: { setGameplayInputLocked: noop }, player: { setView: noop, resetMotion: noop },
@@ -45,7 +48,7 @@ function session() {
     updateFloorIndicator: noop, updateHud: noop, showMessage: noop,
   });
   game.registerModelInteractions();
-  return { game, pickUp: actions.get('Stun Device') };
+  return { game, actions, pickUp: actions.get('Stun Device') };
 }
 
 function reload(data) {
@@ -59,6 +62,62 @@ function reload(data) {
   const next = session();
   assert.equal(next.game.restoreSaveData(result.data), true);
   return next;
+}
+
+for (const id of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
+  test('Posisi dunia dan pengambilan setelah dua kali Muat • ' + id, () => {
+    const { game, actions } = session();
+    const events = [];
+    const off = game.events.subscribe(e => events.push(e));
+    actions.get(id)();
+    game.camera.position.x = 1;
+    game.dropSelectedItem();
+    off();
+    assert.deepEqual(events.map(e => e.type), ['pickup', 'drop']);
+    const saved = game.createSaveData();
+    const first = reload(saved);
+    const second = reload(first.game.createSaveData());
+    const item = second.game.scene.mansionModel.getObjectByName(id);
+    assert.equal(item.position.x, 1);
+    assert.equal(item.position.z, -0.85);
+    assert.ok(item.position.equals(events[1].position));
+    second.actions.get(id)();
+    assert.ok(second.game.inventory.has(id));
+    assert.equal(second.game.createSaveData().droppedItems, undefined);
+  });
+}
+
+test('Sekring di L1 mengubah objektif, posisi tidak aman kembali ke tempat asal', () => {
+  const { game } = session();
+  game.puzzle.submitCode('8714');
+  game.keys.add('Basement Key');
+  game.inventory.add('Master Key');
+  const fuse = game.scene.mansionModel.getObjectByName('Fuse');
+  fuse.position.set(1, 1.329, 2);
+  assert.match(game.prisonObjective(), /Lantai 1.*sekring.*1\.0.*2\.0/);
+  const data = game.createSaveData();
+  const restore = point => game.restoreSaveData({ ...data, droppedItems: { Fuse: point } });
+  restore({ x: 20, y: 0.059, z: 0 }); // No floor here
+  assert.ok(fuse.position.equals(fuse.userData.home));
+  game.collision.isModelPositionClear = () => false;
+  restore({ x: 1, y: 0.059, z: 0 });
+  assert.ok(fuse.position.equals(fuse.userData.home));
+  for (const droppedItems of [{ Fuse: { x: 100, y: 0, z: 0 } }, { Fuse: null },
+    { 'Master Key': { x: 1, y: 0, z: 0 } }, { fake: { x: 1, y: 0, z: 0 } }]) {
+    assert.equal(validateGameSave({ ...data, droppedItems }), undefined);
+  }
+});
+
+for (const difficulty of ['easy', 'normal', 'hard']) {
+  test('Perlindungan Muat sama dengan respawn • ' + difficulty, () => {
+    const { game } = session();
+    game.puzzle.setDifficulty(difficulty);
+    game.puzzle.submitCode('8714');
+    const next = reload(game.createSaveData()).game;
+    const protection = next.safeRespawnTime;
+    next.returnToCheckpoint();
+    assert.equal(protection, next.safeRespawnTime);
+  });
 }
 
 for (const [difficulty, limit] of [['normal', 5], ['hard', 3]]) {

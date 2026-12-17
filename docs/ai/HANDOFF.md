@@ -1,6 +1,6 @@
 # AI Project Handoff
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
 
 ## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
 
@@ -343,3 +343,13 @@ Latest TASK 16 run: `npm run build` PASS (670.40 kB minified chunk advisory); `n
 ### 2026-12-17 — Interaction crosshair
 
 Changed src/core/Game.ts, src/ui/InteractionPrompt.ts, src/style.css and this handoff. The centered dot switches to a ring using the existing interaction raycast target; reach and input are unchanged. Build passed and all 13 test files passed. Root DEVELOPMENT_STATUS.md is absent (status unknown). Next: visually verify dot/ring alignment on a door and a pickup in gameplay; browser appearance remains unverified.
+
+## Tahap A1
+
+17 Desember 2026 · mekanik/game pada e69d77d. Status root DEVELOPMENT_STATUS.md tidak tersedia. Acuan ada di docs/ai/DEVELOPMENT_STATUS.md.
+
+- Game.ts, GameSave.ts, Puzzle.ts, RoomMap.ts dan Settings.ts menangani posisi barang jatuh, petunjuk sekring, penguncian keypad, perlindungan Muat, konfirmasi progres dan autosave L2. Save tetap v1. Detail dan keputusan di [HANDOFF_MECHANICS.md](HANDOFF_MECHANICS.md).
+- GameplayEvents.ts menyediakan pemberitahuan untuk integrasi. Lihat [INTEGRATION_CONTRACT.md](INTEGRATION_CONTRACT.md) dan [HANDOFF_PARTNER.md](HANDOFF_PARTNER.md).
+- npm.cmd run build lulus dengan advisory JS 760,58 kB. npm.cmd test lulus 82/82 termasuk regresi di GameplayPause.test.mjs dan SaveLoadRegression.test.mjs. Pemeriksaan diff dan marker konflik bersih sebelum dokumentasi.
+- Setelah A1, branch lokal disinkronkan ke 2f2f1bb (PR #41), termasuk crosshair dari PR #40 dan respons AI saat pintu ditutup. Progres lokal dari cadangan 25bb2c4 sudah diterapkan kembali.
+- Integrasi 17 Desember 2026 mempertahankan kedua catatan yang berkonflik di handoff ini. Tes baru di tests/GameplayPause.test.mjs memeriksa titik bidik, perubahan ketika membidik pintu, inventaris, konfirmasi Muat dan keypad. Build lulus dengan peringatan JS 761,59 kB, 83/83 tes lulus. Berikutnya periksa posisi titik dan cincin pada pintu serta barang di browser. Belum ada commit baru atau push.

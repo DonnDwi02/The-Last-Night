@@ -167,6 +167,58 @@ test('Kesulitan Easy memulai dengan lima nyawa dan klik volume mengatur keluaran
   assert.equal(game.puzzle.getState().attemptsRemaining, null);
 });
 
+test('Easy tidak membatalkan penguncian keypad melalui Pengaturan', t => {
+  const game = menuSession(t);
+  for (let i = 0; i < 5; i++) game.puzzle.submitCode('0000');
+  for (const code of ['Escape', 'ArrowDown', 'Enter', 'ArrowLeft']) press(code);
+  assert.equal(game.settings.difficulty, 'normal');
+  assert.equal(JSON.parse(window.localStorage.getItem('the-last-night.settings')).difficulty, 'normal');
+  assert.ok(game.puzzle.getState().lockoutMilliseconds > 0);
+});
+
+test('Membatalkan Muat mempertahankan progres dan jeda, konfirmasi memulihkan save', t => {
+  const game = menuSession(t);
+  game.saveGame();
+  game.lives = 1;
+  game.loadGame();
+  assert.equal(game.menuPage, 'load');
+  press('Enter');
+  assert.equal(game.menuPage, 'pause');
+  assert.equal(game.lives, 1);
+  assert.ok(game.padMenu.open);
+  game.loadGame();
+  press('ArrowDown');
+  press('Enter');
+  assert.equal(game.lives, 3);
+  assert.equal(game.padMenu.open, false);
+});
+
+test('Checkpoint L2 hanya menyimpan sekali dan tidak menimpa save dengan progres tidak valid', t => {
+  const game = menuSession(t);
+  const model = game.scene.mansionModel;
+  game.scene.disturbLight = () => {};
+  game.camera.position.copy(model.userData.checkpoints.storage);
+  model.userData.roomBounds = { 'Storage Room': { minX: -2, maxX: 2, minZ: 3, maxZ: 6 } };
+  game.saveGame();
+  const original = window.localStorage.getItem('the-last-night.save');
+  const events = [];
+  game.events.subscribe(e => events.push(e));
+  game.updateStorageCheckpoint();
+  assert.equal(window.localStorage.getItem('the-last-night.save'), original);
+  game.checkpointName = 'Bedroom';
+  game.puzzle.submitCode('8714');
+  game.keys.add('Basement Key');
+  game.stunCharges = 4;
+  game.updateStorageCheckpoint();
+  assert.equal(window.localStorage.getItem('the-last-night.save'), original);
+  game.stunCharges = 0;
+  game.checkpointName = 'Bedroom';
+  game.updateStorageCheckpoint();
+  game.updateStorageCheckpoint();
+  assert.deepEqual(events.map(e => e.saved), [false, false, true]);
+  assert.equal(game.saveStore.load().data.checkpoint, 'storage');
+});
+
 test('Pengaturan tidak menghabiskan waktu penguncian keypad selama jeda', t => {
   let now = 1000;
   t.mock.method(Date, 'now', () => now);
@@ -204,6 +256,9 @@ test('Pengaturan menu utama dan jeda berbagi nilai, Muat memulihkan kesulitan da
   assert.equal(game.menuPage, 'pause');
   assert.ok(game.padMenu.open);
   game.padMenu.children.find(el => el.textContent === 'Muat').click();
+  assert.equal(game.menuPage, 'load');
+  assert.equal(game.settings.difficulty, 'easy');
+  game.padMenu.children.find(el => el.textContent === 'Muat simpanan').click();
   assert.equal(game.settings.difficulty, 'hard');
   assert.equal(game.puzzle.getState().attemptsRemaining, 3);
   assert.equal(game.lives, 2);
@@ -490,6 +545,43 @@ test('Lepas kursor menjeda permainan, sedangkan Esc pada panel hanya menutup pan
   assert.equal(game.padMenu.open, false);
   press('Escape');
   assert.equal(game.padMenu.open, true);
+});
+
+test('Crosshair mengikuti target dan tersembunyi selama inventaris, konfirmasi Muat dan keypad', t => {
+  const game = menuSession(t);
+  const aim = game.interactionPrompt.crosshair;
+  game.controls.pointerLock.lock();
+  game.renderFrame(1000);
+  assert.equal(aim.hidden, false);
+  assert.equal(aim.className, 'crosshair');
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 0.1));
+  door.name = 'Bedroom Door';
+  door.position.copy(game.camera.position).add(game.camera.getWorldDirection(new THREE.Vector3()));
+  game.scene.mansionModel.add(door);
+  game.scene.mansionModel.userData.modelDoors[0] = door;
+  door.updateMatrixWorld();
+  game.registerModelInteractions();
+  game.renderFrame(1016);
+  assert.equal(aim.className, 'crosshair on-target');
+  press('KeyI');
+  game.renderFrame(1032);
+  assert.ok(aim.hidden);
+  press('KeyI');
+  game.saveGame();
+  game.lives = 1;
+  game.loadGame();
+  game.renderFrame(1048);
+  assert.equal(game.menuPage, 'load');
+  assert.ok(aim.hidden);
+  press('Escape');
+  press('Escape');
+  game.renderFrame(1064);
+  assert.equal(aim.hidden, false);
+  press('KeyE');
+  game.renderFrame(1080);
+  game.renderFrame(1096);
+  assert.ok(game.keypad.isOpen);
+  assert.ok(aim.hidden);
 });
 
 test('Beralih ke kontroler tidak menjeda permainan dan tombol Menu tetap berfungsi', t => {

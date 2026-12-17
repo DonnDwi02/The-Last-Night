@@ -28,14 +28,19 @@ export interface MasterKeySearchPosition {
 }
 
 export function droppedMasterKeyArea(root: THREE.Object3D): MasterKeySearchPosition | undefined {
-  const key = root.getObjectByName('Master Key');
+  const point = droppedItemArea(root, 'Master Key');
+  if (point) return { level: point.level, x: point.x - 1.8, z: point.z + 1.3 };
+}
+
+export function droppedItemArea(root: THREE.Object3D, name: 'Master Key' | 'Fuse'): MasterKeySearchPosition | undefined {
+  const key = root.getObjectByName(name);
   if (!key?.visible || (key.userData.home && key.position.equals(key.userData.home))) return;
   const floors = root.userData.floorHeights as number[] | undefined;
   if (!floors?.length) return;
   key.getWorldPosition(_masterPosition);
   const index = floors.reduce((level, height, i) => _masterPosition.y >= height - 0.1 ? i : level, 0);
   const level = (['B1', 'courtyard', 'L1', 'L2'] as const)[index];
-  return { level, x: _masterPosition.x - 1.8, z: _masterPosition.z + 1.3 };
+  return { level, x: _masterPosition.x, z: _masterPosition.z };
 }
 
 export function getVisibleKeySearchAreas(

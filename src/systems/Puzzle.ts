@@ -114,6 +114,7 @@ export class PuzzleSystem {
   changeDifficulty(difficulty: Difficulty): void {
     if (difficulty === this.difficulty) return;
     const progress = this.exportProgress();
+    if (progress.lockoutMilliseconds && difficulty === 'easy') return;
     const limit = ATTEMPT_LIMITS[difficulty];
     this.difficulty = difficulty;
     // Preserve any active lock across timed modes without counting paused time.
