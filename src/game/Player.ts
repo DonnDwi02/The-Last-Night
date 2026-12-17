@@ -53,8 +53,16 @@ export class Player {
     );
   }
 
+  get crouching(): boolean { return this.previousCrouching; }
+  get falling(): boolean { return this.verticalVelocity < 0; }
+
   update(deltaTime: number): void {
-    const crouching = this.controls.crouching;
+    let crouching = this.controls.crouching;
+    if (this.previousCrouching && !crouching && this.walkableSurfaces.length) {
+      const standing = this.camera.position.clone();
+      standing.y += EYE_HEIGHT - CROUCH_HEIGHT;
+      crouching = !this.collision.isModelPositionClear(standing, EYE_HEIGHT);
+    }
     if (this.walkableSurfaces.length > 0 && crouching !== this.previousCrouching) {
       this.camera.position.y += crouching
         ? CROUCH_HEIGHT - EYE_HEIGHT

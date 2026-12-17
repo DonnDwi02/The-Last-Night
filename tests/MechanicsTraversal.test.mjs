@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { menuSession, press, server } from './MechanicsHarness.mjs';
+
+test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t => {
+  const game = menuSession(t);
+  globalThis.self = globalThis;
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
+  t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
+    readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+      file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail);
+  });
+  const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
+  const { root, walkableSurfaces, doors } = await new MansionModelLoader().load();
+  Object.assign(root.userData, { walkableSurfaces, modelDoors: doors });
+  game.scene.mansionModel = root;
+  game.scene.disturbLight = () => {};
+  game.renderer.instance.domElement.style = {};
+  game.collision.setModelRoot(root);
+  game.player.setWalkableSurfaces(walkableSurfaces);
+  const { camera, player, interaction } = game;
+  const p = camera.position;
+  p.copy(root.userData.playerSpawnPosition);
+  game.checkpoint.copy(p);
+  game.registerModelInteractions();
+  game.controls.pointerLock.lock();
+  const release = code => window.dispatchEvent(Object.assign(new Event('keyup'), { code }));
+  const walk = (x, z, mode = 'walk') => {
+    const sprint = mode === 'sprint';
+    const low = mode === 'low';
+    press('KeyW');
+    if (sprint) press('ShiftLeft');
+    if (low) press('KeyC');
+    player.update(0);
+    for (let i = 0; i < 800; i++) {
+      const distance = Math.hypot(x-p.x,z-p.z);
+      if (distance < 0.05) break;
+      camera.lookAt(x,p.y,z);
+      const old = p.clone();
+      player.update(Math.min(sprint ? 0.1 : 1/30, distance / (low ? 1.5 : sprint ? 5 : 3)));
+      game.checkGround();
+      assert.ok(Math.abs(old.y-p.y) < 0.65, 'loncatan vertikal ' + p.toArray());
+      if (p.distanceTo(old) < 0.00001) break;
+    }
+    for (const key of ['KeyW','ShiftLeft','KeyC']) release(key);
+    player.update(0);
+    assert.ok(Math.hypot(x-p.x,z-p.z) < 0.09, 'tujuan '+[x,z]+' terhalang di '+p.toArray());
+    game.updateFloorIndicator();
+    game.updateStorageCheckpoint();
+  };
+  const route = (...points) => points.forEach(args => walk(...args));
+  // Find same-storey waypoints only. Every segment is travelled by Player.update.
+  const approach = (x,z) => {
+    const queue = [{ x: Math.round(p.x*4), z: Math.round(p.z*4) }];
+    const seen = new Set();
+    const height = p.y;
+    for (const node of queue) {
+      const id = node.x*100 + node.z;
+      if (seen.has(id) || Math.abs(node.x)>94 || Math.abs(node.z)>26) continue;
+      seen.add(id);
+      const eye = new THREE.Vector3(node.x/4,height,node.z/4);
+      if (!game.collision.isModelPositionClear(eye) || !game.isSafeSavePosition(eye,0.04)) continue;
+      if (Math.hypot(eye.x-x,eye.z-z)<0.25) {
+        const path = [];
+        for(let n=node;n.parent;n=n.parent) path.push([n.x/4,n.z/4]);
+        route(...path.reverse());
+        assert.ok(Math.abs(p.y-height)<0.1);
+        return;
+      }
+      for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) queue.push({x:node.x+dx,z:node.z+dz,parent:node});
+    }
+    assert.fail('Tidak ada jalur ke '+[x,z]+' dari '+p.toArray());
+  };
+  let time = 1000;
+  const use = name => {
+    const target = root.getObjectByName(name);
+    const center = new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3());
+    // Aim at the shaft, not empty air in the rotated key's bounding box.
+    camera.lookAt(name === 'Master Key' ? target.getWorldPosition(new THREE.Vector3()) : center);
+    assert.equal(interaction.update()?.interactable.object.name, name, name+' dari '+p.toArray());
+    assert.ok(interaction.interactCurrent());
+    if (target.userData.roomDoor) {
+      const motion = game.opening.get(target);
+      assert.ok(motion);
+      assert.ok(interaction.update());
+      assert.ok(interaction.interactCurrent());
+      assert.equal(game.opening.get(target),motion);
+      for (let i=0;i<9;i++) game.renderFrame(time+=100);
+      assert.ok(target.userData.isOpen, name+' tidak terbuka');
+    }
+  };
+  const hide = name => {
+    use(name);
+    game.advanceHideMotion(0.32);
+    assert.equal(game.hiddenSpot.name,name);
+    const exit = game.hiddenSpot.userData.hideExitPosition;
+    press('KeyE');
+    game.renderFrame(time+=100);
+    release('KeyE');
+    game.advanceHideMotion(0.32);
+    assert.equal(game.hiddenSpot,undefined);
+    assert.ok(p.distanceTo(exit)<0.01);
+    assert.ok(game.collision.isModelPositionClear(p));
+  };
+  const initial = game.createSaveData();
+  initial.player.position = {x:0,y:6.39,z:4.1};
+  initial.openedRooms = ['B1 Stair gate','L2 Bathroom'];
+  assert.ok(game.restoreSaveData(initial));
+  assert.ok(p.equals(game.checkpoint));
+  for (const name of initial.openedRooms) assert.equal(root.getObjectByName(name).userData.isOpen,false);
+  hide('Bedroom Wardrobe');
+  walk(-17.6,-3.55);
+  for (const id of ['Note','Photograph','Calendar','Flashlight','Keypad']) use(id);
+  assert.equal(game.puzzle.getState().cluesExamined,3);
+  for (const digit of '8714') press(digit);
+  press('Enter');
+  assert.ok(game.puzzle.isSolved);
+  game.controls.pointerLock.lock();
+  route([-17.61,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
+  const gate = root.getObjectByName('B1 Stair gate');
+  camera.lookAt(-18,-3.3,5.55);
+  assert.equal(interaction.update()?.interactable.object,gate);
+  assert.ok(interaction.interactCurrent());
+  assert.equal(game.opening.has(gate),false);
+  // Sample connected cell entrances, using a swept capsule between nodes.
+  const queue = [new THREE.Vector3(-18,-2.85,0)];
+  const seen = new Set();
+  const reached = new Set();
+  for (const point of queue) {
+    const id = point.x * 100 + point.z;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (!game.isSafeSavePosition(point,0.05) || !game.collision.isModelPositionClear(point)) continue;
+    reached.add(id);
+    for (const [dx,dz] of [[0.5,0],[-0.5,0],[0,0.5],[0,-0.5]]) {
+      const delta = new THREE.Vector3(dx,0,dz);
+      const next = point.clone().add(delta);
+      if (seen.has(next.x*100+next.z)) continue;
+      const end = game.collision.movePlayerInModel(point,delta,1.65);
+      if (end.distanceTo(next)<0.001) queue.push(next);
+    }
+  }
+  for (const x of [-21,-17.5,-14,-10,-4,4,12,18]) {
+    assert.ok(reached.has(x*100-2.5),'akses utara B1 '+x);
+  }
+  for (const x of [-18.5,-10.5,-3,2,11.5,18]) {
+    assert.ok(reached.has(x*100+2),'akses selatan B1 '+x);
+  }
+  assert.ok(!reached.has(-18*100+6));
+  route([-18.6,2.8],[-18.6,0],[-21,0],[-21,-2.45]);
+  use('Stun Device');
+  route([-21,0],[-10,0],[-10,-2.45]);
+  use('Basement Key');
+  route([-10,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
+  use('B1 Stair gate');
+  walk(-18,14,'sprint');
+  assert.equal(game.currentFloorLabel,'Halaman');
+  assert.ok(Math.abs(p.y-1.65)<0.1);
+  walk(-18,4.4,'low');
+  assert.ok(game.currentFloorLabel.includes('B1'));
+  assert.ok(Math.abs(p.y+2.85)<0.1);
+  route([-18,14,'low'],[-18,4.4,'sprint'],[-18,14],[0,14],[0,4,'low'],[0,14,'sprint'],[0,4,'sprint']);
+  assert.equal(game.currentFloorLabel,'Lantai 1');
+  approach(-3.52,4.36);
+  hide('Hallway Cabinet');
+  approach(-4,1.42);
+  use('L1 Dining');
+  approach(-6.7,2.45);
+  use('Ivory Key');
+  approach(-9.07,-0.4);
+  use('L1 Kitchen passage');
+  approach(-10.8,-2);
+  use('Copper Key');
+  approach(4.1,1.47);
+  use('L1 Study');
+  approach(7,2.5);
+  use('Cobalt Key');
+  approach(0,2.5);
+  route([0,2],[-2.45,1],[-2.45,-2.8],[2.45,-2.8,'sprint'],[2.45,2.47],[-1,2.47],[-1,4.1]);
+  assert.equal(game.checkpointName,'Storage Room');
+  assert.ok(game.currentFloorLabel.includes('Lantai 2'));
+  assert.equal(game.saveStore.load().data.checkpoint,'storage');
+  const before = p.clone();
+  game.loadGame(true);
+  assert.ok(p.distanceTo(before)<0.1);
+  for (const mode of ['sprint','low']) {
+    route([0,2.47],[2.45,2.47],[2.45,-2.8,mode],[-2.45,-2.8,mode],[-2.45,1,mode]);
+    assert.equal(game.currentFloorLabel,'Lantai 1');
+    route([-2.45,-2.8,mode],[2.45,-2.8,mode],[2.45,2.47,mode]);
+    assert.equal(game.currentFloorLabel,'Lantai 2');
+  }
+  route([-1,2.47],[-1,4.1]);
+  approach(-1.25,3.6);
+  hide('Storage Cover');
+  approach(-4,-5.54);
+  use('L2 Bathroom');
+  approach(-11.8,-4.02);
+  use('L2 Primary bedroom');
+  approach(-15,-2.4);
+  use('Master Key');
+  approach(4.1,1.47);
+  use('L2 Upper study');
+  route([6,1.47],[7,.85],[11.5,.85],[12,2.03]);
+  use('L2 Archive');
+  walk(14.26,2.03);
+  use('Fuse');
+  route([12,2.03],[11.5,.85],[7,.85],[6,1.47],[4.1,1.47],[4.1,-.2],[2.45,-.2],[2.45,-2.8],[-2.45,-2.8,'low'],[-2.45,1],[0,2],[0,4]);
+  for (const id of ['Flashlight','Stun Device','Master Key','Fuse']) {
+    game.activeSlot = [...game.inventory].indexOf(id);
+    camera.lookAt(0,p.y,6);
+    game.dropSelectedItem();
+    assert.ok(!game.inventory.has(id), id);
+    assert.ok(game.saveStore.save(game.createSaveData()));
+    game.loadGame(true);
+    assert.equal(root.getObjectByName(id).userData.dropped,true);
+    use(id);
+    assert.ok(game.inventory.has(id));
+  }
+  walk(1.75,4.55);
+  use('Fuse Panel');
+  assert.ok(game.fuseInstalled);
+  route([0,4],[0,6],[0,14,'low'],[0,32.6,'sprint']);
+  use('Main Exit Door');
+  assert.equal(game.endings.current,'escape');
+});
