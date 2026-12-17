@@ -2,6 +2,8 @@ import type { Difficulty, PuzzleClueId, PuzzleProgress } from './Puzzle';
 
 export const GAME_SAVE_KEY = 'the-last-night.save';
 export const GAME_SAVE_VERSION = 1;
+export const startingLives = { easy: 5, normal: 3, hard: 2 } as const;
+export const RESTART_SECONDS = 30;
 
 export const KEY_IDS = ['Basement Key','Ivory Key','Cobalt Key','Copper Key'] as const;
 export type RingKey = typeof KEY_IDS[number];
@@ -37,6 +39,7 @@ export interface GameSaveData {
   readonly stunCharges: number;
   readonly stunDropped?: boolean;
   readonly stunCooldown?: number;
+  readonly restartCooldown?: number;
   readonly doors: {
     readonly bedroomOpen: boolean;
     readonly mainExitOpen: boolean;
@@ -122,6 +125,9 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
     }
   }
   const { difficulty, attemptsUsed, lockoutMilliseconds } = value.puzzle;
+  const { restartCooldown } = value;
+  if (restartCooldown !== undefined && (!isFiniteNumber(restartCooldown) ||
+      restartCooldown < 0 || restartCooldown > RESTART_SECONDS)) return undefined;
   const limit = difficulty === 'hard' ? 3 : difficulty === 'normal' ? 5 : null;
   if (attemptsUsed > (limit ?? 10_000)) return undefined;
   const { stunCooldown, stunDropped } = value;
@@ -148,6 +154,10 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   const solved = value.puzzle.solved;
   const ended = value.ending === 'escape';
+  if ((value.lives as number) > startingLives[difficulty as Difficulty] ||
+      (ended && value.lives === 0) ||
+      (value.checkpoint === 'storage' && (!solved ||
+        (value.layout === 'prison' && Array.isArray(value.keys) && !value.keys.includes('Basement Key'))))) return undefined;
   if (value.doors.bedroomOpen !== solved || value.doors.mainExitOpen !== ended ||
       value.masterKeyOwned !== value.inventory.includes('Master Key') ||
       (ended && (!value.fuseInstalled || !value.masterKeyOwned))) {
@@ -156,6 +166,7 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(restartCooldown !== undefined ? { restartCooldown } : {}),
     ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
     ...(value.keys ? { keys: [...value.keys] } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
@@ -221,7 +232,14 @@ export class GameSaveStore {
     if (raw === null) return { status: 'missing' };
 
     try {
-      const data = validateGameSave(JSON.parse(raw) as unknown);
+      const parsed: unknown = JSON.parse(raw);
+      // Older v1 sessions could switch difficulty without changing remaining lives.
+      if (isRecord(parsed) && parsed.restartCooldown === undefined && isRecord(parsed.puzzle) &&
+          DIFFICULTIES.has(parsed.puzzle.difficulty as Difficulty) &&
+          typeof parsed.lives === 'number' && Number.isInteger(parsed.lives) && parsed.lives <= 5) {
+        parsed.lives = Math.min(parsed.lives, startingLives[parsed.puzzle.difficulty as Difficulty]);
+      }
+      const data = validateGameSave(parsed);
       return data ? { status: 'ok', data } : { status: 'invalid' };
     } catch {
       return { status: 'invalid' };

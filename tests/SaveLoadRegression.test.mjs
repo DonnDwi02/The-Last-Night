@@ -33,11 +33,13 @@ function session() {
   };
   const game = Object.assign(Object.create(Game.prototype), {
     events: new GameplayEvents(),
+    padMenu: { open: false },
+    hud: {},
     settings: { difficulty: 'normal', sensitivity: 100, volume: 100 },
     camera, scene: { mansionModel: model }, puzzle: new PuzzleSystem(),
     checkpoint: camera.position.clone(), checkpointName: 'Bedroom', lives: 3,
     inventory: new Set(), keys: new Set(), activeSlot: 0, fuseInstalled: false,
-    stunCharges: 0, stunCooldown: 0, roomDoors: [], enemies: [], unregisterDoors: [],
+    stunCharges: 0, stunCooldown: 0, restartCooldown: 0, roomDoors: [], enemies: [], unregisterDoors: [],
     dropGroundRay: new THREE.Raycaster(), dropDirection: new THREE.Vector3(0, -1, 0),
     dropForward: new THREE.Vector3(), saveGroundRay: new THREE.Raycaster(),
     saveGroundDirection: new THREE.Vector3(0, -1, 0),
@@ -112,10 +114,11 @@ for (const difficulty of ['easy', 'normal', 'hard']) {
   test('Perlindungan Muat sama dengan respawn • ' + difficulty, () => {
     const { game } = session();
     game.puzzle.setDifficulty(difficulty);
+    if (difficulty === 'hard') game.lives = 2;
     game.puzzle.submitCode('8714');
     const next = reload(game.createSaveData()).game;
     const protection = next.safeRespawnTime;
-    next.returnToCheckpoint();
+    next.returnToCheckpoint('caught');
     assert.equal(protection, next.safeRespawnTime);
   });
 }
@@ -126,6 +129,7 @@ for (const [difficulty, limit] of [['normal', 5], ['hard', 3]]) {
     t.mock.method(Date, 'now', () => now);
     const { game } = session();
     game.puzzle.setDifficulty(difficulty);
+    if (difficulty === 'hard') game.lives = 2;
     for (let i = 0; i < limit; i++) game.puzzle.submitCode('0000');
     now += 3250;
     const saved = game.createSaveData();

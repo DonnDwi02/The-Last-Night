@@ -1,106 +1,7 @@
 import assert from 'node:assert/strict';
-import test, { after } from 'node:test';
+import test from 'node:test';
 import * as THREE from 'three';
-import { createServer } from 'vite';
-
-// Run Game's frame loop and event handlers without a GPU or an asynchronous GLB load.
-const server = await createServer({
-  configFile: false, server: { middlewareMode: true, ws: false, hmr: false, watch: null },
-  optimizeDeps: { noDiscovery: true, include: [] },
-  plugins: [{
-    name: 'headless-game',
-    load(id) {
-      if (id.endsWith('/src/core/Renderer.ts')) return `
-        export class Renderer {
-          instance = { domElement: document.createElement('canvas') };
-          render() {}
-          dispose() {}
-        }`;
-      if (id.endsWith('/src/world/Scene.ts')) return `
-        import { Group } from 'three';
-        export class Scene {
-          instance = new Group();
-          mansionModel = new Group();
-          modelReady = new Promise(() => {});
-          warn() { return false; }
-          updateEffects() {}
-        }`;
-    },
-  }],
-});
-after(() => server.close());
-const { Game } = await server.ssrLoadModule('/src/core/Game.ts');
-const { droppedMasterKeyArea } = await server.ssrLoadModule('/src/ui/RoomMap.ts');
-
-class Element extends EventTarget {
-  children = [];
-  open = false;
-  constructor(name) { super(); this.name = name; this.ownerDocument = document; }
-  set innerHTML(value) { this.children = []; }
-  append(...nodes) { this.children.push(...nodes); }
-  replaceChildren(...nodes) { this.children = nodes; }
-  querySelector(name) { return this.children.find(el => el.name === name); }
-  querySelectorAll(name) { return this.children.filter(el => el.name === name); }
-  setAttribute() {}
-  getContext() { return null; }
-  remove() {}
-  focus() { document.activeElement = this; this.dispatchEvent(new Event('focus')); }
-  showModal() { this.open = true; }
-  close() { this.open = false; }
-  click() { this.dispatchEvent(new Event('click')); }
-  requestPointerLock() {
-    document.pointerLockElement = this;
-    document.dispatchEvent(new Event('pointerlockchange'));
-  }
-}
-
-class AudioStub extends EventTarget {
-  paused = true;
-  constructor(src) { super(); this.src = src; }
-  async play() { this.paused = false; }
-  pause() { this.paused = true; }
-  removeAttribute() {}
-  load() {}
-}
-
-function start(t) {
-  globalThis.Audio = AudioStub;
-  globalThis.document = new EventTarget();
-  document.createElement = name => new Element(name);
-  document.body = new Element('body');
-  document.exitPointerLock = () => {
-    document.pointerLockElement = null;
-    document.dispatchEvent(new Event('pointerlockchange'));
-  };
-  globalThis.window = Object.assign(new EventTarget(), { setInterval, clearInterval });
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame = () => {};
-  const game = new Game(document.body);
-  game.scene.mansionModel.userData.authoredMansion = true;
-  game.start();
-  t.after(() => game.stop());
-  return game;
-}
-
-function press(code) {
-  const event = Object.assign(new Event('keydown', { cancelable: true }), { code, key: code });
-  document.dispatchEvent(event);
-  window.dispatchEvent(event);
-}
-
-function menuSession(t) {
-  const game = start(t);
-  const data = game.scene.mansionModel.userData;
-  data.checkpoints = { bedroom: new THREE.Vector3(0, -2.85, 0), storage: new THREE.Vector3(0, 6.39, 4.1) };
-  data.modelDoors = ['Bedroom Door', 'Main Exit Door'].map(name => Object.assign(new THREE.Group(), { name }));
-  const values = new Map();
-  window.localStorage = {
-    getItem: key => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, value),
-    removeItem: key => values.delete(key),
-  };
-  return game;
-}
+import { start, menuSession, press, server, droppedMasterKeyArea } from './MechanicsHarness.mjs';
 
 test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu berikutnya', t => {
   const game = menuSession(t);
@@ -215,7 +116,7 @@ test('Checkpoint L2 hanya menyimpan sekali dan tidak menimpa save dengan progres
   game.checkpointName = 'Bedroom';
   game.updateStorageCheckpoint();
   game.updateStorageCheckpoint();
-  assert.deepEqual(events.map(e => e.saved), [false, false, true]);
+  assert.deepEqual(events.map(e => e.saved), [false, true]);
   assert.equal(game.saveStore.load().data.checkpoint, 'storage');
 });
 
@@ -229,8 +130,8 @@ test('Pengaturan tidak menghabiskan waktu penguncian keypad selama jeda', t => {
   now += 50000;
   for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'Escape', 'Escape']) press(key);
   const data = game.createSaveData();
-  assert.equal(data.puzzle.difficulty, 'hard');
-  assert.equal(data.puzzle.attemptsUsed, 3);
+  assert.equal(data.puzzle.difficulty, 'normal');
+  assert.equal(data.puzzle.attemptsUsed, 5);
   assert.equal(data.puzzle.lockoutMilliseconds, 7000);
   assert.ok(game.saveStore.save(data));
 });
@@ -249,20 +150,22 @@ test('Pengaturan menu utama dan jeda berbagi nilai, Muat memulihkan kesulitan da
   assert.equal(game.puzzle.getState().attemptsRemaining, 3);
   assert.ok(game.saveStore.save(game.createSaveData()));
   for (const key of ['Escape', 'ArrowDown', 'Enter', 'ArrowRight']) press(key);
-  assert.equal(game.puzzle.getState().difficulty, 'easy');
-  assert.equal(game.puzzle.getState().attemptsRemaining, null);
-  assert.equal(game.lives, 2);
+  assert.equal(game.puzzle.getState().difficulty, 'hard');
+  assert.equal(game.puzzle.getState().attemptsRemaining, 3);
+  game.lives = 1;
+  assert.equal(game.controls.pointerLock.pointerSpeed, 1.5);
+  assert.equal(game.lives, 1);
   press('Escape');
   assert.equal(game.menuPage, 'pause');
   assert.ok(game.padMenu.open);
   game.padMenu.children.find(el => el.textContent === 'Muat').click();
   assert.equal(game.menuPage, 'load');
-  assert.equal(game.settings.difficulty, 'easy');
+  assert.equal(game.settings.difficulty, 'hard');
   game.padMenu.children.find(el => el.textContent === 'Muat simpanan').click();
   assert.equal(game.settings.difficulty, 'hard');
   assert.equal(game.puzzle.getState().attemptsRemaining, 3);
   assert.equal(game.lives, 2);
-  assert.equal(game.controls.pointerLock.pointerSpeed, 1.25);
+  assert.equal(game.controls.pointerLock.pointerSpeed, 1.5);
 });
 
 test('I dan Tab membuka inventaris, menghentikan waktu dan memilih slot', t => {
@@ -303,6 +206,8 @@ test('Mulai ulang dari checkpoint mengeluarkan pemain dari persembunyian dan mem
   game.inventory.add('Master Key');
   press('Escape');
   game.padMenu.children.find(el => el.textContent === 'Mulai Ulang dari Checkpoint').click();
+  assert.equal(game.menuPage, 'restart');
+  game.padMenu.children.find(el => el.textContent === 'Mulai Ulang').click();
   assert.ok(game.camera.position.equals(game.checkpoint));
   assert.equal(game.hiddenSpot, undefined);
   assert.equal(game.lives, 1);
@@ -310,7 +215,7 @@ test('Mulai ulang dari checkpoint mengeluarkan pemain dari persembunyian dan mem
   assert.equal(game.padMenu.open, false);
 });
 
-test('Kontroler mengatur kesulitan, kembali ke jeda dan membuka inventaris', t => {
+test('Kontroler mengatur sensitivitas tanpa mengubah kesulitan, kembali ke jeda dan membuka inventaris', t => {
   const game = menuSession(t);
   const step = (button, dx = 0, dy = 0) => {
     game.pad.poll = () => Object.assign(game.pad, { active: true, dx, dy });
@@ -322,7 +227,8 @@ test('Kontroler mengatur kesulitan, kembali ke jeda dan membuka inventaris', t =
   step(0);
   assert.equal(game.menuPage, 'settings');
   step(null, -1);
-  assert.equal(game.settings.difficulty, 'easy');
+  assert.equal(game.settings.difficulty, 'normal');
+  assert.equal(game.settings.sensitivity, 75);
   step(1);
   assert.equal(game.menuPage, 'pause');
   step(9);
@@ -358,6 +264,7 @@ test('Menu tanpa simpanan menahan gameplay, membuka panduan dan memulai game den
 
 test('Lanjutkan memulihkan checkpoint, kunci dan waktu tunggu tanpa menimpa simpanan', t => {
   const game = menuSession(t);
+  game.puzzle.submitCode('8714');
   const save = { ...game.createSaveData(), checkpoint: 'storage', lives: 2, keys: ['Basement Key'],
     inventory: ['Stun Device'], stunCharges: 1, stunCooldown: 3.5 };
   assert.ok(game.saveStore.save(save));
@@ -672,7 +579,7 @@ test('Transisi lemari tidak melewati panel dan batal saat kembali ke checkpoint'
   game.hiddenSpot = new THREE.Group();
   game.beginHideMotion(inside, 0, 0, true);
   game.advanceHideMotion(0.1);
-  game.returnToCheckpoint();
+  game.returnToCheckpoint('fall');
   game.advanceHideMotion(0.3);
   assert.ok(game.camera.position.equals(game.checkpoint));
   assert.equal(game.renderer.instance.domElement.style.filter, '');
