@@ -3,7 +3,6 @@ import type { Difficulty } from '../systems/Puzzle';
 const storageKey = 'the-last-night.settings';
 const levels: Difficulty[] = ['easy', 'normal', 'hard'];
 const names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
-export const startingLives = { easy: 5, normal: 3, hard: 2 };
 
 export interface Settings {
   difficulty: Difficulty;
