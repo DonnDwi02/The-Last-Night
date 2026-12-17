@@ -1,5 +1,21 @@
 # Mekanik · 17 Desember 2026
 
+## Audit ulang A3 · Persetujuan A4 ditunda
+
+- Hasil ini menggantikan kesimpulan kesiapan A3 di bawah. [Audit ulang A3](MECHANICS_COLLISION_AUDIT.md) mencatat A3-09 dan A3-10 sebagai High terbuka. Save dengan posisi yang dimodifikasi dapat memulihkan barang di luar pagar atau pemain di ruangan terkunci. Drop normal ke arah pagar pada sampel uji ditolak.
+- A3-11 mencatat status terakhir pintu saat menyimpan di tengah animasi. A3-12 mencatat tumpukan empat item yang masih bisa diambil. Build dan tes 102/102 lulus. Reproduksi tambahan memakai GLB di memori dan belum menjadi tes permanen.
+- Audit ulang hanya mengubah kedua dokumen mekanik. Prioritaskan validasi akses pemain dan barang saat Muat beserta tes regresi. QA browser dan integrasi B1 masih tertunda.
+
+## A3 · Collision, eksplorasi, interaksi dan pemulihan
+
+- Branch `mekanik/game` di d8a3e07 mencakup A1 dan A2. Isi HEAD identik dengan origin/main lokal di 389880d (PR #43). Perubahan A3 lokal tanpa staging atau commit.
+- [Audit A3](MECHANICS_COLLISION_AUDIT.md) mencatat delapan temuan yang diperbaiki, termasuk dua High terkait jalan keluar lemari dan pemulihan save yang melanggar progres. Tidak ada Critical atau High terbuka yang diketahui.
+- `src/core/Game.ts` memvalidasi jalur drop, sektor ayun, posisi Muat, akses lemari dan pemulihan. Posisi aman bersifat sementara dan dibatalkan saat transisi, gerakan pintu, respawn atau Muat. Save tetap v1. `src/game/Player.ts` mengecek ruang berdiri dan menyediakan status crouching serta falling.
+- `src/systems/Interaction.ts` menambah syarat opsional canInteract dan validasi ulang target. `src/systems/Collision.ts` menambah insidePlayerObstacle untuk penempatan pemain di sekitar balok solid. API collision lama dan implementasi AI tetap. Koordinasikan bila B1 juga menyentuh Game.ts atau Collision.ts.
+- Tes baru `tests/MechanicsCollision.test.mjs` dan `tests/MechanicsTraversal.test.mjs` berjalan melalui npm test. Baseline 93/93, akhir 102/102 lulus. Build TypeScript dan Vite berhasil dengan peringatan lama chunk di atas 500 kB. Diff dan marker konflik bersih.
+- Rute GLB dari Sel B1 sampai escape terverifikasi melalui gerakan pemain, termasuk tiga lemari, tangga dua arah, autosave L2 serta drop, Muat dan pickup ulang empat barang. Uji browser terhalang koneksi host meski Vite merespons HTTP 200. Render, console, controller fisik dan pengejaran terintegrasi B1 belum terverifikasi.
+- A4 dapat direncanakan setelah review lokal. Prioritaskan uji browser dengan AI aktif, visual minimap, jarak kamera terhadap furnitur dan pintu terhalang saat integrasi B1.
+
 ## A2 · Checkpoint, respawn, Game Over dan kesulitan
 
 - Branch mekanik/game pada ac717d3 identik dengan hasil PR #42 di a718594. Pengerjaan lokal tanpa commit, push, pull, merge atau reset. Tidak ada perubahan API partner.

@@ -78,6 +78,7 @@ export class Game {
   private stunCharges = 0;
   private stunCooldown = 0;
   private restartCooldown = 0;
+  private lastGrounded?: THREE.Vector3;
   private hiddenSpot: THREE.Object3D | undefined;
   private hideMotion?: {
     readonly from: THREE.Vector3;
@@ -146,7 +147,7 @@ export class Game {
     this.collision = new CollisionSystem(false);
     this.player = new Player(this.camera, this.controls, this.collision);
     this.interaction = new InteractionSystem(this.camera, 2.5,
-      (ray, distance) => this.prisonStart && this.collision.blocksAim(ray, distance));
+      (ray, distance) => this.prisonStart && this.blocksInteraction(ray, distance));
     this.puzzle = new PuzzleSystem();
     this.applySettings();
     this.interactionPrompt = new InteractionPrompt();
@@ -373,15 +374,21 @@ export class Game {
     }
 
     const before = this.camera.position.clone();
-    if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
-    this.ambience.step(Math.hypot(before.x-this.camera.position.x,before.z-this.camera.position.z),this.controls.crouching,this.threat);
+    if (Number.isFinite(before.x + before.y + before.z)) {
+      if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
+      this.ambience.step(Math.hypot(before.x-this.camera.position.x,before.z-this.camera.position.z),this.controls.crouching,this.threat);
+    }
     this.advanceHideMotion(this.currentDeltaTime);
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
-    if (floors?.length && this.camera.position.y < floors[0] - 2) {
+    const eye = this.camera.position;
+    if (floors?.length && (!Number.isFinite(eye.x + eye.y + eye.z) ||
+        eye.y < floors[0] - 2 || eye.y > floors[floors.length - 1] + 3 ||
+        (this.prisonStart && (Math.abs(eye.x) > 55 || Math.abs(eye.z) > 35)))) {
       this.returnToCheckpoint('fall');
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
+    if (this.prisonStart && !this.hiddenSpot) this.checkGround();
     this.updateFloorIndicator();
     this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
     this.updateStorageCheckpoint();
@@ -406,19 +413,19 @@ export class Game {
       }
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
-    const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
+    const interactionTarget = this.hiddenSpot || this.keypad.isOpen ? undefined : this.interaction.update();
     this.interactionPrompt.setAiming(!this.hiddenSpot && !this.keypad.isOpen, !!interactionTarget);
     this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.pad.active);
-    if (this.controls.consumeInteractPressed()) {
+    if (this.controls.consumeInteractPressed() && !this.keypad.isOpen) {
       if (this.hiddenSpot) {
-        const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
-        if (exit && this.collision.isModelPositionClear(exit) && this.isSafeSavePosition(exit)) {
-          if (!this.hideMotion) {
+        if (!this.hideMotion) {
+          const exit = this.safeHideExit(this.hiddenSpot);
+          if (exit) {
             const view = this.hideReturnView ?? { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
             this.beginHideMotion(exit, view.yaw, view.pitch, false);
+          } else {
+            this.returnToCheckpoint('blocked');
           }
-        } else {
-          this.showMessage('Tempat Persembunyian', 'Jalan keluar terhalang. Coba lagi nanti.');
         }
       } else {
         this.interaction.interactCurrent();
@@ -472,6 +479,62 @@ export class Game {
     this.enemies.find(enemy => enemy.modelKind === 'husband')?.hearDoor(soundPosition);
   }
 
+  private checkGround(): void {
+    const eye = this.camera.position;
+    const previous = this.lastGrounded;
+    if (this.opening.size) {
+      this.lastGrounded = undefined;
+      return;
+    }
+    if (this.player.falling) {
+      if (!previous || previous.y - (eye.y + 1.65 - this.eyeHeight) < 1) return;
+      this.lastGrounded = undefined;
+      if (Math.hypot(previous.x - eye.x, previous.z - eye.z) <= 2.5 &&
+          this.isSafeSavePosition(previous, 0.04) && this.collision.isModelPositionClear(previous)) {
+        eye.copy(previous);
+        this.player.resetMotion();
+      } else this.returnToCheckpoint('fall');
+      return;
+    }
+    const standing = eye.clone();
+    if (this.player.crouching) standing.y += 0.6;
+    if (previous && previous.distanceToSquared(standing) < 0.04) return;
+    if (this.isSafeSavePosition(standing, 0.04) && this.collision.isModelPositionClear(standing)) {
+      this.lastGrounded = standing;
+    }
+  }
+
+  private blocksInteraction(ray: THREE.Ray, distance: number): boolean {
+    if (this.collision.blocksAim(ray, distance)) return true;
+    // Some walkable faces are absent from the static octree. Cast from above
+    // so one-sided floors also block reaching up through a ceiling.
+    const surfaces = this.scene.mansionModel?.userData.walkableSurfaces;
+    if (!surfaces?.length || Math.abs(ray.direction.y) < 0.001) return false;
+    const down = ray.direction.y < 0;
+    const probe = new THREE.Raycaster(
+      down ? ray.origin : ray.at(distance, new THREE.Vector3()),
+      down ? ray.direction : ray.direction.clone().negate(), 0.025, distance - 0.025);
+    probe.layers.enable(1);
+    return probe.intersectObjects(surfaces, false).length > 0;
+  }
+
+  private get eyeHeight(): number {
+    return this.player.crouching || this.controls.crouching ? 1.05 : 1.65;
+  }
+
+  private inDoorSwing(point: THREE.Vector3): boolean {
+    return this.roomDoors.some(door => {
+      const hinge = door.children[0];
+      const { width, swing } = door.userData;
+      if (!hinge || !width || !swing) return false;
+      const local = door.worldToLocal(point.clone()).sub(hinge.position);
+      const hand = -Math.sign(hinge.position.x);
+      // All active leaves sweep a quarter circle. Allow for the item footprint.
+      return Math.abs(local.y) < 0.5 && Math.hypot(local.x, local.z) < width + 0.22 &&
+        local.x * hand > -0.22 && local.z * hand * Math.sign(swing) < 0.22;
+    });
+  }
+
   private dropSelectedItem(): void {
     const items = [...this.inventory];
     const name = items[this.activeSlot];
@@ -510,23 +573,32 @@ export class Game {
     this.dropGroundRay.set(new THREE.Vector3(x, this.camera.position.y, z), this.dropDirection);
     const floor = this.dropGroundRay.intersectObjects(surfaces, false).find(hit =>
       hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65);
-    if (!floor || Math.abs(floor.point.y - this.camera.position.y + (this.controls.crouching ? 1.05 : 1.65)) > 0.4 ||
+    if (!floor || Math.abs(floor.point.y - this.camera.position.y + this.eyeHeight) > 0.4 ||
         this.collision.blocksAim(new THREE.Ray(this.camera.position,this.dropForward),0.9)) {
       this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
       return;
     }
 
     const playerPosition = new THREE.Vector3(x, floor.point.y + 1.65, z);
-    if (locksKeyInsideArchive(name, floor.point) || !this.isSafeSavePosition(playerPosition) ||
-        !this.collision.isModelPositionClear(playerPosition)) {
+    const start = this.camera.position.clone();
+    start.y += 1.65 - this.eyeHeight;
+    const pathClear = [0.25, 0.5, 0.75, 1].every(t => {
+      const point = start.clone().lerp(playerPosition, t);
+      return this.isSafeSavePosition(point, 0.15) && this.collision.isModelPositionClear(point);
+    });
+    const dropPosition = new THREE.Vector3(x, floor.point.y + dropHeight(name), z);
+    const direction = dropPosition.clone().sub(this.camera.position);
+    const distance = direction.length();
+    if (!pathClear || this.inDoorSwing(floor.point) || locksKeyInsideArchive(name, floor.point) ||
+        this.blocksInteraction(new THREE.Ray(this.camera.position, direction.normalize()), distance)) {
       this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Area di depanmu terhalang.');
       return;
     }
 
     item.updateWorldMatrix(true, false);
     parent.updateWorldMatrix(true, false);
-    const dropPosition = new THREE.Vector3(x, floor.point.y + dropHeight(name), z);
     item.position.copy(parent.worldToLocal(dropPosition));
+    item.updateWorldMatrix(false, true);
     item.userData.dropped = true;
     item.visible = true;
     if (name === 'Stun Device') item.userData.stunCharges = this.stunCharges;
@@ -725,6 +797,8 @@ export class Game {
       this.interaction.register({
         object: spot,
         prompt: 'Tekan E untuk bersembunyi',
+        canInteract: () => !this.prisonStart ||
+          (spot.worldToLocal(this.camera.position.clone()).z > 0 && !!this.safeHideExit(spot)),
         onInteract: () => {
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
           if (position && !this.hideMotion) {
@@ -745,7 +819,7 @@ export class Game {
       | Record<string, { minX: number; maxX: number; minZ: number; maxZ: number; minY?: number; maxY?: number }>
       | undefined;
     const storage = bounds?.['Storage Room'];
-    const feet = this.camera.position.y - (this.controls.crouching ? 1.05 : 1.65);
+    const feet = this.camera.position.y - this.eyeHeight;
     if (!storage || (storage.minY !== undefined && feet < storage.minY - 0.12) ||
       (storage.maxY !== undefined && feet > storage.maxY) ||
       this.camera.position.x < storage.minX || this.camera.position.x > storage.maxX ||
@@ -769,7 +843,20 @@ export class Game {
     this.updateHud();
   }
 
+  private safeHideExit(spot: THREE.Object3D): THREE.Vector3 | undefined {
+    const exit = spot.userData.hideExitPosition as THREE.Vector3 | undefined;
+    if (!exit) return;
+    spot.updateWorldMatrix(true, false);
+    const side = new THREE.Vector3(1, 0, 0).transformDirection(spot.matrixWorld);
+    for (const offset of [0, 0.35, -0.35, 0.65, -0.65]) {
+      const point = exit.clone().addScaledVector(side, offset);
+      if (!this.isSafeSavePosition(point, 0.1) || !this.collision.isModelPositionClear(point)) continue;
+      if (!offset || !this.collision.blocksAim(new THREE.Ray(point, side.clone().multiplyScalar(-Math.sign(offset))), Math.abs(offset))) return point;
+    }
+  }
+
   private beginHideMotion(target: THREE.Vector3, yaw: number, pitch: number, entering: boolean): void {
+    this.lastGrounded = undefined;
     this.hideMotion = {
       from: this.camera.position.clone(), to: target.clone(),
       fromYaw: this.camera.rotation.y, toYaw: yaw,
@@ -801,6 +888,14 @@ export class Game {
     this.hideMotion = undefined;
     this.player.resetMotion();
     if (!motion.entering) {
+      if (this.hiddenSpot?.userData.hideExitPosition) {
+        const exit = this.safeHideExit(this.hiddenSpot);
+        if (!exit) {
+          this.returnToCheckpoint('blocked');
+          return;
+        }
+        this.camera.position.copy(exit);
+      }
       this.hiddenSpot = undefined;
       this.hideReturnView = undefined;
       this.showMessage('Tempat Persembunyian', 'Kamu keluar dari tempat persembunyian.');
@@ -810,7 +905,7 @@ export class Game {
   private updateFloorIndicator(): void {
     const levels = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (!levels?.length) return;
-    const feetY = this.camera.position.y - (this.controls.crouching ? 1.05 : 1.65);
+    const feetY = this.camera.position.y - this.eyeHeight;
     let floor = 1;
     for (let index = 0; index < levels.length; index += 1) {
       if (feetY >= levels[index] - 0.1) floor = index + 1;
@@ -1175,8 +1270,11 @@ export class Game {
   }
 
   private createSaveData(): GameSaveData {
-    const position = !this.hiddenSpot && this.isSafeSavePosition(this.camera.position)
-      ? { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
+    const eye = this.camera.position.clone();
+    if (this.player.crouching) eye.y += 0.6;
+    const position = !this.hiddenSpot && !this.player.falling && this.isSafeSavePosition(eye) &&
+      this.collision.isModelPositionClear(eye)
+      ? { x: eye.x, y: eye.y, z: eye.z }
       : null;
     const savedAt = Date.now();
     const progress = this.puzzle.exportProgress(savedAt);
@@ -1282,7 +1380,10 @@ export class Game {
     this.puzzle.setDifficulty(data.puzzle.difficulty);
     this.puzzle.restoreProgress(data.puzzle);
     for (const door of this.roomDoors) {
-      this.setRoomOpen(door, !!data.openedRooms?.includes(door.name));
+      const key = door.userData.key;
+      // Ring keys cannot be dropped. Master Key can be dropped after opening.
+      const unlocked = !key || key === 'Master Key' || this.keys.has(key);
+      this.setRoomOpen(door, unlocked && !!data.openedRooms?.includes(door.name));
     }
     bedroomDoor.visible = !data.doors.bedroomOpen;
     const keypad = model.getObjectByName('Keypad');
@@ -1293,13 +1394,26 @@ export class Game {
     mainExitDoor.userData.isOpen = data.doors.mainExitOpen;
     this.collision.setModelDoorBlocking(mainExitDoor, !data.doors.mainExitOpen);
     bedroomDoor.userData.locked = !data.doors.bedroomOpen;
+    // Check the two progression barriers on the authored layout, after
+    // restoring keys (including the v1 fallback for saves without keys).
+    const stairs = model.getObjectByName('B1 Stair gate');
+    const accessible = (point: Vector3Save) => {
+      if (!this.prisonStart || !stairs) return true;
+      if (!data.puzzle.solved) {
+        const spawn = checkpoints?.bedroom;
+        return !!spawn && Math.abs(point.x - spawn.x) < 1.95 && point.z < bedroomDoor.position.z &&
+          Math.abs(point.y - spawn.y) < 0.35;
+      }
+      return this.keys.has('Basement Key') ||
+        (point.z < stairs.position.z && Math.abs(point.y - stairs.position.y - 1.65) < 0.35);
+    };
     if ((data.layout === 'prison') === this.prisonStart) {
       for (const id of INVENTORY_ITEMS) {
         const point = data.droppedItems?.[id];
         const item = model.getObjectByName(id);
         if (!point || !item?.visible || !item.parent || locksKeyInsideArchive(id, point)) continue;
         const eye = new THREE.Vector3(point.x, point.y - dropHeight(id) + 1.65, point.z);
-        if (!this.isSafeSavePosition(eye, 0.025) || !this.collision.isModelPositionClear(eye)) continue;
+        if (!accessible(eye) || !this.isSafeSavePosition(eye, 0.025) || !this.collision.isModelPositionClear(eye)) continue;
         item.position.copy(item.parent.worldToLocal(new THREE.Vector3().copy(point)));
         item.userData.dropped = true;
       }
@@ -1308,14 +1422,14 @@ export class Game {
     this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
     this.camera.position.copy(
       data.player.position && (data.layout === 'prison') === this.prisonStart &&
-        this.isSafeSavePosition(data.player.position) &&
+        accessible(data.player.position) && this.isSafeSavePosition(data.player.position) &&
         this.collision.isModelPositionClear(new THREE.Vector3().copy(data.player.position))
         ? data.player.position
         : safe,
     );
     this.player.setView(data.player.yaw, data.player.pitch);
-    this.updateFloorIndicator();
     this.player.resetMotion();
+    this.updateFloorIndicator();
     this.endings.restore(data.ending);
 
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
@@ -1339,6 +1453,7 @@ export class Game {
     const maxX = this.prisonStart ? 55 : 4.7;
     const maxZ = this.prisonStart ? 35 : 5.7;
     if (!floors?.length || !walkable?.length ||
+        this.collision.insidePlayerObstacle?.(new THREE.Vector3().copy(position)) ||
         Math.abs(position.x) > maxX ||
         Math.abs(position.z) > maxZ ||
         position.y < floors[0] + 1.0 || position.y > floors[floors.length - 1] + 2.5) {
@@ -1373,6 +1488,7 @@ export class Game {
   }
 
   private cancelHideMotion(): void {
+    this.lastGrounded = undefined;
     if (this.hideMotion) this.renderer.instance.domElement.style.filter = '';
     this.hideMotion = undefined;
     this.hideReturnView = undefined;
@@ -1400,7 +1516,7 @@ export class Game {
     if (!this.safeCheckpoint(this.checkpoint)) return 'Titik simpan terhalang. Mulai ulang belum tersedia.';
   }
 
-  private returnToCheckpoint(reason: 'manual' | 'fall' | 'caught'): boolean {
+  private returnToCheckpoint(reason: 'manual' | 'fall' | 'caught' | 'blocked'): boolean {
     if (this.ended || (reason === 'manual' && this.restartBlocker())) return false;
     const point = this.safeCheckpoint(this.checkpoint);
     const initial = this.scene.mansionModel?.userData.checkpoints?.bedroom;
@@ -1416,6 +1532,7 @@ export class Game {
     this.player.resetMotion();
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     if (reason === 'manual') this.restartCooldown = RESTART_SECONDS;
+    if (reason === 'blocked') this.showMessage('Kembali ke Titik Simpan', 'Jalan keluar terhalang.');
     if (reason === 'fall') this.showMessage('Kembali ke Titik Simpan', 'Kamu terjatuh dari area permainan.');
     if (reason === 'caught' && this.puzzle.isSolved) this.enemies.forEach(enemy => enemy.restartPatrol());
     this.updateFloorIndicator();
