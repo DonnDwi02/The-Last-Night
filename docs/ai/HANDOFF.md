@@ -2,6 +2,12 @@
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
 
+## Resolusi Develop dan main · 17 Desember 2026
+
+- Merge lokal origin/main (1d6a791) ke Develop (83cf9c9). Tiga konflik src/core/Game.ts: pertahankan musik area, pembukaan audio dan peringatan musuh dari Develop bersama preferences, requireNeutral dan kondisi jeda main. Perubahan lain dari main tergabung otomatis.
+- Build lulus (advisory 796,92 kB). npm test awal 18/20; lengkapi root.visible pada musuh tiruan tests/MechanicsCheckpoint.test.mjs dan tests/MechanicsInventory.test.mjs karena membuka dan menutup jeda sekarang memeriksa audio. Keduanya dan GameplayPause lulus saat diuji ulang. Browser setelah merge UNKNOWN. Target publikasi: Develop saja, sesuai permintaan pengguna. Berikutnya uji perpindahan audio menu, jeda, dan pengejaran di browser.
+- Verifikasi pengaturan 784dff1: commit merupakan leluhur MERGE_HEAD. UI, CSS, Renderer, Controls dan GamepadInput identik dengan versi itu; perbedaan Game.ts mempertahankan integrasi audio Develop. GameplayPause 26/26 lulus, tidak ada berkas unmerged. Tidak perlu pull ulang.
+
 ## Pemulihan stash audio · 17 Desember 2026
 
 - feat/audio pada 7881b9d: git stash apply --index stash@{0} memulihkan 9 berkas pada dua entri berikut tanpa konflik. Sebelum catatan ini, working tree dan indeks identik dengan stash (git diff); diff --cached --check dan 3 berkas tes terkait lulus. Stash dipertahankan. Perubahan audio kemudian masuk ke commit 5a50af4 di feat/audio; origin/feat/audio menunjuk ke commit tersebut saat pemeriksaan.

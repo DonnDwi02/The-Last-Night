@@ -197,3 +197,12 @@
   .menu-ornament { margin: 1vh 0 2vh; }
   .menu-panel button { padding-block: .5em; }
 }
+.menu-panel button small { display: block; font: .9rem/1.45 system-ui, sans-serif; letter-spacing: normal; margin-top: .45em; color: #e1cda9; }
+.main-menu footer { flex-wrap: wrap; }
+@media (max-height: 770px) {
+  .main-menu[open] { padding-block: 3vh; }
+  .menu-ornament { margin: 1vh 0 2vh; }
+  .menu-panel button { padding-block: .5em; }
+  .pad-menu.panel-pause { padding-block: .85rem; }
+  .panel-pause h2 { margin-bottom: .3rem; }
+}

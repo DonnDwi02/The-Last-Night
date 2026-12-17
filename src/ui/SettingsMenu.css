@@ -1,0 +1,88 @@
+/* Shared by the main and pause dialogs. */
+.main-menu .menu-panel.menu-settings, .pad-menu.panel-settings {
+  width: min(82vw, 49rem);
+  max-width: 94vw;
+  padding: 0;
+  border: 1px solid #886e47;
+  background: linear-gradient(120deg, #211910fc, #100e0bfc 60%);
+  scrollbar-color: #927450 #15110e;
+}
+.settings-sheet {
+  text-align: left;
+  color: #f3ead6;
+  font: 1rem/1.45 system-ui, sans-serif;
+  padding: clamp(.8rem, 2.8vh, 2rem) clamp(.85rem, 3vw, 2rem);
+}
+.settings-sheet h2, .menu-panel .settings-sheet h2 {
+  margin: 0 0 .7em;
+  font: 1.7rem Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  color: #f1d8ae;
+}
+.settings-sheet nav, .settings-actions {
+  display: flex;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.settings-sheet nav { padding-bottom: .7rem; border-bottom: 1px solid #9d7e5059; }
+.settings-sheet .settings-content { display: grid; gap: .4rem; margin-block: .8rem; }
+.settings-sheet .settings-content p, .settings-sheet > p {
+  margin: .2rem 0;
+  color: #ded0b8;
+  white-space: pre-line;
+  font: .94rem/1.5 system-ui, sans-serif;
+}
+.settings-sheet .settings-status { color: #f7d08e; min-height: 1.6em; }
+.settings-actions { margin-top: .5rem; }
+:is(.menu-panel,.pad-menu) .settings-sheet button, .settings-sheet label {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  width: auto;
+  margin: 0;
+  padding: .6em .8em;
+  font: 1rem/1.25 system-ui, sans-serif;
+  letter-spacing: normal;
+  color: #f0e5d3;
+  background: #281f17;
+  border: 1px solid #80643f;
+  cursor: pointer;
+}
+:is(.menu-panel,.pad-menu) .settings-sheet button::before { content: none; }
+:is(.menu-panel,.pad-menu) .settings-sheet :is(nav,.settings-actions) button {
+  justify-content: center;
+  padding-inline: .55rem;
+  font-size: .95rem;
+}
+:is(.menu-panel,.pad-menu) .settings-sheet nav button[aria-current=true] {
+  border-bottom: 3px solid #ecc78c;
+  background: #422e1b;
+}
+:is(.menu-panel,.pad-menu) .settings-sheet :is(button,label):is(:focus-within,:hover) {
+  background: #49321c;
+  outline: 2px solid #f3d69d;
+  outline-offset: 1px;
+}
+.settings-sheet label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 44%) 3.5em;
+  gap: .6rem;
+}
+.settings-sheet input { width: 100%; min-height: 1.5rem; accent-color: #d5aa6d; cursor: pointer; }
+.settings-sheet output { text-align: right; font-variant-numeric: tabular-nums; }
+.settings-sheet > button + button { margin-top: .6rem; }
+.pad-menu.panel-help { width: min(42rem, 92vw); max-width: 92vw; }
+.control-guide { width: 100%; border-collapse: collapse; font: .94rem/1.4 system-ui; text-align: left; }
+.control-guide :is(td,th) { border-bottom: 1px solid #876b46; padding: .42em; overflow-wrap: anywhere; }
+.control-guide th { color: #f0d6ab; }
+.pad-menu.panel-pause button { margin: .4rem auto; padding: .52rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-content { animation: reveal-panel .14s ease-out; }
+}
+@media(max-width: 620px) {
+  .settings-sheet label { grid-template-columns: 1fr 3.5em; }
+  .settings-sheet input { grid-area: 2 / 1 / 3 / 3; }
+  .settings-sheet output { grid-area: 1 / 2; }
+  .control-guide { table-layout: fixed; }
+}

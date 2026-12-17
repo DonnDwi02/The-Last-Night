@@ -116,6 +116,7 @@ test('Drop diteruskan sekali ke tiap penjaga, tanpa suara tambahan saat tempat p
   const {game,take,click,model} = setup(t);
   const heard = [[],[]];
   const guards = heard.map(log => ({
+    root: { visible: true }, currentState: "PATROL",
     hearSound: point => log.push(point.clone()),
     deactivate() {}, setDifficulty() {},
   }));
@@ -151,7 +152,7 @@ test('Setrum gagal, berhasil, jeda, Muat dan daya habis mengikuti timer gameplay
   press('KeyI');
   click('Setrum');
   assert.equal(game.stunCharges,1);
-  game.enemies.push({stun:()=>true});
+  game.enemies.push({ root: { visible: true }, currentState: "PATROL", stun: () => true });
   press('KeyI');
   click('Setrum');
   game.enemies.length = 0;

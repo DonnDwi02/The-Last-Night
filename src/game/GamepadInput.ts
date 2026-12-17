@@ -1,5 +1,6 @@
 // Standard browser mapping. Button positions match Xbox and PlayStation pads.
 export class GamepadInput {
+  deadzone = 0.18;
   active = false;
   x = 0;
   y = 0;
@@ -55,8 +56,8 @@ export class GamepadInput {
     this.held = buttons;
     this.ignored &= buttons;
     const [x = 0, y = 0, rx = 0, ry = 0] = pad.axes;
-    const move = gain(x, y);
-    const look = gain(rx, ry);
+    const move = gain(x, y, this.deadzone);
+    const look = gain(rx, ry, this.deadzone);
     this.waitMove &&= !!move;
     this.waitLook &&= !!look;
     this.x = x * move;
@@ -87,7 +88,7 @@ export class GamepadInput {
   }
 }
 
-function gain(x: number, y: number): number {
+function gain(x: number, y: number, deadzone: number): number {
   const length = Math.hypot(x, y);
-  return length <= 0.18 ? 0 : (Math.min(length, 1) - 0.18) / (0.82 * length);
+  return length <= deadzone ? 0 : (Math.min(length, 1) - deadzone) / ((1 - deadzone) * length);
 }
