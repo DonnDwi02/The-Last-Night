@@ -11,6 +11,8 @@ const controls = [
   ['Jatuhkan barang', 'G', 'R3'],
   ['Senter / alat kejut', 'F / Q', 'X / RT'],
   ['Inventaris', 'I / Tab', 'View'],
+  ['Jurnal', 'J', 'Y'],
+  ['Ukuran peta', 'M', '—'],
   ['Jeda / simpan', 'Esc', 'Menu'],
 ];
 

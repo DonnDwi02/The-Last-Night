@@ -12,9 +12,19 @@ export class GamepadInput {
   private edges = 0;
   private direction = 0;
   private blocked = false;
+  private ignored = 0;
+  private waitMove = false;
+  private waitLook = false;
+
+  requireNeutral(): void {
+    this.ignored = this.held;
+    this.waitMove = !!(this.x || this.y);
+    this.waitLook = !!(this.lookX || this.lookY);
+    this.x = this.y = this.lookX = this.lookY = 0;
+  }
 
   pressed(button: number): boolean { return !!(this.edges & (1 << button)); }
-  down(button: number): boolean { return !!(this.held & (1 << button)); }
+  down(button: number): boolean { return !!(this.held & ~this.ignored & (1 << button)); }
 
   poll(): void {
     this.edges = this.dx = this.dy = 0;
@@ -34,12 +44,7 @@ export class GamepadInput {
     }
     const pad = pads.find(p => p?.connected && p.mapping === 'standard' && p.index === this.index)
       ?? pads.find(p => p?.connected && p.mapping === 'standard');
-    if (!pad) {
-      this.index = -1;
-      this.held = this.direction = 0;
-      this.active = false;
-      return;
-    }
+    if (!pad) return this.reset();
     if (pad.index !== this.index) {
       this.index = pad.index;
       this.held = this.direction = 0;
@@ -48,13 +53,18 @@ export class GamepadInput {
     const buttons = pad.buttons.reduce((mask, b, i) => b.pressed ? mask | (1 << i) : mask, 0);
     this.edges = buttons & ~this.held;
     this.held = buttons;
+    this.ignored &= buttons;
     const [x = 0, y = 0, rx = 0, ry = 0] = pad.axes;
     const move = gain(x, y);
     const look = gain(rx, ry);
+    this.waitMove &&= !!move;
+    this.waitLook &&= !!look;
     this.x = x * move;
     this.y = y * move;
     this.lookX = rx * look;
     this.lookY = ry * look;
+    if (this.waitMove) this.x = this.y = 0;
+    if (this.waitLook) this.lookX = this.lookY = 0;
     if (this.edges || move || look) this.active = true;
 
     // One menu step per tilt, including when a direction stays held.
@@ -70,6 +80,8 @@ export class GamepadInput {
 
   private reset(): void {
     this.index = -1;
+    this.ignored = 0;
+    this.waitMove = this.waitLook = false;
     this.held = this.direction = 0;
     this.active = false;
   }

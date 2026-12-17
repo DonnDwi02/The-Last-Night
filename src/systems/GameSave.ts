@@ -17,10 +17,19 @@ export interface Vector3Save {
   readonly z: number;
 }
 
+export interface DoorMotionSave {
+  readonly name: string;
+  readonly open: boolean;
+  readonly time: number;
+}
+
 export interface GameSaveData {
+  readonly doorMotions?: readonly DoorMotionSave[];
   readonly droppedItems?: Partial<Record<InventoryItemId, Vector3Save>>;
   readonly keys?: readonly RingKey[];
   readonly activeSlot?: number;
+  readonly documents?: readonly string[];
+  readonly flashlightOn?: boolean;
   readonly openedRooms?: readonly string[];
   readonly layout?: 'prison';
   readonly version: typeof GAME_SAVE_VERSION;
@@ -93,6 +102,16 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       (value.activeSlot as number) < 0 || (value.activeSlot as number) > 3)) return undefined;
   if (value.openedRooms !== undefined && (!Array.isArray(value.openedRooms) ||
       value.openedRooms.length > 32 || value.openedRooms.some(n => typeof n !== 'string' || n.length > 64))) return undefined;
+  const doorMotions: DoorMotionSave[] = [];
+  if (value.doorMotions !== undefined) {
+    if (!Array.isArray(value.doorMotions) || value.doorMotions.length > 32) return undefined;
+    for (const motion of value.doorMotions) {
+      if (!isRecord(motion) || typeof motion.name !== 'string' || !motion.name || motion.name.length > 64 ||
+          typeof motion.open !== 'boolean' || !isFiniteNumber(motion.time) || motion.time < 0 || motion.time > 1 ||
+          doorMotions.some(entry => entry.name === motion.name)) return undefined;
+      doorMotions.push({ name: motion.name, open: motion.open, time: motion.time });
+    }
+  }
   if (!isRecord(value.player) ||
       (value.player.position !== null && !isVector(value.player.position)) ||
       !isFiniteNumber(value.player.pitch) || Math.abs(value.player.pitch) > Math.PI / 2 + 0.1 ||
@@ -113,6 +132,11 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
     return undefined;
   }
+  if (value.documents !== undefined && (!Array.isArray(value.documents) ||
+      value.documents.length > 128 || new Set(value.documents).size !== value.documents.length ||
+      value.documents.some(id => typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(id)))) return undefined;
+  if (value.flashlightOn !== undefined && (typeof value.flashlightOn !== 'boolean' ||
+      (value.flashlightOn && !value.inventory.includes('Flashlight')))) return undefined;
   const droppedItems: GameSaveData['droppedItems'] = {};
   if (value.droppedItems !== undefined) {
     if (!isRecord(value.droppedItems)) return undefined;
@@ -169,7 +193,10 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
     ...(restartCooldown !== undefined ? { restartCooldown } : {}),
     ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
     ...(value.keys ? { keys: [...value.keys] } : {}),
+    ...(value.documents ? { documents: [...value.documents] } : {}),
+    ...(typeof value.flashlightOn === 'boolean' ? { flashlightOn: value.flashlightOn } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
+    ...(doorMotions.length ? { doorMotions } : {}),
     ...(value.openedRooms ? { openedRooms: [...value.openedRooms] } : {}),
     ...(value.layout === 'prison' ? { layout: 'prison' as const } : {}),
     savedAt: value.savedAt,
