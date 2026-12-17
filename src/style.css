@@ -363,3 +363,24 @@ canvas {
   letter-spacing: .13em;
   text-shadow: 0 2px 5px #000;
 }
+
+.crosshair {
+  position: fixed;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #171411;
+  pointer-events: none;
+}
+
+.crosshair.on-target {
+  width: 11px;
+  height: 11px;
+  border: 2px solid #ffe1a3;
+  background: transparent;
+}

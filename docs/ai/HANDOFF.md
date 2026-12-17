@@ -339,3 +339,7 @@ npm run dev
 ```
 
 Latest TASK 16 run: `npm run build` PASS (670.40 kB minified chunk advisory); `npm test` PASS (8 files, 0 failures, including flashlight/hide/keypad regressions and headless Bedroom A-to-Floor-1 plus stair traversal); `git diff --check` PASS. Tests do not establish rendered beam quality, visual stair discoverability, browser controls, full campaign, final mansion integration, visual alignment, or target-device performance. Browser verification remains pending because no browser executable or automation package is available.
+
+### 2026-12-17 — Interaction crosshair
+
+Changed src/core/Game.ts, src/ui/InteractionPrompt.ts, src/style.css and this handoff. The centered dot switches to a ring using the existing interaction raycast target; reach and input are unchanged. Build passed and all 13 test files passed. Root DEVELOPMENT_STATUS.md is absent (status unknown). Next: visually verify dot/ring alignment on a door and a pickup in gameplay; browser appearance remains unverified.
