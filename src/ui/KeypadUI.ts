@@ -255,3 +255,4 @@ export class KeypadUI {
     this.enterButton.disabled = locked || this.entry.value.length !== 4;
   }
 }
+1

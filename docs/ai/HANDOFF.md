@@ -1,6 +1,29 @@
 # AI Project Handoff
 
-Last reviewed: 2026-12-16
+Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
+
+## Pemulihan stash audio · 17 Desember 2026
+
+- feat/audio pada 7881b9d: git stash apply --index stash@{0} memulihkan 9 berkas pada dua entri berikut tanpa konflik. Sebelum catatan ini, working tree dan indeks identik dengan stash (git diff); diff --cached --check dan 3 berkas tes terkait lulus. Stash dipertahankan. Perubahan audio kemudian masuk ke commit 5a50af4 di feat/audio; origin/feat/audio menunjuk ke commit tersebut saat pemeriksaan.
+- Hasil pull mekanik/game masih terpisah. Kompatibilitas gabungan UNKNOWN; berikutnya uji integrasi ketika kedua branch digabungkan.
+
+## Musik khusus menu · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts memproses pilihan menu sebelum mencoba audio pada input. src/systems/Ambience.ts membatalkan pemutaran menu tertunda dan melepas sumber tanpa menyimpan posisinya sebelum memulai musik area. Fallback B1 hanya untuk gameplay.
+- tests/GameplayPause.test.mjs 26/26 lulus, termasuk Mulai Baru, percobaan ulang klik dan Lanjutkan L2. Build lulus (advisory 785,66 kB), git diff --check bersih. Transisi di speaker fisik UNKNOWN; berikutnya dengarkan perpindahan menu ke B1 dan simpanan L2. Tanpa commit.
+
+## Efek interaksi, langkah dan musik adaptif · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts, src/game/Player.ts dan src/systems/Ambience.ts: bunyi kunci biasa dan Master Key, sakelar senter dua nada, tembakan saat daya stun terpakai. Tambah public/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3 orisinal dan perbarui AUDIO_CREDITS.md.
+- Empat variasi per permukaan, tangga mengikuti pijakan raycast; beton B1, tanah halaman dan kayu mansion berdasarkan zona. B1 memakai musik penjara, halaman angin, L1 eksplorasi, L2 dan pencarian dekat memakai Ketegangan. Pengejaran diprioritaskan, lalu trek sebelumnya dilanjutkan. AI dan aturan stun tidak berubah.
+- Tes GameplayPause, MechanicsInventory dan SaveLoadRegression diperbarui. npm test 20/20 berkas lulus, build lulus (advisory 785,56 kB). Browser melalui Ambience: 19 sampel terdekode dengan sinyal, kunci, dua klik senter, stun dan langkah beton selesai diputar dengan simulasi tab terlihat. Transisi halaman → tegang → kejar → halaman melanjutkan posisi. Keseimbangan speaker UNKNOWN; berikutnya dengarkan saat menyusuri tangga dan dikejar di desktop. Tanpa commit.
+
+## Pemulihan audio · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. Browser menolak AAC/MP4 DASH berlabel MP3 bahkan setelah ekstensi M4A. Konversi rekaman eksplorasi ke MP3 asli di public/assets/audio/Backsound Game The Last Night.mp3, catat di AUDIO_CREDITS.md. Sumber lama tetap di riwayat Git.
+- src/systems/Ambience.ts dan src/core/Game.ts: klik/tombol membuka audio menu dan mencoba ulang jika autoplay diblokir, musik B1 di bawah tanah dan eksplorasi di atas, fallback B1 bila eksplorasi gagal. tests/GameplayPause.test.mjs mencakup transisi, retry dan header file.
+- npm test 20/20 berkas lulus; tes GameplayPause diulang setelah pemeriksaan header. Build lulus (advisory JS 784 kB), cmp musik dist cocok. Browser: Mulai Baru di B1 mencapai 1,26 detik, eksplorasi lewat Ambience 5,24 detik, menu diuji terpisah dengan simulasi tab terlihat. Pointer Lock tidak tersedia. Output speaker dan keseimbangan volume UNKNOWN; berikutnya dengarkan di desktop saat berpindah lantai. Tanpa commit.
+
 
 ## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
 
@@ -343,3 +366,13 @@ Latest TASK 16 run: `npm run build` PASS (670.40 kB minified chunk advisory); `n
 ### 2026-12-17 — Interaction crosshair
 
 Changed src/core/Game.ts, src/ui/InteractionPrompt.ts, src/style.css and this handoff. The centered dot switches to a ring using the existing interaction raycast target; reach and input are unchanged. Build passed and all 13 test files passed. Root DEVELOPMENT_STATUS.md is absent (status unknown). Next: visually verify dot/ring alignment on a door and a pickup in gameplay; browser appearance remains unverified.
+
+## Tahap A1
+
+17 Desember 2026 · mekanik/game pada e69d77d. Status root DEVELOPMENT_STATUS.md tidak tersedia. Acuan ada di docs/ai/DEVELOPMENT_STATUS.md.
+
+- Game.ts, GameSave.ts, Puzzle.ts, RoomMap.ts dan Settings.ts menangani posisi barang jatuh, petunjuk sekring, penguncian keypad, perlindungan Muat, konfirmasi progres dan autosave L2. Save tetap v1. Detail dan keputusan di [HANDOFF_MECHANICS.md](HANDOFF_MECHANICS.md).
+- GameplayEvents.ts menyediakan pemberitahuan untuk integrasi. Lihat [INTEGRATION_CONTRACT.md](INTEGRATION_CONTRACT.md) dan [HANDOFF_PARTNER.md](HANDOFF_PARTNER.md).
+- npm.cmd run build lulus dengan advisory JS 760,58 kB. npm.cmd test lulus 82/82 termasuk regresi di GameplayPause.test.mjs dan SaveLoadRegression.test.mjs. Pemeriksaan diff dan marker konflik bersih sebelum dokumentasi.
+- Setelah A1, branch lokal disinkronkan ke 2f2f1bb (PR #41), termasuk crosshair dari PR #40 dan respons AI saat pintu ditutup. Progres lokal dari cadangan 25bb2c4 sudah diterapkan kembali.
+- Integrasi 17 Desember 2026 mempertahankan kedua catatan yang berkonflik di handoff ini. Tes baru di tests/GameplayPause.test.mjs memeriksa titik bidik, perubahan ketika membidik pintu, inventaris, konfirmasi Muat dan keypad. Build lulus dengan peringatan JS 761,59 kB, 83/83 tes lulus. Berikutnya periksa posisi titik dan cincin pada pintu serta barang di browser. Belum ada commit baru atau push.

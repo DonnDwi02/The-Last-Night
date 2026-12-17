@@ -11,6 +11,8 @@ const controls = [
   ['Jatuhkan barang', 'G', 'R3'],
   ['Senter / alat kejut', 'F / Q', 'X / RT'],
   ['Inventaris', 'I / Tab', 'View'],
+  ['Jurnal', 'J', 'Y'],
+  ['Ukuran peta', 'M', '—'],
   ['Jeda / simpan', 'Esc', 'Menu'],
 ];
 
@@ -170,7 +172,12 @@ export class MainMenu {
 
   private settings(): void {
     this.begin('settings', `<h2>Pengaturan</h2>
-      <p>Klik atau tekan ← / → untuk mengubah nilai. Kesulitan berlaku untuk permainan baru. Lanjutkan memakai kesulitan dari simpanan.</p>`);
+      <p>← / → atau klik untuk memilih. Kesulitan berlaku untuk permainan baru. Lanjutkan mengikuti simpanan.</p>
+      <table><thead><tr><th>Mode</th><th>Nyawa</th><th>Keypad</th><th>Musuh</th></tr></thead>
+      <tbody><tr><th>Easy</th><td>5</td><td>Tanpa batas</td><td>Lambat</td></tr>
+      <tr><th>Normal</th><td>3</td><td>5 percobaan</td><td>Sedang</td></tr>
+      <tr><th>Hard</th><td>2</td><td>3 percobaan</td><td>Cepat</td></tr></tbody></table>
+      <p>Normal dan Hard mengunci keypad selama 10 detik setelah batas kesalahan tercapai.</p>`);
     this.rows.forEach((row, i) => this.button(row.label(), () => row.adjust(this.buttons[i], 1)));
     this.button('Kembali', () => this.back());
     this.select(0);

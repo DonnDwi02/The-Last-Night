@@ -122,16 +122,20 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   atmosphere.update(2, camera.position);
   assert.ok(child.root.position.y < 0);
   let lowest = 5, farthest = 0;
-  for (let i=0;i<1800;i++) {
+  const upperStops = new Set();
+  for (let i=0;i<4800;i++) {
     const old = ghost.root.position.clone();
     ghost.update(0.05,camera.position,false,false,false);
     const p = ghost.root.position;
     assert.ok(old.distanceTo(p)<0.33);
     assert.ok(collision.isModelPositionClear(p.clone().setY(p.y+1.89),1.89,0.24));
+    if (i === 1799) assert.ok(p.y > 4.7, "back upstairs within 90 seconds");
+    for (const point of ghost.waypoints) if (p.distanceTo(point.position)<0.22) upperStops.add(point.name);
     lowest = Math.min(lowest,p.y);
     farthest = Math.max(farthest,p.z);
   }
-  assert.ok(lowest<0.1 && farthest>24 && ghost.root.position.y>4.7, 'L2 to courtyard and back');
+  assert.equal(upperStops.size, ghost.waypoints.length);
+  assert.ok(lowest<0.1 && farthest>24, 'L2 to courtyard and back');
   assert.equal(child.stun(camera.position,false),false);
   ghost.resetNear(root.userData.checkpoints.storage);
   assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
@@ -153,9 +157,36 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   const sourceDoor = root.getObjectByName('L2 Upper study');
   const nearbyDoor = sourceDoor.getWorldPosition(new THREE.Vector3());
   const behindDoor = new THREE.Vector3(5.9,6.39,1.47);
+  ghost.root.rotation.y = Math.PI/2;
+  assert.equal(ghost.update(0,behindDoor,false,false,false).alerted,false,'cannot see through closed study door');
   assert.equal(ghost.stun(behindDoor,false),false,'closed door blocks a nearby stun');
   assert.equal(ghost.stun(new THREE.Vector3(1.6,6.39,1.47),false),false,'stun requires proximity');
+  const probe = new THREE.Vector3(4.1,4.74,1.47);
+  const beyond = new THREE.Vector3(5.95,4.74,1.47);
+  for (let i=0;i<30;i++) {
+    nav.advance(probe,beyond,0.07,0.05);
+    assert.ok(probe.x<5.2,'closed study door stops guard');
+  }
+  ghost.hearDoor(beyond);
+  let recovered = false;
+  for (let i=0;i<240;i++) {
+    ghost.update(0.05,distantBasementPlayer,false,false,true);
+    recovered ||= ghost.currentState === 'PATROL';
+  }
+  assert.ok(recovered,'unreachable investigation gives way to patrol');
+  ghost.resetNear(new THREE.Vector3(4.1,6.39,1.47));
+  ghost.hearDoor(beyond);
+  let planningTime = 0;
+  for (let i=0;i<120 && ghost.currentState==='INVESTIGATE';i++) {
+    ghost.update(0.1,distantBasementPlayer,false,false,true);
+    if (ghost.navigation.planning) planningTime += 0.1;
+  }
+  assert.ok(planningTime>1.2,'slow frames allow the bounded planner to run beyond the stall deadline');
+  assert.notEqual(ghost.currentState,'INVESTIGATE','failed search still terminates');
+  ghost.resetNear(new THREE.Vector3(4.1,6.39,1.47));
   assert.ok(collision.rotateDoor(sourceDoor,sourceDoor.userData.swing));
+  for (let i=0;i<60;i++) nav.advance(probe,beyond,0.07,0.05);
+  assert.ok(probe.distanceTo(beyond)<0.1,'same navigator proceeds when door opens');
   assert.equal(ghost.hearDoor(nearbyDoor),true,'Husband investigates a nearby same-floor door sound');
   assert.equal(ghost.currentState,'INVESTIGATE');
   assert.equal(ghost.lastKnownPosition.distanceTo(nearbyDoor),0,'investigation target is the actual sound source');
@@ -181,6 +212,53 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.ok(Math.abs(ghost.root.position.y - 4.74)<0.002);
   assert.equal(ghost.stun(concealed,true), true);
   assert.equal(ghost.proximity(concealed), 0);
+  assert.equal(ghost.currentState,'STUN');
+  ghost.activate();
+  assert.equal(ghost.currentState,'STUN','duplicate activation cannot cancel the reported stun');
+  const frozen = ghost.root.position.clone();
+  for (let i=0;i<81;i++) {
+    assert.equal(ghost.update(0.05,concealed,false,true,true).caught,false);
+    assert.deepEqual(ghost.root.position.toArray(),frozen.toArray());
+  }
+  assert.equal(ghost.currentState,'SEARCH');
+  const remembered = ghost.lastKnownPosition.clone();
+  const hiddenEye = concealed.clone().add(new THREE.Vector3(1,0,0));
+  for (let i=0;i<700;i++) ghost.update(0.05,hiddenEye,false,true,true);
+  assert.deepEqual(ghost.lastKnownPosition.toArray(),remembered.toArray());
+  assert.equal(ghost.currentState,'PATROL');
+  const { GameplayEvents } = await server.ssrLoadModule('/src/core/GameplayEvents.ts');
+  const { bindGuardSounds } = await server.ssrLoadModule('/src/systems/GuardSounds.ts');
+  const events = new GameplayEvents();
+  const corridorEye = new THREE.Vector3(-14,-2.83,0);
+  assert.ok(child.hasLineOfSight(corridorEye,child.waypoints[0].position),'default spawn is visible along the corridor');
+  child.restartPatrol(corridorEye);
+  assert.equal(child.hasLineOfSight(corridorEye),false,'prefer a screened waypoint on restart');
+  const unsubscribe = bindGuardSounds(events,[child,ghost]);
+  for (const level of ['easy','normal','hard']) {
+    child.setDifficulty(level);
+    child.restartPatrol(camera.position);
+    assert.ok(child.root.position.distanceTo(camera.position)>6);
+    const source = child.root.position.clone().add(new THREE.Vector3(0.6,0.018,0));
+    events.emit({type:'drop',item:'Master Key',position:source});
+    assert.equal(child.currentState,'INVESTIGATE');
+    assert.deepEqual(child.lastKnownPosition.toArray(),source.toArray());
+    assert.equal(ghost.currentState,'PATROL');
+    const eye = child.root.position.clone().add(new THREE.Vector3(0,1.65,0.25));
+    child.root.rotation.y = 0;
+    const beforeHide = child.lastKnownPosition.clone();
+    assert.equal(child.update(0,eye,false,false,true).caught,false,'unseen hiding player cannot be caught');
+    assert.deepEqual(child.lastKnownPosition.toArray(),beforeHide.toArray());
+    assert.equal(child.update(0.05,eye,false,false,false).alerted,true);
+    events.emit({type:'drop',item:'Fuse',position:source});
+    assert.equal(child.currentState,'CHASE');
+    const seen = child.lastKnownPosition.clone();
+    for (let i=0;i<110;i++) child.update(0.05,hiddenEye,false,false,true);
+    assert.equal(child.currentState,'SEARCH');
+    assert.deepEqual(child.lastKnownPosition.toArray(),seen.toArray());
+    eye.copy(child.root.position).add(new THREE.Vector3(0,1.65,0.25));
+    assert.equal(child.update(0.05,eye,false,false,false).alerted,true);
+  }
+  unsubscribe();
   const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
   const interaction = new InteractionSystem(camera, 2.5, (ray, distance) => collision.blocksAim(ray, distance));
   const targets = ['Flashlight', 'Stun Device', 'Note', 'Calendar', 'Photograph', 'Keypad', 'Fuse', 'Master Key', 'Fuse Panel', 'Main Exit Door', 'Caretaker ledger'];
@@ -283,6 +361,81 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(2.45,2.47,4.74);
   const study = root.getObjectByName('L2 Upper study');
   const archive = root.getObjectByName('L2 Archive');
+  // Independently discover visible faces in the two upper east rooms rather
+  // than assuming that the collision mesh contains every visible partition.
+  const eastGeometry = ['L2_Architecture','L2_East'].map(name => root.getObjectByName(name));
+  assert.ok(eastGeometry.every(Boolean));
+  const wallRay = new THREE.Raycaster();
+  wallRay.far = 0.8;
+  let testedFaces = 0;
+  for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const direction = new THREE.Vector3(dx,0,dz);
+    for (let x=5;x<22;x+=0.4) for (let z=-1;z<6.5;z+=0.4) {
+      const start = new THREE.Vector3(x,6.389,z);
+      if (!collision.isModelPositionClear(start)) continue;
+      wallRay.set(start.clone().setY(5.8),direction);
+      const face = wallRay.intersectObjects(eastGeometry,true).find(hit => hit.face &&
+        Math.abs(hit.face.normal.clone().transformDirection(hit.object.matrixWorld).dot(direction))>0.8);
+      if (!face) continue;
+      const end = collision.movePlayerInModel(start,direction.clone().multiplyScalar(face.distance+0.35),1.65);
+      assert.ok(end.sub(start).dot(direction)<=face.distance+0.15,face.object.name+' at '+start.toArray());
+      testedFaces++;
+    }
+  }
+  assert.ok(testedFaces>=190,'cover measured approaches to rendered geometry');
+  // Sweep the solid partitions beside the two L2 entrances, not the door leaves.
+  for (const partition of [study, archive]) {
+    for (const height of [1.65, 1.05]) for (const side of [-1, 1]) {
+      let checked = 0;
+      for (let z=-0.75;z<=5.75;z+=0.125) {
+        const offset = partition.position.z-z;
+        if (Math.abs(offset)<0.75) continue;
+        const start = partition.localToWorld(new THREE.Vector3(offset,height,side*0.65));
+        if (!collision.isModelPositionClear(start,height)) continue;
+        const target = partition.localToWorld(new THREE.Vector3(offset,height,-side*0.65));
+        const end = collision.movePlayerInModel(start,target.sub(start),height);
+        assert.ok(partition.worldToLocal(end).z*side>0,partition.name+' partition '+offset);
+        checked++;
+      }
+      assert.ok(checked>0,partition.name+' has clear partition approaches');
+    }
+  }
+  // The transverse walls behind the study and archive have separate passage doors.
+  for (const [name,minX,maxX] of [['L2 East passage',5.5,12.7],['L2 Archive passage',13.3,20]]) {
+    const door = root.getObjectByName(name);
+    for (const height of [1.05,1.65]) for (const side of [-1,1]) {
+      let checked = 0;
+      for (let x=minX;x<=maxX;x+=0.125) {
+        const start = new THREE.Vector3(x,4.739+height,door.position.z+side*0.7);
+        if (!collision.isModelPositionClear(start,height)) continue;
+        const end = collision.movePlayerInModel(start,new THREE.Vector3(0,0,-side*1.4),height);
+        assert.ok((end.z-door.position.z)*side>0,name+' at x='+x);
+        checked++;
+      }
+      assert.ok(checked>0);
+    }
+  }
+  // Exercise actual movement and floor following, with the door leaves open:
+  // a nearby closed leaf must not mask a missing wall collider.
+  for (const door of [study, archive]) {
+    assert.ok(collision.rotateDoor(door,door.userData.swing));
+    for (const side of [-1,1]) for (const crouching of [true,false]) {
+      const cam = new THREE.PerspectiveCamera();
+      const walker = new Player(cam,{isLocked:true,forwardAxis:1,rightAxis:0,sprinting:true,crouching},collision);
+      walker.setWalkableSurfaces(walkableSurfaces);
+      const offset = [-1.6,1.6,-2,2,-1.2,1.2].find(x =>
+        [0.85,0.55,0.4].every(z => collision.isModelPositionClear(
+          door.localToWorld(new THREE.Vector3(x,1.65,side*z)))));
+      assert.notEqual(offset,undefined,door.name+' clear approach from side '+side);
+      cam.position.copy(door.localToWorld(new THREE.Vector3(offset,1.65,side*0.85)));
+      cam.lookAt(door.localToWorld(new THREE.Vector3(offset+0.2*Math.sign(offset),1.65,-side)));
+      for (let frame=0;frame<20;frame++) {
+        walker.update(0.1);
+        assert.ok(door.worldToLocal(cam.position.clone()).z*side>0,door.name+' oblique wall crossing');
+      }
+    }
+    collision.rotateDoor(door,0);
+  }
   assert.ok(archive.userData.requiresKey && root.getObjectByName('L2 Archive passage').userData.requiresKey);
   for (const door of doors.slice(2)) interaction.register({object:door,prompt:door.name,onInteract() {}});
   const path = [[2.45,-.2],[4.1,-.2],[4.1,1.47],[6,1.47],[7,.85],[11.5,.85],[12,2.03],[14.26,2.03]];

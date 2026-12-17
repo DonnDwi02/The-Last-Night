@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export interface Interactable {
   readonly object: THREE.Object3D;
   readonly prompt: string;
+  canInteract?(): boolean;
   onInteract(): void;
 }
 
@@ -57,6 +58,7 @@ export class InteractionSystem {
       }
 
       if (this.blocked?.(this.raycaster.ray, intersection.distance)) break;
+      if (interactable.canInteract && !interactable.canInteract()) break;
       this.current = {
         interactable,
         distance: intersection.distance,
@@ -73,7 +75,11 @@ export class InteractionSystem {
       return false;
     }
 
-    this.current.interactable.onInteract();
+    const target = this.current.interactable;
+    const valid = this.update()?.interactable === target;
+    this.current = undefined;
+    if (!valid) return false;
+    target.onInteract();
     return true;
   }
 
@@ -84,13 +90,12 @@ export class InteractionSystem {
 
   private findInteractable(object: THREE.Object3D): Interactable | undefined {
     let current: THREE.Object3D | null = object;
+    let target: Interactable | undefined;
     while (current) {
-      const interactable = this.interactables.get(current);
-      if (interactable) {
-        return interactable;
-      }
+      if (!current.visible) return undefined;
+      target ??= this.interactables.get(current);
       current = current.parent;
     }
-    return undefined;
+    return target;
   }
 }

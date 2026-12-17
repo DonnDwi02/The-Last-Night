@@ -26,6 +26,7 @@ export class CollisionSystem {
   private readonly useGreyboxLayout: boolean;
   private modelRoot: THREE.Object3D | undefined;
   private modelOctree: Octree | undefined;
+  private readonly solidBoxes: THREE.Mesh[] = [];
   private readonly doorCollisionTrees = new Map<THREE.Object3D, DoorCollisionTree>();
   private readonly modelLayerSet = new THREE.Layers();
   private readonly playerCapsule = new Capsule();
@@ -139,6 +140,18 @@ export class CollisionSystem {
     return true;
   }
 
+  // A capsule fully enclosed in a thick box need not intersect any triangle.
+  // Only use this for player placement, never infer solids from merged GLBs.
+  insidePlayerObstacle(eye: THREE.Vector3): boolean {
+    const center = eye.clone();
+    center.y -= 0.825;
+    const local = new THREE.Vector3();
+    return this.solidBoxes.some(mesh => {
+      const bounds = mesh.geometry.boundingBox!;
+      return bounds.containsPoint(mesh.worldToLocal(local.copy(center)));
+    });
+  }
+
   blocksAim(ray: THREE.Ray, distance: number): boolean {
     // Limit the ray to the interaction range instead of collecting triangles
     // across the entire estate behind the item.
@@ -236,6 +249,15 @@ export class CollisionSystem {
     });
 
     this.modelOctree = this.buildOctree(staticMeshes);
+    this.solidBoxes.length = 0;
+    for (const mesh of staticMeshes) {
+      if (mesh.geometry.type !== 'BoxGeometry' || mesh.userData.solidFaces) continue;
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      const size = bounds.getSize(new THREE.Vector3());
+      if (size.x < 0.48 || size.y < 1.65 || size.z < 0.48) continue;
+      mesh.geometry.computeBoundingBox();
+      this.solidBoxes.push(mesh);
+    }
     this.doorCollisionTrees.clear();
     for (const [door, meshes] of doorMeshes) {
       this.doorCollisionTrees.set(door, {

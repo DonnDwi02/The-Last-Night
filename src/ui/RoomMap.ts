@@ -28,20 +28,26 @@ export interface MasterKeySearchPosition {
 }
 
 export function droppedMasterKeyArea(root: THREE.Object3D): MasterKeySearchPosition | undefined {
-  const key = root.getObjectByName('Master Key');
+  const point = droppedItemArea(root, 'Master Key');
+  if (point) return { level: point.level, x: point.x - 1.8, z: point.z + 1.3 };
+}
+
+export function droppedItemArea(root: THREE.Object3D, name: 'Master Key' | 'Fuse'): MasterKeySearchPosition | undefined {
+  const key = root.getObjectByName(name);
   if (!key?.visible || (key.userData.home && key.position.equals(key.userData.home))) return;
   const floors = root.userData.floorHeights as number[] | undefined;
   if (!floors?.length) return;
   key.getWorldPosition(_masterPosition);
   const index = floors.reduce((level, height, i) => _masterPosition.y >= height - 0.1 ? i : level, 0);
   const level = (['B1', 'courtyard', 'L1', 'L2'] as const)[index];
-  return { level, x: _masterPosition.x - 1.8, z: _masterPosition.z + 1.3 };
+  return { level, x: _masterPosition.x, z: _masterPosition.z };
 }
 
 export function getVisibleKeySearchAreas(
   level: string,
   remainingKeys: ReadonlySet<string>,
   masterPosition?: MasterKeySearchPosition,
+  fusePosition?: MasterKeySearchPosition,
 ): KeySearchArea[] {
   const areas = KEY_SEARCH_AREAS.filter(area => area.id !== 'Master Key' && area.level === level && remainingKeys.has(area.id));
   if (remainingKeys.has('Master Key')) {
@@ -54,6 +60,10 @@ export function getVisibleKeySearchAreas(
       const home = KEY_SEARCH_AREAS.find(area => area.id === 'Master Key')!;
       if (home.level === level) areas.push(home);
     }
+  }
+  if (remainingKeys.has('Fuse') && fusePosition?.level === level) {
+    areas.push({ ...fusePosition, id: 'Fuse', label: 'Sekring', radiusX: 2, radiusZ: 1.6,
+      color: '#e9ba80', shape: 'square' });
   }
   return areas;
 }
@@ -77,12 +87,33 @@ export class RoomMap {
     this.element.hidden = true;
   }
 
+  private hints?: KeySearchArea[];
+  private readonly labelBounds: {x: number; y: number; width: number}[] = [];
+  private floor = '';
+  private px = NaN;
+  private pz = NaN;
+  private yaw = NaN;
+
+  invalidate(): void { this.hints = undefined; }
+
+  toggleSize(): void {
+    this.element.className = this.element.className === 'room-map' ? 'room-map map-large' : 'room-map';
+  }
+
   update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>): void {
+    if (!this.ctx) return;
+    const changed = this.floor !== level;
+    if (!changed && this.hints && camera.position.x === this.px && camera.position.z === this.pz &&
+        camera.rotation.y === this.yaw) return;
+    this.floor = level;
+    this.px = camera.position.x;
+    this.pz = camera.position.z;
+    this.yaw = camera.rotation.y;
     const yard = level === 'courtyard';
     const basement = level === 'B1';
-    const scale = yard ? 7 : 12;
+    const scale = yard ? 3.85 : 12;
     const x = (v: number) => 332 + v * scale;
-    const z = (v: number) => (yard ? 72 : basement ? 130 : 174) + v * scale;
+    const z = (v: number) => (yard ? 161 : basement ? 130 : 174) + v * scale;
     let plan = this.plans.get(level);
     if (!plan) {
       plan = document.createElement('canvas');
@@ -151,19 +182,25 @@ export class RoomMap {
     const c = this.ctx;
     c.clearRect(0,0,640,360);
     c.drawImage(plan,0,0);
-    const masterPosition = remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
-    const hints = getVisibleKeySearchAreas(level, remainingKeys, masterPosition);
+    if (!this.hints || changed) {
+      const master = remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
+      const fuse = remainingKeys.has('Fuse') ? droppedItemArea(root, 'Fuse') : undefined;
+      this.hints = getVisibleKeySearchAreas(level, remainingKeys, master, fuse);
+    }
+    const hints = this.hints;
     if (hints.length) {
       c.save();
       c.textAlign = 'left';
       c.font = 'bold 14px system-ui';
       c.fillStyle = '#fff2d6';
-      c.fillText('Area pencarian perkiraan', 20, 305);
+      c.fillText('Perkiraan lokasi', 20, 305);
       c.restore();
+      this.labelBounds.length = 0;
       for (const hint of hints) this.drawSearchArea(c, hint, x(hint.x), z(hint.z), scale);
     }
     c.save();
-    c.translate(x(camera.position.x),z(camera.position.z));
+    c.translate(THREE.MathUtils.clamp(x(camera.position.x),20,620),
+      THREE.MathUtils.clamp(z(camera.position.z),20,300));
     c.rotate(-camera.rotation.y);
     c.beginPath();
     c.moveTo(0,-16);
@@ -174,7 +211,7 @@ export class RoomMap {
     c.lineWidth = 5;
     c.strokeStyle = '#102326';
     c.stroke();
-    c.fillStyle = '#78fff1';
+    c.fillStyle = '#f8dfac';
     c.fill();
     c.restore();
     c.fillStyle = 'rgba(5,7,9,.9)';
@@ -182,19 +219,19 @@ export class RoomMap {
     c.font = 'bold 19px system-ui';
     c.textAlign = 'left';
     c.fillStyle = '#fff2d6';
-    c.fillText(`X ${camera.position.x.toFixed(1)}   Z ${camera.position.z.toFixed(1)}`, 18, 347);
+    c.fillText('M   ·   Ukuran peta', 18, 347);
     const compassX = 578, compassY = 340;
     const heading = compassDirection(camera.rotation.y);
     c.textAlign = 'center';
     const names = { U: 'Utara', T: 'Timur', S: 'Selatan', B: 'Barat' };
-    c.fillStyle = '#78fff1';
+    c.fillStyle = '#f8dfac';
     c.fillText(names[heading], 400, 347);
     c.font = 'bold 14px system-ui';
     for (const [label, dx, dy] of [['U',0,-13],['T',14,0],['S',0,13],['B',-14,0]] as const) {
-      c.fillStyle = label === heading ? '#78fff1' : '#c8baa0';
+      c.fillStyle = label === heading ? '#f8dfac' : '#c8baa0';
       c.fillText(label, compassX + dx, compassY + dy + 5);
     }
-    c.fillStyle = '#78fff1';
+    c.fillStyle = '#f8dfac';
     c.beginPath();
     c.arc(compassX, compassY, 2.5, 0, Math.PI * 2);
     c.fill();
@@ -221,13 +258,26 @@ export class RoomMap {
     else { c.moveTo(0,-10); c.lineTo(10,0); c.lineTo(0,10); c.lineTo(-10,0); c.closePath(); }
     c.fill();
     c.stroke();
-    c.font = 'bold 13px system-ui';
+    c.font = 'bold 18px system-ui';
     c.textAlign = 'center';
     const width = c.measureText(area.label).width + 12;
-    c.fillStyle = 'rgba(5,7,9,.82)';
-    c.fillRect(-width/2, area.radiusZ * scale + 2, width, 19);
+    const center = THREE.MathUtils.clamp(px, width / 2 + 3, 637 - width / 2);
+    // Nearby drops share a search zone. Keep the two labels separate even at the edge.
+    const offset = Math.max(12, area.radiusZ * scale + 2);
+    let top = pz + offset;
+    for (let row = 0; row <= this.labelBounds.length; row++) {
+      const gap = offset + row * 28;
+      const fits = (y: number) => y >= 32 && y <= 292 && !this.labelBounds.some(rect =>
+        Math.abs(rect.y - y) < 27 && Math.abs(rect.x - center) < (rect.width + width) / 2 + 3);
+      if (fits(pz + gap)) { top = pz + gap; break; }
+      if (fits(pz - gap - 24)) { top = pz - gap - 24; break; }
+    }
+    top = THREE.MathUtils.clamp(top, 32, 292);
+    this.labelBounds.push({x: center, y: top, width});
+    c.fillStyle = 'rgba(5,7,9,.9)';
+    c.fillRect(center - px - width / 2, top - pz, width, 24);
     c.fillStyle = '#fff2d6';
-    c.fillText(area.label, 0, area.radiusZ * scale + 16);
+    c.fillText(area.label, center - px, top - pz + 18);
     c.restore();
   }
 }
