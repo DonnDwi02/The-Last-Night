@@ -2,6 +2,11 @@
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
 
+## Pemulihan stash audio · 17 Desember 2026
+
+- feat/audio pada 7881b9d: git stash apply --index stash@{0} memulihkan 9 berkas pada dua entri berikut tanpa konflik. Sebelum catatan ini, working tree dan indeks identik dengan stash (git diff); diff --cached --check dan 3 berkas tes terkait lulus. Stash dipertahankan. Perubahan audio kemudian masuk ke commit 5a50af4 di feat/audio; origin/feat/audio menunjuk ke commit tersebut saat pemeriksaan.
+- Hasil pull mekanik/game masih terpisah. Kompatibilitas gabungan UNKNOWN; berikutnya uji integrasi ketika kedua branch digabungkan.
+
 ## Musik khusus menu · 17 Desember 2026
 
 - Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts memproses pilihan menu sebelum mencoba audio pada input. src/systems/Ambience.ts membatalkan pemutaran menu tertunda dan melepas sumber tanpa menyimpan posisinya sebelum memulai musik area. Fallback B1 hanya untuk gameplay.
