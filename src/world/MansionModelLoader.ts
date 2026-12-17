@@ -1,3 +1,4 @@
+import { SearchFurniture } from "./SearchFurniture";
 import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, relocateFridge } from './MansionAccess';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -810,7 +811,7 @@ function placeSupplies(root: THREE.Group): void {
     ['Basement Key', -10, -4.5, -3.6, 0xffba55],
     ['Stun Device', -21, -4.5, -3.6, 0x70cfff],
     ['Ivory Key', -6.7, 1.269, 3.5, 0xffedcb],
-    ['Copper Key', -10.8, 1.269, -3, 0xd27740],
+    ['Copper Key', -11.85, 1.269, -2.32, 0xd27740],
     ['Cobalt Key', 7, 1.269, 3.5, 0x62aeff],
     ['Master Key', -15, 4.739, -3.4, 0xffb347],
     ['Panel note', -7, 4.76, -3, 0xffe2bd],
@@ -821,7 +822,6 @@ function placeSupplies(root: THREE.Group): void {
     stand.name = name + ' crate';
     stand.position.set(x,y+0.42,z);
     stand.userData.collisionEligible = true;
-    root.add(stand);
     const item = name.endsWith('note')
       ? new THREE.Mesh(new THREE.BoxGeometry(0.34,0.012,0.23),new THREE.MeshStandardMaterial({color,emissive:0x583f26}))
       : root.getObjectByName(name) ?? master.clone();
@@ -834,6 +834,8 @@ function placeSupplies(root: THREE.Group): void {
     glint.position.y = 0.34;
     stand.add(glint);
     root.add(item);
+    const label = name === 'Ivory Key' ? 'Lemari' : name === 'Copper Key' ? 'Kulkas' : name === 'Cobalt Key' ? 'Laci Meja' : undefined;
+    root.add(label ? new SearchFurniture(item, label, y) : stand);
   }
   root.updateMatrixWorld(true);
 }

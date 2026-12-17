@@ -9,9 +9,9 @@ Gantungan kunci menyimpan keempat kunci akses di luar empat slot barang. Kunci t
 
 | Kunci | Lokasi L1 | Tujuan L2 | Isi |
 |---|---|---|---|
-| Ivory | Dining | Primary bedroom | Master Key |
-| Copper | Kitchen | Bathroom | Petunjuk panel |
-| Cobalt | Study | Bedroom 3 | Petunjuk arsip |
+| Ivory | Lemari ruang makan | Primary bedroom | Master Key |
+| Copper | Kulkas dapur | Bathroom | Petunjuk panel |
+| Cobalt | Laci meja ruang kerja | Bedroom 3 | Petunjuk arsip |
 
 Kamar petunjuk bersifat opsional. Master Key membuka kedua akses arsip dan diperlukan di gerbang. Ambil Fuse di peti arsip, pasang di panel L1, lalu gunakan gerbang halaman untuk Escape. Checkpoint ada di sel dan landing L2.
 

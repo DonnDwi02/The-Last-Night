@@ -2,6 +2,12 @@
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
 
+## Penangkapan dan pencarian kunci · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts: fokus wajah penangkap, zoom, getaran dan gelap selama 0,95 detik sebelum handler nyawa/checkpoint/Game Over lama. Simulasi berhenti selama animasi.
+- src/world/{SearchFurniture,MansionModelLoader,MansionAccess}.ts, src/ui/RoomMap.ts dan docs/gdd.md: lemari ruang makan, kulkas dapur dan laci meja kerja menggantikan peti kunci L1. Badan solid, panel bergerak visual saja. Muat menutup furnitur; kepemilikan tetap dari gantungan kunci.
+- tests/{MechanicsCheckpoint,MechanicsTraversal,Prison,SaveLoadRegression}.test.mjs diperbarui. npm test 20/20 berkas lulus termasuk perjalanan GLB hingga gerbang, pemeriksaan buka/tutup berulang lulus, build lulus (advisory 800,20 kB). Visual browser UNKNOWN; berikutnya cek framing kedua hantu dan ayunan panel dari jarak dekat di desktop. Tanpa commit.
+
 ## Resolusi Develop dan main · 17 Desember 2026
 
 - Merge lokal origin/main (1d6a791) ke Develop (83cf9c9). Tiga konflik src/core/Game.ts: pertahankan musik area, pembukaan audio dan peringatan musuh dari Develop bersama preferences, requireNeutral dan kondisi jeda main. Perubahan lain dari main tergabung otomatis.

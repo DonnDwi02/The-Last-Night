@@ -28,6 +28,26 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   assert.ok(new THREE.Raycaster(new THREE.Vector3(5.6,-4,3.35),new THREE.Vector3(0,-1,0),0,.6).intersectObjects(walkableSurfaces,false).length);
 
   const camera = new THREE.PerspectiveCamera();
+  const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
+  for (const label of ['Lemari','Kulkas','Laci Meja']) {
+    const unit = root.getObjectByName(label);
+    const aim = new InteractionSystem(camera, 2.5, (ray,d) => collision.blocksAim(ray,d));
+    for (const object of [unit, unit.key]) aim.register({object});
+    camera.position.copy(unit.position).add(new THREE.Vector3(0,1.65,-1.2));
+    assert.ok(collision.isModelPositionClear(camera.position), label);
+    camera.lookAt(unit.key.position);
+    assert.equal(unit.key.visible, false);
+    assert.equal(aim.update()?.interactable.object.name,label);
+    unit.open = true;
+    unit.updateMotion(.5,false);
+    root.updateMatrixWorld(true);
+    camera.lookAt(unit.key.position);
+    assert.equal(aim.update()?.interactable.object.name,unit.key.name);
+    unit.updateMotion(.1,true);
+    assert.equal(unit.key.visible,false);
+    unit.reset();
+    root.updateMatrixWorld(true);
+  }
   const player = new Player(camera, {isLocked:true, forwardAxis:1, rightAxis:0}, collision);
   player.setWalkableSurfaces(walkableSurfaces);
   camera.position.copy(root.userData.playerSpawnPosition);
@@ -259,7 +279,6 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
     assert.equal(child.update(0.05,eye,false,false,false).alerted,true);
   }
   unsubscribe();
-  const { InteractionSystem } = await server.ssrLoadModule('/src/systems/Interaction.ts');
   const interaction = new InteractionSystem(camera, 2.5, (ray, distance) => collision.blocksAim(ray, distance));
   const targets = ['Flashlight', 'Stun Device', 'Note', 'Calendar', 'Photograph', 'Keypad', 'Fuse', 'Master Key', 'Fuse Panel', 'Main Exit Door', 'Caretaker ledger'];
   for (const name of targets) {
@@ -351,7 +370,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   for (const name of ['Ivory Key','Copper Key','Cobalt Key','Basement Key','Stun Device','Master Key','Panel note','Archive note']) {
     const item = root.getObjectByName(name);
     const p = item.position.clone();
-    p.z += name === 'Archive note' ? -0.8 : p.z > 0 || name === 'Panel note' ? -1 : 1;
+    p.z += name === 'Copper Key' || name === 'Archive note' ? -0.8 : p.z > 0 || name === 'Panel note' ? -1 : 1;
     p.y = (p.y < 0 ? -4.5 : p.y>5 ? 4.739 : 1.269)+1.65;
     assert.ok(collision.isModelPositionClear(p), name);
     assert.equal(collision.isModelPositionClear(p.clone().setZ(item.position.z)),false,name);

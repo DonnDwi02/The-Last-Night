@@ -79,9 +79,13 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     const target = root.getObjectByName(name);
     const center = new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3());
     // Aim at the shaft, not empty air in the rotated key's bounding box.
-    camera.lookAt(name === 'Master Key' ? target.getWorldPosition(new THREE.Vector3()) : center);
+    camera.lookAt(name.endsWith('Key') ? target.getWorldPosition(new THREE.Vector3()) : center);
     assert.equal(interaction.update()?.interactable.object.name, name, name+' dari '+p.toArray());
     assert.ok(interaction.interactCurrent());
+    if (target.updateMotion) {
+      for (let i=0;i<6;i++) game.renderFrame(time+=100);
+      root.updateMatrixWorld(true);
+    }
     if (target.userData.roomDoor) {
       const motion = game.opening.get(target);
       assert.ok(motion);
@@ -169,14 +173,17 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   approach(-4,1.42);
   use('L1 Dining');
   approach(-6.7,2.45);
+  use('Lemari');
   use('Ivory Key');
   approach(-9.07,-0.4);
   use('L1 Kitchen passage');
-  approach(-10.8,-2);
+  approach(-11.85,-3.55);
+  use('Kulkas');
   use('Copper Key');
   approach(4.1,1.47);
   use('L1 Study');
   approach(7,2.5);
+  use('Laci Meja');
   use('Cobalt Key');
   approach(0,2.5);
   route([0,2],[-2.45,1],[-2.45,-2.8],[2.45,-2.8,'sprint'],[2.45,2.47],[-1,2.47],[-1,4.1]);
