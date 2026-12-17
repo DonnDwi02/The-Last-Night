@@ -16,7 +16,7 @@ export interface KeySearchArea {
 export const KEY_SEARCH_AREAS: readonly KeySearchArea[] = [
   {id:'Basement Key',level:'B1',label:'Kunci Basement',x:-11.25,z:-2.55,radiusX:2.75,radiusZ:2.2,color:'#ffcb73',shape:'circle'},
   {id:'Ivory Key',level:'L1',label:'Kunci L2 • Gading',x:-8.55,z:2.75,radiusX:3.2,radiusZ:2.5,color:'#fff0c9',shape:'square'},
-  {id:'Copper Key',level:'L1',label:'Kunci L2 • Tembaga',x:-9.45,z:-4.15,radiusX:3.2,radiusZ:2.5,color:'#e69b61',shape:'square'},
+  {id:'Copper Key',level:'L1',label:'Kunci L2 • Tembaga',x:-9.85,z:-3.85,radiusX:3.2,radiusZ:2.5,color:'#e69b61',shape:'square'},
   {id:'Cobalt Key',level:'L1',label:'Kunci L2 • Kobalt',x:8.65,z:2.75,radiusX:3.2,radiusZ:2.5,color:'#8ac9ff',shape:'square'},
   {id:'Master Key',level:'L2',label:'Kunci Utama',x:-16.8,z:-2.1,radiusX:2.8,radiusZ:2.35,color:'#ffc05c',shape:'diamond'},
 ];

@@ -1,3 +1,4 @@
+import { SearchFurniture } from '../world/SearchFurniture';
 import { droppedItemArea, RoomMap } from '../ui/RoomMap';
 import { documents, journalEntries, showJournal } from '../ui/Journal';
 import { showInventory } from '../ui/Inventory';
@@ -117,6 +118,8 @@ export class Game {
   private fuseInstalled = false;
   private ended = false;
   private readonly endings = new EndingSystem();
+  private readonly furniture: SearchFurniture[] = [];
+  private capture?: { elapsed: number; start: THREE.Quaternion; face: THREE.Vector3 };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
@@ -411,6 +414,12 @@ export class Game {
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
 
+    if (this.capture) {
+      this.animateCapture(this.currentDeltaTime);
+      this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
     const wasPaused = this.padMenu.open;
     this.updateController();
     if (wasPaused || this.padMenu.open || this.ended) {
@@ -421,6 +430,7 @@ export class Game {
       return;
     }
 
+    for (const unit of this.furniture) unit.updateMotion(this.currentDeltaTime, this.keys.has(unit.key.name as RingKey));
     this.clueFeedback.update(this.currentDeltaTime);
     for (const [door, motion] of this.opening) {
       const previousTime = motion.time;
@@ -482,7 +492,7 @@ export class Game {
           this.showMessage('Suara Terdengar', `${enemy.modelKind === 'child' ? 'Child Slendrina' : 'Slendrinas Husband'} menyelidiki langkah kakimu.`);
         }
         if (result.caught) {
-          this.handlePlayerCaught();
+          this.beginCapture(enemy);
           this.frameId = requestAnimationFrame(this.renderFrame);
           return;
         }
@@ -742,6 +752,18 @@ export class Game {
   }
 
   private registerModelInteractions(): void {
+    for (const unit of this.scene.mansionModel?.children ?? []) {
+      if (!(unit instanceof SearchFurniture)) continue;
+      this.furniture.push(unit);
+      this.interaction.register({
+        object: unit,
+        get prompt() { return 'E • ' + (unit.open ? 'Tutup ' : 'Buka ') + unit.label; },
+        onInteract: () => {
+          unit.open = !unit.open;
+          this.ambience.playLatch();
+        },
+      });
+    }
     const modelDoors = this.scene.mansionModel?.userData.modelDoors as THREE.Object3D[] | undefined;
     const bedroomDoor = modelDoors?.find((door) => door.name === 'Bedroom Door');
     const openBedroomKeypad = (): void => {
@@ -1147,7 +1169,7 @@ export class Game {
   }
 
   private readonly onMenuKey = (event: KeyboardEvent): void => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+    if (this.capture || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
         !this.running || this.mainMenu || this.keypad.isOpen || !this.scene.mansionModel) return;
     if (this.padMenu.open && (this.pad.active || this.padHints)) {
       this.pad.active = false;
@@ -1265,6 +1287,7 @@ export class Game {
   }
 
   private openPadMenu(page: MenuPage = 'pause'): void {
+    if (this.capture) return;
     if (page === 'journal') this.journalParent = this.padMenu.open && this.menuPage === 'inventory' ? 'inventory' : 'game';
     if (page === 'inventory' && (!this.padMenu.open || this.menuPage !== 'journal')) this.inspected = this.activeSlot;
     this.editor?.dispose();
@@ -1549,6 +1572,7 @@ export class Game {
       const object = model.getObjectByName(key);
       if (object) object.visible = !this.keys.has(key);
     }
+    for (const unit of this.furniture) unit.reset();
     this.clueFeedback?.clear();
     if (this.effectLabel) this.setStatusEffect();
     this.lastObjective = '';
@@ -1707,6 +1731,34 @@ export class Game {
       hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65 &&
       Math.abs(hit.point.y - (position.y - 1.65)) <= tolerance,
     );
+  }
+
+  private beginCapture(enemy: GhostAI): void {
+    const face = enemy.root.getWorldPosition(new THREE.Vector3());
+    enemy.root.rotation.y = Math.atan2(this.camera.position.x - face.x, this.camera.position.z - face.z);
+    face.y += enemy.modelKind === 'child' ? .62 : 1.72;
+    this.capture = { elapsed: 0, start: this.camera.quaternion.clone(), face };
+    this.interactionPrompt.setAiming(false, false);
+    this.interactionPrompt.update(undefined);
+  }
+
+  private animateCapture(dt: number): void {
+    const shot = this.capture!;
+    const t = shot.elapsed += dt;
+    this.camera.lookAt(shot.face);
+    this.camera.quaternion.slerp(shot.start, 1 - THREE.MathUtils.smoothstep(t, 0, .32));
+    const impact = THREE.MathUtils.smoothstep(t, .32, .54);
+    this.camera.rotateZ(.045 * impact * Math.sin(42 * t));
+    this.camera.zoom = 1 + .46 * impact;
+    const canvas = this.renderer.instance.domElement;
+    canvas.style.filter = 'brightness(' + (1 - THREE.MathUtils.smoothstep(t, .66, .94)) + ')';
+    if (t >= .95) {
+      this.capture = undefined;
+      canvas.style.filter = '';
+      this.camera.zoom = 1;
+      this.handlePlayerCaught();
+    }
+    this.camera.updateProjectionMatrix();
   }
 
   private handlePlayerCaught(): void {
