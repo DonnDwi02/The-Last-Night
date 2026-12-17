@@ -16,6 +16,7 @@ export interface Vector3Save {
 }
 
 export interface GameSaveData {
+  readonly droppedItems?: Partial<Record<InventoryItemId, Vector3Save>>;
   readonly keys?: readonly RingKey[];
   readonly activeSlot?: number;
   readonly openedRooms?: readonly string[];
@@ -55,7 +56,7 @@ export type LoadSaveResult =
   | { readonly status: 'invalid' }
   | { readonly status: 'unavailable' };
 
-const INVENTORY_ITEMS = new Set<InventoryItemId>([
+export const INVENTORY_ITEMS: ReadonlySet<InventoryItemId> = new Set([
   'Fuse',
   'Master Key',
   'Flashlight',
@@ -109,6 +110,17 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
     return undefined;
   }
+  const droppedItems: GameSaveData['droppedItems'] = {};
+  if (value.droppedItems !== undefined) {
+    if (!isRecord(value.droppedItems)) return undefined;
+    for (const [name, point] of Object.entries(value.droppedItems)) {
+      const id = name as InventoryItemId;
+      if (!INVENTORY_ITEMS.has(id) || !isVector(point) || value.inventory.includes(id) ||
+          (id === 'Fuse' && value.fuseInstalled) ||
+          (id === 'Stun Device' && value.stunDropped !== true)) return undefined;
+      droppedItems[id] = { x: point.x, y: point.y, z: point.z };
+    }
+  }
   const { difficulty, attemptsUsed, lockoutMilliseconds } = value.puzzle;
   const limit = difficulty === 'hard' ? 3 : difficulty === 'normal' ? 5 : null;
   if (attemptsUsed > (limit ?? 10_000)) return undefined;
@@ -144,6 +156,7 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
     ...(value.keys ? { keys: [...value.keys] } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
     ...(value.openedRooms ? { openedRooms: [...value.openedRooms] } : {}),

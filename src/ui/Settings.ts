@@ -54,9 +54,9 @@ export function settingRows(settings: Settings, apply: () => void) {
     label: row.label,
     adjust(button: HTMLButtonElement, step: number) {
       row.change(step);
+      apply();
       button.textContent = row.label();
       storeSettings(settings);
-      apply();
     },
   }));
 }
