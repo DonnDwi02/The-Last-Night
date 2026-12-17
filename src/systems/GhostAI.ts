@@ -3,7 +3,7 @@ import type { CollisionSystem } from './Collision';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export type GhostState = 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'SEARCH' | 'RETURN';
+export type GhostState = 'PATROL' | 'INVESTIGATE' | 'CHASE' | 'SEARCH' | 'RETURN' | 'STUN';
 
 interface Waypoint {
   readonly name: string;
@@ -42,6 +42,8 @@ export class GhostAI {
   private hearingRange = 7;
   private chaseDuration = 3.8;
   private attackCooldown = 2.4;
+  private readonly searchSpot = new THREE.Vector3();
+  private searchLeg = -1;
   private chaseTimer = 0;
   private attackTimer = 0;
 
@@ -66,6 +68,13 @@ export class GhostAI {
   private readonly authored: boolean;
   private readonly navigation?: GuardPath;
   private stalled = 0;
+  private motionWindow = 0;
+  private readonly motionOrigin = new THREE.Vector3();
+  private readonly blockedUntil = new Map<string, number>();
+  private elapsed = 0;
+  private resumeSearch = false;
+  private readonly lastEye = new THREE.Vector3();
+  private hasEye = false;
   private mixer?: THREE.AnimationMixer;
   private patrolPauseTimer = 0;
 
@@ -79,7 +88,8 @@ export class GhostAI {
 
     if (collision && this.authored) {
       const child = modelKind === 'child';
-      this.navigation = new GuardPath(collision,houseRoot.userData.walkableSurfaces,child ? 0.82 : 1.89,child ? 0.32 : 0.24);
+      this.navigation = new GuardPath(collision,houseRoot.userData.walkableSurfaces,child ? 0.82 : 1.89,child ? 0.32 : 0.24,
+        child ? [-Infinity,-4] : [-0.1,Infinity]);
     }
     this.waypoints = buildWaypoints(this.authored, modelKind);
     this.byName = new Map(this.waypoints.map((waypoint) => [waypoint.name, waypoint]));
@@ -137,6 +147,7 @@ export class GhostAI {
 
   get currentState(): GhostState { return this.state; }
   activate(): void {
+    if (this.active) return;
     this.active = true;
     this.root.visible = this.ready;
     this.transition('PATROL');
@@ -149,17 +160,34 @@ export class GhostAI {
       ? feet.distanceTo(this.root.position) : Infinity;
   }
 
-  restartPatrol(): void {
+  restartPatrol(checkpointEye?: THREE.Vector3): void {
+    const avoid = checkpointEye ?? (this.hasEye ? this.lastEye : undefined);
     this.deactivate();
+    const checkpoints = Object.values(this.houseRoot.userData.checkpoints ?? {})
+      .filter((point): point is THREE.Vector3 => point instanceof THREE.Vector3);
+    const candidates = this.waypoints.filter(point =>
+      checkpoints.every(eye => eye.distanceTo(point.position) > 4) &&
+      (!avoid || point.position.distanceTo(avoid) > 6) &&
+      (!this.navigation || this.navigation.sample(point.position, point.position.x, point.position.z)));
+    const spawn = (avoid && candidates.find(point => !this.hasLineOfSight(avoid, point.position)))
+      || candidates[0];
+    if (spawn) {
+      this.root.position.copy(spawn.position);
+      this.currentWaypoint = this.returnTarget = spawn.name;
+      this.patrolTarget = spawn.links[0] ?? spawn.name;
+    }
     this.activate();
   }
 
   deactivate(): void {
     this.navigation?.reset();
     this.stalled = 0;
+    this.motionWindow = 0;
     this.attackTimer = 0;
     this.chaseTimer = 0;
     this.patrolPauseTimer = 0;
+    this.hasEye = false;
+    this.blockedUntil.clear();
     this.active = false;
     this.state = 'PATROL';
     this.currentWaypoint = this.waypoints[0].name;
@@ -174,13 +202,21 @@ export class GhostAI {
 
   stun(eye: THREE.Vector3, crouching: boolean, duration = 4): boolean {
     if (this.distanceToPlayer(eye, crouching) > 2.2 || !this.hasLineOfSight(eye)) return false;
+    if (!Number.isFinite(duration) || duration <= 0) return false;
+    if (this.state !== 'STUN') this.resumeSearch = ['CHASE','SEARCH','INVESTIGATE'].includes(this.state);
     this.stunTimer = Math.max(this.stunTimer, duration);
+    this.transition('STUN');
     return true;
   }
 
-  /** Door sounds are investigated only on the same floor and within this difficulty's radius. */
+  /** Existing door callers and the A1 drop adapter share the same acoustic rules. */
   hearDoor(position: THREE.Vector3): boolean {
-    if (!this.root.visible || this.stunTimer > 0 || this.modelKind !== 'husband' || this.state === 'CHASE') return false;
+    return this.hearSound(position);
+  }
+
+  hearSound(position: THREE.Vector3): boolean {
+    if (!this.root.visible || this.stunTimer > 0 || this.state === 'CHASE') return false;
+    if (this.authored && (this.modelKind === 'child' ? position.y > -3.4 : position.y < -0.1)) return false;
     const floorDelta = Math.abs(this.root.position.y - position.y);
     if (floorDelta > 1.1 || this.root.position.distanceTo(position) > this.hearingRange) return false;
     this.navigation?.reset();
@@ -194,6 +230,10 @@ export class GhostAI {
 
   resetNear(position: THREE.Vector3): void {
     this.navigation?.reset();
+    this.blockedUntil.clear();
+    this.stalled = 0;
+    this.motionWindow = 0;
+    this.patrolPauseTimer = 0;
     const nearest = this.nearestWaypoint(position);
     this.currentWaypoint = nearest.name;
     this.patrolTarget = nearest.links[0] ?? this.waypoints[0].name;
@@ -215,8 +255,11 @@ export class GhostAI {
     hidden: boolean,
   ): { caught: boolean; alerted: boolean } {
     if (!this.root.visible) return { caught: false, alerted: false };
+    this.lastEye.copy(playerPosition);
+    this.hasEye = true;
+    this.elapsed += deltaTime;
     this.attackTimer = Math.max(0, this.attackTimer - deltaTime);
-    const resting = this.stunTimer > 0 || (this.state === 'SEARCH' && this.root.position.distanceTo(this.lastKnownPosition) < 0.32) ||
+    const resting = this.stunTimer > 0 || (this.state === 'SEARCH' && this.root.position.distanceTo(this.searchSpot) < 0.32) ||
       (this.state === 'PATROL' && this.patrolPauseTimer > 0);
     if (this.walk && this.idle) {
       this.walk.enabled = !resting;
@@ -226,6 +269,10 @@ export class GhostAI {
     }
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - deltaTime);
+      if (!this.stunTimer) {
+        this.searchTimer = 0;
+        this.transition(this.resumeSearch ? 'SEARCH' : 'RETURN');
+      }
       this.mixer?.update(deltaTime);
       return { caught: false, alerted: false };
     }
@@ -234,15 +281,8 @@ export class GhostAI {
     this.playerFeet.copy(playerPosition);
     this.playerFeet.y -= crouching ? 1.05 : 1.65;
     const outsideArea = this.authored && (this.modelKind === 'child' ? this.playerFeet.y > -4 : this.playerFeet.y < -0.1);
-    if (outsideArea && this.state !== 'INVESTIGATE' && this.state !== 'SEARCH') {
-      if (this.state !== 'PATROL') this.transition('RETURN');
-      this.move(deltaTime, this.playerFeet);
-      this.mixer?.update(deltaTime);
-      return { caught: false, alerted: false };
-    }
     const distance = this.root.position.distanceTo(this.playerFeet);
-    const canSpot = hidden ? distance < 1.1 && this.withinVisionCone(playerPosition)
-      : distance < 1.2 || this.withinVisionCone(playerPosition);
+    const canSpot = !hidden && (distance < 1.2 || this.withinVisionCone(playerPosition));
     const seesPlayer = !outsideArea && distance < this.detectionRange * (crouching ? 0.62 : 1)
       && canSpot && this.hasLineOfSight(playerPosition);
     let alerted = false;
@@ -287,7 +327,16 @@ export class GhostAI {
       this.patrolPauseTimer = Math.max(0, this.patrolPauseTimer - deltaTime);
       return;
     }
-    if (this.state === 'SEARCH' && this.root.position.distanceTo(this.lastKnownPosition) < 0.32) {
+    const searchGoal = this.state === 'SEARCH' ? this.searchSpot : this.lastKnownPosition;
+    if (this.state === 'SEARCH' && this.root.position.distanceTo(searchGoal) < 0.32) {
+      const leg = Math.floor(this.searchTimer / 2);
+      if (leg > 0 && leg !== this.searchLeg) {
+        this.searchLeg = leg;
+        const angle = leg * Math.PI / 2;
+        const p = this.lastKnownPosition;
+        const spot = this.navigation?.sample(p, p.x + Math.cos(angle), p.z + Math.sin(angle));
+        if (spot) this.searchSpot.copy(spot);
+      }
       this.root.rotation.y += deltaTime * 1.4;
       return;
     }
@@ -303,12 +352,12 @@ export class GhostAI {
         : playerPosition;
     } else if (this.state === 'INVESTIGATE' || this.state === 'SEARCH') {
       speed = this.state === 'INVESTIGATE' ? 1.8 : 1.25;
-      const targetNode = this.nearestWaypoint(this.lastKnownPosition, false).name;
-      if (Math.abs(this.root.position.y - this.lastKnownPosition.y) < 0.35) this.route = [];
+      const targetNode = this.nearestWaypoint(searchGoal, false).name;
+      if (Math.abs(this.root.position.y - searchGoal.y) < 0.35) this.route = [];
       else this.followRoute(targetNode);
       destination = this.route.length > 0
         ? this.byName.get(this.route[0])!.position
-        : this.lastKnownPosition;
+        : searchGoal;
       if (this.root.position.distanceTo(this.lastKnownPosition) < 0.32 && this.state === 'INVESTIGATE') {
         this.searchTimer = 0;
         this.transition('SEARCH');
@@ -321,7 +370,7 @@ export class GhostAI {
       speed = 1.35;
       if (this.root.position.distanceTo(destination) < 0.22 && this.route.length === 0) {
         this.currentWaypoint = this.returnTarget;
-        this.patrolTarget = this.byName.get(this.currentWaypoint)!.links[0] ?? this.waypoints[0].name;
+        this.patrolTarget = this.currentWaypoint;
         this.transition('PATROL');
       }
     } else {
@@ -331,7 +380,13 @@ export class GhostAI {
         this.currentWaypoint = this.patrolTarget;
         const waypoint = this.byName.get(this.currentWaypoint)!;
         const links = waypoint.links;
-        const neighbors = links.length > 1 ? links.filter(name => name !== previous) : links;
+        const available = links.filter(name => (this.blockedUntil.get(name) ?? 0) <= this.elapsed);
+        if (!available.length) {
+          this.patrolTarget = waypoint.name;
+          this.patrolPauseTimer = 0.8;
+          return;
+        }
+        const neighbors = available.length > 1 ? available.filter(name => name !== previous) : available;
         this.patrolTarget = neighbors[Math.floor(Math.random() * neighbors.length)] ?? this.waypoints[0].name;
         this.patrolPauseTimer = waypoint.pause ?? 0;
         if (this.patrolPauseTimer > 0) return;
@@ -347,12 +402,30 @@ export class GhostAI {
       if (this.navigation) {
         const at = this.root.position;
         const oldX = at.x, oldZ = at.z;
-        if (this.navigation.advance(at,destination,speed*deltaTime,deltaTime)) this.stalled = 0;
+        if (!this.motionWindow) this.motionOrigin.copy(at);
+        const moved = this.navigation.advance(at,destination,speed*deltaTime,deltaTime);
+        // A bounded search may span more than the stall timeout at low FPS.
+        if (this.navigation.planning) return;
+        this.motionWindow += deltaTime;
+        if (moved) this.stalled = 0;
         else this.stalled += deltaTime;
+        // A corner can alternate successful tiny steps and blocked ones.
+        if (this.motionWindow >= 2.5) {
+          if (at.distanceToSquared(this.motionOrigin) < 0.04) this.stalled = this.motionWindow;
+          this.motionWindow = 0;
+        }
         if (this.stalled > 1.2) {
           this.navigation.reset();
           this.stalled = 0;
+          if (this.state === 'PATROL') this.blockedUntil.set(this.patrolTarget, this.elapsed + 10);
           this.returnTarget = this.nearestWaypoint(at,false).name;
+          if (this.state === 'RETURN') {
+            this.currentWaypoint = this.returnTarget;
+            this.patrolTarget = this.byName.get(this.currentWaypoint)!.links.find(name =>
+              (this.blockedUntil.get(name) ?? 0) <= this.elapsed) ?? this.currentWaypoint;
+            this.transition('PATROL');
+            return;
+          }
           this.transition('RETURN');
         }
         this.direction.set(at.x-oldX,0,at.z-oldZ);
@@ -414,8 +487,8 @@ export class GhostAI {
     return forward.dot(this.direction) > Math.cos(Math.PI / 3);
   }
 
-  private hasLineOfSight(player: THREE.Vector3): boolean {
-    const origin = this.root.position.clone().add(new THREE.Vector3(0, this.modelKind === 'child' ? 0.55 : 1.5, 0));
+  private hasLineOfSight(player: THREE.Vector3, feet = this.root.position): boolean {
+    const origin = feet.clone().add(new THREE.Vector3(0, this.modelKind === 'child' ? 0.55 : 1.5, 0));
     const target = player.clone();
     const distance = origin.distanceTo(target);
     this.direction.subVectors(target, origin).normalize();
@@ -432,8 +505,14 @@ export class GhostAI {
 
   private transition(state: GhostState): void {
     if (this.state === state) return;
+    if (state === 'SEARCH') {
+      this.searchSpot.copy(this.lastKnownPosition);
+      this.searchLeg = -1;
+    }
     if (state !== 'PATROL') this.patrolPauseTimer = 0;
     this.navigation?.reset();
+    this.stalled = 0;
+    this.motionWindow = 0;
     this.state = state;
     this.route = [];
     this.onStateChange?.(state);
@@ -545,12 +624,6 @@ function buildWaypoints(authored: boolean, kind: 'child' | 'husband'): Waypoint[
   }
   const exit = add('main-exit', 0, FLOOR_Y[0], 5.25);
   connect(exit.name, 'hall-south-1');
-  add('yard-path', 0, 0.05, 8.5);
-  add('yard', 0, 0.05, 14);
-  add('yard-gate', 0, 0.05, 20);
-  connect('main-exit', 'yard-path');
-  connect('yard-path', 'yard');
-  connect('yard', 'yard-gate');
   const yardPath = add('yard-path', 0, 0.05, 8.5);
   const yard = add('yard', 0, 0.05, 14);
   const yardGate = add('yard-gate', 0, 0.05, 20);

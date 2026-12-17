@@ -38,7 +38,7 @@ export class Controls {
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.code === 'Escape' && event.defaultPrevented) return; // Handled by the keypad.
+    if (event.defaultPrevented || event.repeat) return;
     if (this.pad && (this.isMovementKey(event.code) || /^(Key[EFGQ]|Digit[1-4]|Escape)$/.test(event.code))) {
       this.pad.active = false;
     }

@@ -1,5 +1,21 @@
 # Mekanik · 17 Desember 2026
 
+## A4.1 · Tindak lanjut A3-11, A3-12 dan integrasi drop
+
+- Status terbaru menggantikan daftar terbuka pada bagian A4 dan A3 di bawah. Dua kasus A3-11 dan A3-12 lulus regresi GLB. Detail dan batas pengujian tercatat di [audit antarmuka](MECHANICS_UI_AUDIT.md).
+- src/core/Game.ts dan src/systems/GameSave.ts meneruskan ayunan pintu melalui field opsional doorMotions pada v1. Drop memakai alternatif aman ketika lokasi ditempati. Tumpukan lama dipisahkan saat Muat bila tersedia ruang. src/ui/RoomMap.ts mengatur jarak label. Listener drop GuardSounds aktif sekali per Game, lihat [catatan integrasi](MECHANICS_INTEGRATION.md).
+- Lima tes baru di tests/MechanicsUISave.test.mjs, tests/MechanicsInventory.test.mjs dan tests/MechanicsHUD.test.mjs. Build berhasil, peringatan JS 783,25 kB. Suite 125/125 lulus dari 120 sebelumnya. Tidak ada perubahan AI, audio, model, GameplayEvents atau collision bersama.
+- Masih perlu QA browser, console, screenshot, controller fisik dan integrasi Shadow Trap bila API tersedia. Host browser dan native pipe Windows tidak dapat diakses saat pemeriksaan ulang. Belum ada validasi visual A5. Semua perubahan tetap lokal di mekanik/game.
+
+## A4 · Inventaris, jurnal, HUD, tujuan dan minimap
+
+- Basis lokal mekanik/game aae54b0, bersih sebelum perubahan. Tidak ada staging atau commit. [Audit A4](MECHANICS_UI_AUDIT.md) mencatat hasil terbaru. Dua reproduksi High A3-09 dan A3-10 di bagian lama kini diuji pada GLB dan ditangani melalui validasi posisi saat Muat. A3-11 dan A3-12 masih terbuka.
+- Empat slot mengikuti revisi aktif GDD, dengan gantungan terpisah. Sekring terpasang keluar dari inventaris, termasuk setelah memulihkan save lama. Save tetap v1 dengan documents dan flashlightOn opsional. Jurnal memakai J atau Y di luar keypad. M mengubah ukuran peta tanpa membuka modal.
+- Perubahan di src/core/Game.ts, src/game/Controls.ts, src/game/GamepadInput.ts, src/systems/GameSave.ts, src/style.css serta src/ui/{Hotbar,RoomMap,ClueFeedback,MainMenu}.ts. Modul baru di src/ui/{Inventory,Journal,ObjectiveTracker}.ts dan tes baru di tests/Mechanics{Inventory,HUD,UISave}.test.mjs.
+- Build awal dan akhir lulus dengan peringatan ukuran chunk. Baseline 103/103, akhir 120/120. Rute GLB dan tes AI lama tetap lulus. Diff dan marker bersih. Host browser dan aplikasi Windows tidak dapat diakses, sehingga belum ada screenshot, verifikasi console, tampilan resolusi desktop atau gamepad fisik.
+- [Koordinasi B2–B5](MECHANICS_INTEGRATION.md) dan [adapter jurnal B4](JOURNAL_INTEGRATION.md) tersedia. Shadow Trap belum terhubung. API presentasi Game.setStatusEffect bersifat opsional. GameplayEvents dan file partner tidak berubah.
+- Sebelum persetujuan A5, lakukan playtest browser dengan target resolusi di audit, cek perpindahan perangkat dan uji ulang ketika B2 tersedia.
+
 ## Audit ulang A3 · Persetujuan A4 ditunda
 
 - Hasil ini menggantikan kesimpulan kesiapan A3 di bawah. [Audit ulang A3](MECHANICS_COLLISION_AUDIT.md) mencatat A3-09 dan A3-10 sebagai High terbuka. Save dengan posisi yang dimodifikasi dapat memulihkan barang di luar pagar atau pemain di ruangan terkunci. Drop normal ke arah pagar pada sampel uji ditolak.
