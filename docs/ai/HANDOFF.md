@@ -1,6 +1,12 @@
 # AI Project Handoff
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
+## Pemulihan audio · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. Browser menolak AAC/MP4 DASH berlabel MP3 bahkan setelah ekstensi M4A. Konversi rekaman eksplorasi ke MP3 asli di public/assets/audio/Backsound Game The Last Night.mp3, catat di AUDIO_CREDITS.md. Sumber lama tetap di riwayat Git.
+- src/systems/Ambience.ts dan src/core/Game.ts: klik/tombol membuka audio menu dan mencoba ulang jika autoplay diblokir, musik B1 di bawah tanah dan eksplorasi di atas, fallback B1 bila eksplorasi gagal. tests/GameplayPause.test.mjs mencakup transisi, retry dan header file.
+- npm test 20/20 berkas lulus; tes GameplayPause diulang setelah pemeriksaan header. Build lulus (advisory JS 784 kB), cmp musik dist cocok. Browser: Mulai Baru di B1 mencapai 1,26 detik, eksplorasi lewat Ambience 5,24 detik, menu diuji terpisah dengan simulasi tab terlihat. Pointer Lock tidak tersedia. Output speaker dan keseimbangan volume UNKNOWN; berikutnya dengarkan di desktop saat berpindah lantai. Tanpa commit.
+
 
 ## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
 

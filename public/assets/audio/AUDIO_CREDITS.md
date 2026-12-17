@@ -27,4 +27,4 @@ Tanpa sampel pihak ketiga. Tautan pencarian YouTube menjadi acuan deskripsi, buk
 
 ## Aset lama
 
-Backsound Game The Last Night.mp3 (eksplorasi), MembukaPintu_SoundEffect.mp3 dan MenutupPintu-SoundEffect.mp3 dipertahankan. Sumber dan lisensi asli belum diverifikasi. Tidak ada aset opening, ending cutscene atau credits.
+Backsound Game The Last Night.mp3 (eksplorasi, dikonversi dari AAC dalam MP4 ke MP3 untuk kompatibilitas browser), MembukaPintu_SoundEffect.mp3 dan MenutupPintu-SoundEffect.mp3 dipertahankan. Sumber dan lisensi asli belum diverifikasi. Tidak ada aset opening, ending cutscene atau credits.

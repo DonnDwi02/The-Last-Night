@@ -1,6 +1,12 @@
 // Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
-  private readonly music = new Audio('/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3');
+  private readonly menu = '/assets/audio/music/Backsound%20Menu%20Utama.mp3';
+  private readonly basement = '/assets/audio/music/Backsound%20Penjara%20B1.mp3';
+  private readonly exploration = '/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
+  private readonly music = new Audio(this.menu);
+  private track = this.menu;
+  private explorationFailed = false;
+  private started = false;
   private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
   private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
   private context?: AudioContext;
@@ -27,8 +33,39 @@ export class Ambience {
     this.music.volume = this.musicLevel;
   }
 
-  start = (): void => {
-    if (this.music.paused) void this.music.play().catch(() => {});
+  private playMusic(): void {
+    if (!this.music.paused) return;
+    const track = this.track;
+    void this.music.play().catch(error => {
+      if (track !== this.track || error.name === 'AbortError' || error.name === 'NotAllowedError') return;
+      console.warn('Musik gagal diputar:', track, error);
+      if (track === this.exploration) {
+        this.explorationFailed = true;
+        this.setArea(false);
+      }
+    });
+  }
+
+  private setArea(underground: boolean): void {
+    const next = underground || this.explorationFailed ? this.basement : this.exploration;
+    if (next === this.track) return;
+    this.music.pause();
+    this.music.src = this.track = next;
+    this.playMusic();
+  }
+
+  unlock = (): void => {
+    this.playMusic();
+    if (this.started && this.context?.state !== 'running') this.resumeContext();
+  };
+
+  start(underground: boolean): void {
+    this.started = true;
+    this.setArea(underground);
+    this.resumeContext();
+  }
+
+  private resumeContext(): void {
     if (!window.AudioContext) return;
     if (!this.context) {
       const ctx = this.context = new AudioContext();
@@ -134,6 +171,7 @@ export class Ambience {
   }
 
   update(underground: boolean, silent: boolean, proximity = 0): void {
+    if (this.started && !silent) this.setArea(underground);
     const threat = Math.round(proximity * 20) / 20;
     const next = silent ? 0 : (underground ? 0.078 : 0.042) + threat * 0.055;
     if (!this.context || !this.volume || this.target === next) return;
@@ -146,6 +184,7 @@ export class Ambience {
     for (const sound of this.playingDoors) sound.pause();
     this.playingDoors.clear();
     this.music.pause();
+    this.track = '';
     this.music.removeAttribute('src');
     this.music.load();
     void this.context?.close();

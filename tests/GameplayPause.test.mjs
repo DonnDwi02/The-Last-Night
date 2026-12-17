@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
@@ -36,6 +37,31 @@ test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu beriku
   assert.equal(audio.music.volume, 0.28);
   game.stop();
   assert.ok(close.paused && audio.music.paused);
+});
+
+test("Musik menu, B1, eksplorasi dan pemulihan setelah autoplay ditolak", async t => {
+  const game = menuSession(t);
+  game.openMainMenu();
+  const audio = game.ambience;
+  const music = audio.music;
+  assert.match(music.src, /Menu%20Utama/);
+  const play = music.play;
+  music.play = async () => { throw new DOMException("blocked", "NotAllowedError"); };
+  window.dispatchEvent(new Event("click"));
+  await Promise.resolve();
+  assert.equal(music.paused, true);
+  music.play = play;
+  window.dispatchEvent(new Event("keydown"));
+  assert.equal(music.paused, false);
+  game.camera.position.y = -2.85;
+  game.mainMenu.buttons[0].click();
+  assert.match(music.src, /Penjara%20B1/);
+  audio.update(false, false);
+  assert.match(music.src, /The%20Last%20Night.mp3/);
+  const data = readFileSync(new URL(`../public${music.src}`, import.meta.url));
+  assert.notEqual(data.toString("ascii", 4, 8), "ftyp", "Jangan menyajikan MP4 sebagai MP3");
+  assert.equal(music.paused, false);
+  game.stop();
 });
 
 test('Preferensi tersimpan dapat dibaca ulang, nilai rusak atau penyimpanan diblokir memakai nilai awal', async t => {

@@ -165,7 +165,6 @@ export class Game {
     // The same array is populated after the model loads. stop() clears the bus.
     bindGuardSounds(this.events, this.enemies);
     this.renderer = new Renderer(container, this.camera);
-    this.renderer.instance.domElement.addEventListener('click', this.ambience.start);
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
     container.append(this.hud, this.hotbar.element, this.roomMap.element);
@@ -281,6 +280,8 @@ export class Game {
   private openMainMenu(): void {
     this.controls.setGameplayInputLocked(true);
     this.pad.poll();
+    window.addEventListener('click', this.ambience.unlock, true);
+    window.addEventListener('keydown', this.ambience.unlock, true);
     this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
       if (save && !this.restoreSaveData(save)) return false;
       if (!save) {
@@ -292,7 +293,7 @@ export class Game {
       this.mainMenu = undefined;
       this.previousFrameTime = 0;
       this.controls.setGameplayInputLocked(false);
-      this.ambience.start();
+      this.ambience.start(this.camera.position.y < 0);
       this.pad.active = usingPad;
       // Reuse the canvas entry path while the click or key still has user activation.
       if (!usingPad) this.renderer.instance.domElement.click();
@@ -338,8 +339,9 @@ export class Game {
     window.removeEventListener('keydown', this.onMenuKey);
     this.padMenu.remove();
     this.controls.dispose();
-    this.renderer.instance.domElement.removeEventListener('click', this.ambience.start);
     document.removeEventListener('visibilitychange', this.updateAmbience);
+    window.removeEventListener('click', this.ambience.unlock, true);
+    window.removeEventListener('keydown', this.ambience.unlock, true);
     this.ambience.dispose();
     this.events.clear();
     this.renderer.dispose();
@@ -1054,7 +1056,7 @@ export class Game {
       if (this.padMenu.open) this.updateMenuHint();
       if (pad.active) {
         if (this.controls.pointerLock.isLocked) this.controls.pointerLock.unlock();
-        this.ambience.start();
+        this.ambience.unlock();
       }
       this.updateHud();
     }
