@@ -20,7 +20,9 @@ import { GhostAI, GHOST_DIFFICULTY } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
-import { readSettings, settingRows, storeSettings } from '../ui/Settings';
+import { readSettings, previewPreferences, storeSettings, difficulties } from '../ui/Settings';
+import { SettingsMenu, type SettingsHost } from '../ui/SettingsMenu';
+import { guide } from '../ui/ControlGuide';
 import { MainMenu } from '../ui/MainMenu';
 import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
@@ -34,7 +36,7 @@ import {
   type Vector3Save,
 } from '../systems/GameSave';
 
-type MenuPage = 'journal' | 'pause' | 'settings' | 'inventory' | 'return' | 'reset' | 'load' | 'restart';
+type MenuPage = 'help' | 'journal' | 'pause' | 'settings' | 'inventory' | 'return' | 'reset' | 'load' | 'restart';
 
 function doorAngle(door: THREE.Object3D, motion: {time: number; open: boolean}): number {
   const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
@@ -59,7 +61,21 @@ export class Game {
   readonly events = new GameplayEvents();
   private menuPage: MenuPage = 'pause';
   private readonly settings = readSettings();
-  private readonly rows = settingRows(this.settings, () => this.applySettings());
+  private newGameDifficulty = this.settings.difficulty;
+  private editor?: SettingsMenu;
+  private readonly preferences: SettingsHost = {
+    values: this.settings,
+    preview: values => {
+      this.controls.pointerLock.pointerSpeed = values.sensitivity / 100;
+      previewPreferences(values, this.ambience);
+    },
+    apply: values => {
+      Object.assign(this.settings, values);
+      if (this.mainMenu) this.newGameDifficulty = values.difficulty;
+      this.applyPreferences();
+      return storeSettings({ ...values, difficulty: this.newGameDifficulty });
+    },
+  };
   private readonly ambience = new Ambience();
   private readonly effectLabel = document.createElement('small');
 
@@ -266,10 +282,16 @@ export class Game {
     });
   }
 
+  private applyPreferences(): void {
+    this.preferences.preview(this.settings);
+    this.controls.invertMouse = this.settings.invertMouse;
+    this.pad.deadzone = this.settings.deadzone / 100;
+    this.renderer.configure?.(this.settings, this.scene.instance);
+  }
+
   private applySettings(): void {
-    const { difficulty, sensitivity, volume } = this.settings;
-    this.controls.pointerLock.pointerSpeed = sensitivity / 100;
-    this.ambience.setVolume(volume);
+    this.applyPreferences();
+    const { difficulty } = this.settings;
     const previous = this.puzzle.getState().difficulty;
     this.puzzle.changeDifficulty(difficulty);
     const active = this.puzzle.getState().difficulty;
@@ -293,11 +315,12 @@ export class Game {
       this.previousFrameTime = 0;
       this.controls.setGameplayInputLocked(false);
       this.ambience.start();
+      this.pad.requireNeutral();
       this.pad.active = usingPad;
       // Reuse the canvas entry path while the click or key still has user activation.
       if (!usingPad) this.renderer.instance.domElement.click();
       return true;
-    }, this.rows);
+    }, this.preferences);
   }
 
   get deltaTime(): number {
@@ -321,6 +344,7 @@ export class Game {
     }
 
     this.running = false;
+    this.editor?.dispose();
     this.mainMenu?.dispose();
     this.mainMenu = undefined;
     if (this.frameId !== undefined) {
@@ -346,7 +370,7 @@ export class Game {
   }
 
   private readonly updateAmbience = (): void => {
-    this.ambience.update(this.camera.position.y < 0, this.ended || document.hidden, this.threat);
+    this.ambience.update(this.camera.position.y < 0, this.ended || this.padMenu.open || document.hidden, this.threat);
   };
 
   private readonly renderFrame = (time: number): void => {
@@ -375,6 +399,7 @@ export class Game {
     if (wasPaused || this.padMenu.open || this.ended) {
       this.interactionPrompt.setAiming(false, false);
       this.currentDeltaTime = 0;
+      if (this.padMenu.open && !this.ended) this.renderer.render(this.scene.instance, this.camera, time, true);
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
@@ -471,7 +496,7 @@ export class Game {
     if (this.controls.consumeFlashlightPressed()) this.useItem('Flashlight');
     if (this.controls.consumeStunPressed()) this.useItem('Stun Device');
     if (this.controls.consumeDropPressed() && !this.hiddenSpot) this.dropSelectedItem();
-    this.renderer.render(this.scene.instance, this.camera);
+    this.renderer.render(this.scene.instance, this.camera, time);
     this.frameId = requestAnimationFrame(this.renderFrame);
   };
 
@@ -1060,13 +1085,19 @@ export class Game {
     }
     if (!pad.active) return;
     if (this.padMenu.open) {
+      if (this.editor) return this.editor.navigate(pad);
+      if (this.menuPage === 'help' && pad.dy) {
+        this.padMenu.scrollTop += pad.dy * 90;
+        return;
+      }
       const buttons = this.menuButtons();
       if (this.menuPage === 'inventory' && pad.pressed(3)) this.openPadMenu('journal');
       else if (this.menuPage === 'inventory' && (pad.pressed(4) || pad.pressed(5))) {
         const n = this.inventory.size;
         if (n) buttons[(this.inspected + (pad.pressed(4) ? n - 1 : 1)) % n]?.focus();
       } else if (this.menuPage === 'journal' && pad.pressed(3)) this.backFromMenu();
-      else if (pad.pressed(9) || (this.menuPage === 'inventory' && pad.pressed(8))) this.closePadMenu();
+      else if (pad.pressed(9)) this.backFromMenu();
+      else if (this.menuPage === 'inventory' && pad.pressed(8)) this.closePadMenu();
       else if (pad.pressed(1)) this.backFromMenu();
       else if (pad.pressed(0)) buttons[this.menuIndex]?.click();
       else if (pad.dx || pad.dy) this.moveMenu(pad.dx, pad.dy);
@@ -1086,9 +1117,9 @@ export class Game {
     if (pad.pressed(3)) return this.openPadMenu('journal');
     this.controls.useGamepad(pad, this.activeSlot, this.inventory.size);
     if (pad.lookX || pad.lookY) {
-      const dt = this.currentDeltaTime * this.settings.sensitivity / 100;
+      const dt = this.currentDeltaTime * this.settings.controllerSensitivity / 100;
       this.player.setView(this.camera.rotation.y - pad.lookX * 2.7 * dt,
-        this.camera.rotation.x - pad.lookY * 2.1 * dt);
+        this.camera.rotation.x - pad.lookY * (this.settings.invertController ? -2.1 : 2.1) * dt);
     }
   }
 
@@ -1098,6 +1129,17 @@ export class Game {
     if (this.padMenu.open && (this.pad.active || this.padHints)) {
       this.pad.active = false;
       this.updateMenuHint();
+    }
+    if (this.editor) return this.editor.key(event);
+    if (this.padMenu.open && this.menuPage === 'help' && ['ArrowDown','ArrowUp'].includes(event.code)) {
+      event.preventDefault();
+      this.padMenu.scrollTop += event.code === 'ArrowDown' ? 90 : -90;
+      return;
+    }
+    if (this.padMenu.open && event.code === 'Tab' && this.menuPage !== 'inventory') {
+      event.preventDefault();
+      this.moveMenu(0, event.shiftKey ? -1 : 1);
+      return;
     }
     const toggle = event.code === 'KeyI' || event.code === 'Tab';
     if (!this.padMenu.open) {
@@ -1146,22 +1188,20 @@ export class Game {
   private moveMenu(dx: number, dy: number): void {
     const buttons = this.menuButtons();
     if (!buttons.length) return;
-    if (this.menuPage === 'settings' && dx) {
-      this.rows[this.menuIndex + 1]?.adjust(buttons[this.menuIndex], dx);
-      return;
-    }
     this.menuIndex = (this.menuIndex + (dy || dx) + buttons.length) % buttons.length;
     buttons[this.menuIndex].focus();
   }
 
   private backFromMenu(): void {
+    if (this.editor) return this.editor.back();
     if (this.menuPage === 'journal' && this.journalParent === 'inventory') return this.openPadMenu('inventory');
-    if (!this.ended && ['settings', 'return', 'reset', 'load', 'restart'].includes(this.menuPage)) this.openPadMenu();
+    if (!this.ended && ['help', 'settings', 'return', 'reset', 'load', 'restart'].includes(this.menuPage)) this.openPadMenu();
     else this.closePadMenu();
   }
 
   private closePadMenu(): void {
     this.padMenu.close();
+    this.updateAmbience();
     this.pad.requireNeutral();
     this.puzzle.setPaused(this.ended);
     this.previousFrameTime = 0;
@@ -1204,6 +1244,8 @@ export class Game {
   private openPadMenu(page: MenuPage = 'pause'): void {
     if (page === 'journal') this.journalParent = this.padMenu.open && this.menuPage === 'inventory' ? 'inventory' : 'game';
     if (page === 'inventory' && (!this.padMenu.open || this.menuPage !== 'journal')) this.inspected = this.activeSlot;
+    this.editor?.dispose();
+    this.editor = undefined;
     this.menuPage = page;
     const menu = this.padMenu;
     if (!menu.isConnected) {
@@ -1228,7 +1270,7 @@ export class Game {
       load: 'Muat simpanan? Progres yang belum disimpan akan hilang.',
       restart: 'Kembali ke ' + checkpointLabel(this.checkpointName, this.prisonStart) + ' tanpa kehilangan nyawa?',
       reset: 'Hapus simpanan dan mulai dari awal?',
-      pause: 'Jeda', settings: 'Pengaturan', inventory: 'Inventaris', journal: 'Jurnal Petunjuk',
+      help: 'Cara Bermain', pause: 'Jeda', settings: 'Pengaturan', inventory: 'Inventaris', journal: 'Jurnal Petunjuk',
     }[page];
     menu.setAttribute('aria-label', title.textContent);
     const action = (label: string, run?: () => void) => this.createHudButton(label, () => {
@@ -1242,14 +1284,13 @@ export class Game {
     } else if (page === 'journal') {
       this.menuIndex = showJournal(menu, journalEntries(this.puzzle.getClues(), this.foundDocuments), () => this.backFromMenu());
     } else if (page === 'settings') {
-      const info = document.createElement('p');
-      info.textContent = this.rows[0].label() + ' (tetap selama permainan)';
-      menu.append(info);
-      for (const row of this.rows.slice(1)) {
-        const button = this.createHudButton(row.label(), () => row.adjust(button, 1));
-        menu.append(button);
-      }
-      menu.append(this.createHudButton('Kembali', () => this.openPadMenu()));
+      if (!menu.open) menu.showModal();
+      this.editor = new SettingsMenu(menu, this.preferences, true, () => this.openPadMenu());
+      return;
+    } else if (page === 'help') {
+      const content = document.createElement('div');
+      content.innerHTML = guide;
+      menu.append(content, this.createHudButton('Kembali', () => this.backFromMenu()));
     } else if (page === 'restart') {
       menu.append(this.createHudButton('Batal', () => this.backFromMenu()),
         this.createHudButton('Mulai Ulang', () => {
@@ -1265,12 +1306,15 @@ export class Game {
     } else if (page === 'reset') {
       menu.append(this.createHudButton('Batal', () => this.backFromMenu()), action('Mulai ulang', () => this.resetGame()));
     } else {
-      menu.append(action('Lanjutkan'),
-        this.createHudButton('Pengaturan', () => this.openPadMenu('settings')),
+      const info = document.createElement('small');
+      info.textContent = 'Kesulitan · ' + difficulties[this.settings.difficulty];
+      menu.append(info, action('Lanjutkan'),
+        action('Simpan', () => this.saveGame()), this.createHudButton('Muat', () => this.loadGame()),
         this.createHudButton('Mulai Ulang dari Checkpoint', () => {
           if (!this.restartBlocker()) this.openPadMenu('restart');
         }),
-        action('Simpan', () => this.saveGame()), this.createHudButton('Muat', () => this.loadGame()),
+        this.createHudButton('Pengaturan', () => this.openPadMenu('settings')),
+        this.createHudButton('Cara Bermain', () => this.openPadMenu('help')),
         this.createHudButton('Permainan Baru', () => this.openPadMenu('reset')),
         this.createHudButton('Kembali ke Menu Utama', () => this.openPadMenu('return')));
     }
@@ -1290,12 +1334,14 @@ export class Game {
     const focus = this.menuButtons()[this.menuIndex];
     if (!menu.open) menu.showModal();
     focus?.focus();
+    if (page === 'help') menu.scrollTop = 0;
+    this.updateAmbience();
   }
 
   private updateMenuHint(): void {
     this.menuHint.textContent = this.menuPage === 'inventory' ? (this.pad.active
       ? 'LB/RB Detail · A Pilih / Pegang · B Kembali' : '1–4 Detail · Panah Navigasi · Enter Pilih / Pegang · Esc Tutup') :
-      this.menuPage === 'settings' ? '← → atau klik untuk mengubah nilai' :
+      this.menuPage === 'help' ? '↑ ↓ Gulir · Esc / B Kembali' :
       this.pad.active ? 'D-pad Bergerak · A Pilih · B Kembali' : '↑ ↓ Pilih · Enter Buka · Esc Kembali';
   }
 
@@ -1321,6 +1367,7 @@ export class Game {
     const title = document.createElement('strong');
     title.textContent = 'Nyawa   ' + this.lives + ' / ' + startingLives[this.settings.difficulty];
     const objective = document.createElement('span');
+    objective.className = 'current-objective';
     objective.textContent = next;
     const progress = document.createElement('small');
     progress.textContent = (this.puzzle.isSolved ? '' : 'Petunjuk ' + clues + '/3   ·   ') +
@@ -1509,7 +1556,6 @@ export class Game {
     this.restartCooldown = Math.max(this.restartCooldown, data.restartCooldown ?? 0);
     const previous = this.settings.difficulty;
     this.settings.difficulty = data.puzzle.difficulty;
-    storeSettings(this.settings);
     this.enemies.forEach(enemy => enemy.setDifficulty(data.puzzle.difficulty));
     this.puzzle.setDifficulty(data.puzzle.difficulty);
     this.puzzle.restoreProgress(data.puzzle);

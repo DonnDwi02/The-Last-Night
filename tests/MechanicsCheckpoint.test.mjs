@@ -44,8 +44,9 @@ for (const [level, lives, limit] of [['easy', 5, null], ['normal', 3, 5], ['hard
   test(level + ' • mulai baru, keypad, perlindungan, Muat dan progres respawn', t => {
     const game = menuSession(t);
     game.openMainMenu();
-    game.mainMenu.buttons.at(-1).click();
+    game.mainMenu.buttons[1].click();
     if (level !== 'normal') press(level === 'easy' ? 'ArrowLeft' : 'ArrowRight');
+    game.mainMenu.editor.actions.find(a => a.element.textContent === 'Terapkan').element.click();
     press('Escape');
     game.mainMenu.buttons[0].click();
     assert.equal(game.lives, lives);
@@ -117,6 +118,7 @@ test('Kontroler • jeda, restart 30 detik aktif, Save/Load dan jatuh', t => {
   game.stunCooldown = 7;
   game.inventory.add('Stun Device');
   step(9);
+  step(null, 1);
   step(null, 1);
   step(null, 1);
   step(0);

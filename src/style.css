@@ -485,3 +485,26 @@ body:has(.mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:n
   border: 2px solid #ffe1a3;
   background: transparent;
 }
+
+/* A5 · Device preferences, independent of the world and its visual filters. */
+:root { font-size: calc(100% * var(--textSize, 1)); }
+[data-minimap=false] .room-map:not([hidden]),
+[data-hud=false] :is(.hotbar, .game-hud > :not(.current-objective)),
+[data-hud=false][data-objective=false] .game-hud,
+[data-objective=false] .current-objective,
+[data-hints=false] .interaction-prompt,
+[data-crosshair=false] .crosshair { display: none; }
+.game-hud { transform-origin: top left; scale: var(--hudSize, 1); max-width: min(23rem, calc(40vw / var(--hudSize, 1))); }
+.hotbar { transform: translateX(-50%) scale(var(--hudSize, 1)); transform-origin: bottom center; }
+.interaction-prompt { bottom: calc(7.5rem * max(1, var(--hudSize, 1))); }
+.crosshair { transform: translate(-50%, -50%) scale(var(--crosshairSize, 1)); }
+[data-reduced-motion=true] :is(.pad-menu[open], .settings-content, .slot, .pad-menu button, .menu-panel button) {
+  animation: none;
+  transition: none;
+}
+[data-contrast=true] :is(.game-hud,.clue-feedback,.interaction-prompt,.menu-panel,.pad-menu,.settings-sheet,.slot) {
+  color: #fff;
+  background: #090705;
+  border-color: #f1d6a4;
+}
+[data-contrast=true] :is(.menu-panel,.pad-menu) :is(button,p,small,label) { color: #fff; }
