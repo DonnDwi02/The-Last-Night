@@ -296,6 +296,7 @@ export class Game {
     }
 
     if (!this.scene.mansionModel || this.mainMenu) {
+      this.interactionPrompt.setAiming(false, false);
       if (this.mainMenu) {
         this.pad.poll();
         this.mainMenu.navigate(this.pad);
@@ -313,6 +314,7 @@ export class Game {
     const wasPaused = this.padMenu.open;
     this.updateController();
     if (wasPaused || this.padMenu.open) {
+      this.interactionPrompt.setAiming(false, false);
       this.currentDeltaTime = 0;
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
@@ -339,6 +341,7 @@ export class Game {
     if (this.scene.warn(this.currentDeltaTime, this.threat)) this.ambience.knock();
     this.updateAmbience();
     if (this.ended) {
+      this.interactionPrompt.setAiming(false, false);
       this.renderer.render(this.scene.instance, this.camera);
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
@@ -374,6 +377,7 @@ export class Game {
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
     const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
+    this.interactionPrompt.setAiming(!this.hiddenSpot && !this.keypad.isOpen, !!interactionTarget);
     this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.pad.active);
     if (this.controls.consumeInteractPressed()) {
       if (this.hiddenSpot) {

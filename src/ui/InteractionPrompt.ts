@@ -2,12 +2,22 @@ import type { InteractionTarget } from '../systems/Interaction';
 
 export class InteractionPrompt {
   private readonly element = document.createElement('div');
+  private readonly crosshair = document.createElement('div');
 
   constructor() {
     this.element.className = 'interaction-prompt';
     this.element.setAttribute('aria-live', 'polite');
     this.element.hidden = true;
-    document.body.append(this.element);
+    this.crosshair.className = 'crosshair';
+    this.crosshair.hidden = true;
+    this.crosshair.setAttribute('aria-hidden', 'true');
+    document.body.append(this.crosshair, this.element);
+  }
+
+  setAiming(visible: boolean, hasTarget: boolean): void {
+    this.crosshair.hidden = !visible;
+    const style = hasTarget ? 'crosshair on-target' : 'crosshair';
+    if (this.crosshair.className !== style) this.crosshair.className = style;
   }
 
   update(target: InteractionTarget | undefined, hiding = false, pad = false): void {
@@ -20,5 +30,6 @@ export class InteractionPrompt {
 
   dispose(): void {
     this.element.remove();
+    this.crosshair.remove();
   }
 }
