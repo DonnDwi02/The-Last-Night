@@ -36,3 +36,9 @@ Pada 389880d dengan perubahan partner lokal: npm run build lulus (peringatan bun
 GhostAI kini mengutamakan waypoint aman yang tidak terlihat saat restart jika ada posisi mata acuan dan kandidat terhalang. Kasus Child muncul dalam garis pandang di koridor penjara berhasil direproduksi dan dilindungi regresi. Prison.test.mjs juga membandingkan mesh visual sayap timur L2 dengan gerakan capsule dari empat arah. Sweep mandiri mendapatkan 196 pendekatan tanpa kebocoran; laporan MC belum dapat diklaim selesai tanpa lintasan yang mereproduksinya. Lihat [audit](AI_NAVIGATION_AUDIT.md). Tidak ada file mekanik yang diedit atau API baru untuk perbaikan ini.
 
 Verifikasi: npm run build lulus (advisory JS 767,22 kB), npm test 15/15 berkas lulus, termasuk 240 detik per musuh pada model aktual. Berikutnya: cocokkan titik laporan pemain dan pasang listener drop melalui pemilik Game sebelum playtest balancing.
+
+## B3 · Paket MP3 untuk review
+
+Di checkout mekanik/game tanpa pindah branch: 37 MP3 baru (16.374.208 byte) di public/assets/audio, lihat [kredit](../../public/assets/audio/AUDIO_CREDITS.md). Tiga lagu CC BY 4.0 dari Kevin MacLeod dan 34 sintesis orisinal. Tiga MP3 lama tetap utuh; eksplorasi memakai backsound lama. Tidak ada suara opening, cutscene akhir atau credits. FFmpeg mendekode 40 MP3 dan mendeteksi sinyal. Kualitas dengar, sambungan loop dan mixing belum diverifikasi. Belum ada wiring gameplay; berikutnya audisi dan integrasi audio B3 oleh partner dan pemilik Game.
+
+Penamaan B3: 37 MP3 baru mengikuti pola Backsound + nama situasi dan NamaEfek_SoundEffect.mp3. Variasi langkah memakai nomor 01–04. Subfolder dan tiga nama lama tetap. SHA-256 semua file baru identik sebelum/sesudah rename; gunakan tautan di AUDIO_CREDITS.md untuk integrasi.
