@@ -248,3 +248,30 @@ test('Controller View, RB, A, Y dan B berpindah panel tanpa mengaktifkan barang'
   assert.equal(game.stunCharges,3);
   assert.equal(game.flashlight.light.visible,false);
 });
+
+test('Efek hanya mengikuti pengambilan kunci, perubahan senter dan tembakan berhasil', t => {
+  const { game, take } = setup(t);
+  const sounds = () => [...game.ambience.effects.keys()];
+  take('Ivory Key');
+  take('Ivory Key');
+  take('Master Key');
+  assert.equal(sounds().length, 2);
+  for (const sound of sounds()) assert.match(sound.src, /KunciJatuh/);
+  take('Flashlight');
+  game.useItem('Flashlight');
+  game.useItem('Flashlight');
+  const [on, off] = sounds().slice(2);
+  assert.match(on.src, /SakelarListrik/);
+  assert.notEqual(on.playbackRate, off.playbackRate);
+  take('Stun Device');
+  game.useItem('Stun Device');
+  assert.equal(sounds().length, 4);
+  game.enemies.push({ stun: () => true });
+  game.useItem('Stun Device');
+  game.useItem('Stun Device');
+  assert.equal(sounds().length, 5);
+  assert.match(sounds().at(-1).src, /TembakanStun/);
+  game.enemies.pop();
+  game.ambience.setVolume(0);
+  assert.ok(sounds().every(sound => sound.volume === 0));
+});

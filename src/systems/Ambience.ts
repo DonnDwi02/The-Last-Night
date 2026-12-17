@@ -1,3 +1,7 @@
+const surfaces = { concrete: 'Beton', soil: 'Tanah', wood: 'Kayu', stairs: 'Tangga' };
+export type SoundArea = 'B1' | 'courtyard' | 'L1' | 'L2';
+export type Alert = 'calm' | 'search' | 'chase';
+
 // Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
   private readonly menu = '/assets/audio/music/Backsound%20Menu%20Utama.mp3';
@@ -5,7 +9,11 @@ export class Ambience {
   private readonly exploration = '/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
   private readonly music = new Audio(this.menu);
   private track = this.menu;
-  private explorationFailed = false;
+  private readonly tension = '/assets/audio/music/Backsound%20Ketegangan.mp3';
+  private readonly chase = '/assets/audio/music/Backsound%20Pengejaran.mp3';
+  private readonly wind = '/assets/audio/ambience/courtyard/AnginMalamHalaman_SoundEffect.mp3';
+  private readonly failed = new Set<string>();
+  private readonly positions = new Map<string, number>();
   private started = false;
   private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
   private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
@@ -14,12 +22,12 @@ export class Ambience {
   private level = 1;
   private readonly musicLevel = 0.28;
   private readonly doorLevel = 0.55;
-  private readonly playingDoors = new Set<HTMLAudioElement>();
+  private readonly effects = new Map<HTMLAudioElement, number>();
 
   setVolume(percent: number): void {
     this.level = Math.min(100, Math.max(0, percent)) / 100;
     this.music.volume = this.musicLevel * this.level;
-    for (const sound of this.playingDoors) sound.volume = this.doorLevel * this.level;
+    for (const [sound, gain] of this.effects) sound.volume = gain * this.level;
     if (this.output) this.output.gain.value = this.level;
   }
 
@@ -34,23 +42,31 @@ export class Ambience {
   }
 
   private playMusic(): void {
-    if (!this.music.paused) return;
+    if (!this.track || !this.music.paused) return;
     const track = this.track;
     void this.music.play().catch(error => {
       if (track !== this.track || error.name === 'AbortError' || error.name === 'NotAllowedError') return;
       console.warn('Musik gagal diputar:', track, error);
-      if (track === this.exploration) {
-        this.explorationFailed = true;
-        this.setArea(false);
-      }
+      this.failed.add(track);
+      if (this.started && track !== this.basement) this.switchTrack(this.basement);
     });
   }
 
-  private setArea(underground: boolean): void {
-    const next = underground || this.explorationFailed ? this.basement : this.exploration;
+  private setArea(area: SoundArea, alert: Alert = 'calm'): void {
+    const next = alert === 'chase' ? this.chase
+      : alert === 'search' || area === 'L2' ? this.tension
+      : area === 'courtyard' ? this.wind
+      : area === 'B1' ? this.basement : this.exploration;
+    this.switchTrack(this.failed.has(next) ? this.basement : next);
+  }
+
+  private switchTrack(next: string): void {
     if (next === this.track) return;
+    // Return to the prior passage instead of restarting after each pursuit.
+    if (this.track) this.positions.set(this.track, this.music.currentTime);
     this.music.pause();
     this.music.src = this.track = next;
+    this.music.currentTime = this.positions.get(next) ?? 0;
     this.playMusic();
   }
 
@@ -59,9 +75,11 @@ export class Ambience {
     if (this.started && this.context?.state !== 'running') this.resumeContext();
   };
 
-  start(underground: boolean): void {
+  start(area: SoundArea): void {
+    // Cancel pending menu playback too, even if the area track cannot start.
+    if (!this.started) this.releaseMusic();
     this.started = true;
-    this.setArea(underground);
+    this.setArea(area);
     this.resumeContext();
   }
 
@@ -102,35 +120,50 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
-  playDoor(open: boolean): void {
+  private effect(path: string, gain: number, rate = 1): void {
     if (document.hidden) return;
-    const sound = new Audio(open ? this.doorOpen : this.doorClose);
-    sound.volume = this.doorLevel * this.level;
-    this.playingDoors.add(sound);
-    const release = () => { this.playingDoors.delete(sound); };
+    const sound = new Audio(path);
+    sound.volume = gain * this.level;
+    sound.playbackRate = rate;
+    sound.preservesPitch = false;
+    this.effects.set(sound, gain);
+    const release = () => { this.effects.delete(sound); };
     sound.addEventListener('ended', release, { once: true });
     sound.addEventListener('error', release, { once: true });
     void sound.play().catch(release);
   }
 
-  private stride = 0;
+  playDoor(open: boolean): void {
+    this.effect(open ? this.doorOpen : this.doorClose, this.doorLevel);
+  }
 
-  step(distance: number, quiet: boolean, threat: number): void {
+  pickupKey(): void {
+    this.effect('/assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', 0.72, 1.23);
+  }
+
+  flashlight(on: boolean): void {
+    this.effect('/assets/audio/interactions/electricity/SakelarListrik_SoundEffect.mp3', 0.68, on ? 1.45 : 1.06);
+  }
+
+  stun(): void {
+    this.effect('/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3', 0.6);
+  }
+
+  private stride = 0;
+  private variant = 0;
+
+  step(distance: number, quiet: boolean, sprint: boolean, surface: keyof typeof surfaces): void {
+    if (distance <= 0 || !Number.isFinite(distance) || document.hidden) return;
+    const length = quiet ? 0.85 : surface === 'stairs' ? 0.95 : sprint ? 1.55 : 1.28;
     this.stride += distance;
-    const ctx = this.context;
-    if (this.stride < (quiet ? 0.85 : 1.35) || !ctx || ctx.state !== 'running' || document.hidden) return;
-    this.stride = 0;
-    const t = ctx.currentTime;
-    const tone = ctx.createOscillator(), gain = ctx.createGain();
-    tone.type = 'triangle';
-    tone.frequency.setValueAtTime(125 + Math.random()*25,t);
-    tone.frequency.exponentialRampToValueAtTime(39,t+0.12);
-    gain.gain.setValueAtTime(0.001,t);
-    gain.gain.linearRampToValueAtTime(quiet ? 0.018 : 0.066 + threat*0.03,t+0.009);
-    gain.gain.exponentialRampToValueAtTime(0.001,t+0.19);
-    tone.connect(gain).connect(this.output!);
-    tone.start(t);
-    tone.stop(t+0.2);
+    if (this.stride < length) return;
+    this.stride %= length;
+    // Alternate feet, choosing one of two takes per foot.
+    this.variant = (this.variant + (Math.random() < 0.5 ? 1 : 3)) % 4;
+    const name = surfaces[surface] + '0' + (this.variant + 1);
+    const gain = quiet ? 0.16 : sprint ? 0.62 : 0.43;
+    this.effect('/assets/audio/player/footsteps/' + surface + '/LangkahPemain' + name + '_SoundEffect.mp3',
+      gain * (0.9 + Math.random() * 0.1), (sprint && !quiet ? 1.06 : 0.96) + Math.random() * 0.08);
   }
 
   knock(): void {
@@ -170,10 +203,10 @@ export class Ambience {
     }
   }
 
-  update(underground: boolean, silent: boolean, proximity = 0): void {
-    if (this.started && !silent) this.setArea(underground);
+  update(area: SoundArea, silent: boolean, proximity = 0, alert: Alert = 'calm'): void {
+    if (this.started && !silent) this.setArea(area, alert);
     const threat = Math.round(proximity * 20) / 20;
-    const next = silent ? 0 : (underground ? 0.078 : 0.042) + threat * 0.055;
+    const next = silent ? 0 : (area === 'B1' ? 0.078 : 0.042) + threat * 0.055;
     if (!this.context || !this.volume || this.target === next) return;
     this.target = next;
     this.pulse?.frequency.setTargetAtTime(0.093 + 1.7 * threat, this.context.currentTime, 0.24);
@@ -181,12 +214,16 @@ export class Ambience {
   }
 
   dispose(): void {
-    for (const sound of this.playingDoors) sound.pause();
-    this.playingDoors.clear();
+    for (const sound of this.effects.keys()) sound.pause();
+    this.effects.clear();
+    this.releaseMusic();
+    void this.context?.close();
+  }
+
+  private releaseMusic(): void {
     this.music.pause();
     this.track = '';
     this.music.removeAttribute('src');
     this.music.load();
-    void this.context?.close();
   }
 }

@@ -20,19 +20,19 @@ test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu beriku
   assert.equal(audio.music.paused, false);
   assert.equal(audio.music.volume, 0.14);
   audio.playDoor(true);
-  const [open] = audio.playingDoors;
+  const [open] = audio.effects.keys();
   assert.match(open.src, /MembukaPintu/);
   assert.equal(open.volume, 0.275);
   audio.setVolume(0);
   assert.equal(open.volume, 0);
   assert.equal(audio.music.volume, 0);
   audio.playDoor(false);
-  const close = [...audio.playingDoors].at(-1);
+  const close = [...audio.effects.keys()].at(-1);
   assert.match(close.src, /MenutupPintu/);
   assert.equal(close.volume, 0);
   open.dispatchEvent(new Event('ended'));
   audio.setVolume(100);
-  assert.equal(audio.playingDoors.size, 1);
+  assert.equal(audio.effects.size, 1);
   assert.equal(close.volume, 0.55);
   assert.equal(audio.music.volume, 0.28);
   game.stop();
@@ -53,10 +53,19 @@ test("Musik menu, B1, eksplorasi dan pemulihan setelah autoplay ditolak", async 
   music.play = play;
   window.dispatchEvent(new Event("keydown"));
   assert.equal(music.paused, false);
+  music.currentTime = 12;
+  const released = [];
+  music.load = () => released.push([music.paused, audio.track]);
   game.camera.position.y = -2.85;
   game.mainMenu.buttons[0].click();
+  assert.deepEqual(released, [[true, '']]);
+  assert.equal(music.currentTime, 0);
+  assert.ok(!audio.positions.has(audio.menu));
+  music.pause();
+  window.dispatchEvent(new Event('click'));
+  assert.equal(music.paused, false);
   assert.match(music.src, /Penjara%20B1/);
-  audio.update(false, false);
+  audio.update('L1', false);
   assert.match(music.src, /The%20Last%20Night.mp3/);
   const data = readFileSync(new URL(`../public${music.src}`, import.meta.url));
   assert.notEqual(data.toString("ascii", 4, 8), "ftyp", "Jangan menyajikan MP4 sebagai MP3");
@@ -300,6 +309,8 @@ test('Lanjutkan memulihkan checkpoint, kunci dan waktu tunggu tanpa menimpa simp
   press('Enter');
   assert.equal(game.mainMenu, undefined);
   assert.equal(game.camera.position.y, 6.39);
+  assert.match(game.ambience.music.src, /Ketegangan/);
+  assert.ok(!game.ambience.positions.has(game.ambience.menu));
   assert.ok(game.keys.has('Basement Key'));
   assert.equal(game.stunCooldown, 3.5);
   assert.equal(game.lives, 2);
@@ -609,4 +620,31 @@ test('Transisi lemari tidak melewati panel dan batal saat kembali ke checkpoint'
   game.advanceHideMotion(0.3);
   assert.ok(game.camera.position.equals(game.checkpoint));
   assert.equal(game.renderer.instance.domElement.style.filter, '');
+});
+
+test('Langkah bervariasi sesuai permukaan dan kecepatan; pengejaran mengalahkan musik lokasi', t => {
+  const game = menuSession(t);
+  const audio = game.ambience;
+  audio.start('B1');
+  audio.music.currentTime = 17;
+  for (const [surface, material] of Object.entries({ concrete: 'Beton', stairs: 'Tangga', soil: 'Tanah', wood: 'Kayu' })) {
+    audio.step(1.6, false, true, surface);
+    audio.step(1.6, true, false, surface);
+    const [run, creep] = [...audio.effects.keys()].slice(-2);
+    assert.ok(run.src.includes(material) && creep.src.includes(material));
+    assert.notEqual(run.src, creep.src);
+    assert.ok(run.volume > creep.volume);
+    assert.ok(readFileSync(new URL('../public' + run.src, import.meta.url)).length > 0);
+  }
+  audio.update('courtyard', false);
+  assert.match(audio.music.src, /AnginMalam/);
+  audio.update('L2', false);
+  assert.match(audio.music.src, /Ketegangan/);
+  audio.update('L1', false, 0.5, 'search');
+  assert.match(audio.music.src, /Ketegangan/);
+  audio.update('B1', false, 1, 'chase');
+  assert.match(audio.music.src, /Pengejaran/);
+  audio.update('B1', false);
+  assert.equal(audio.music.currentTime, 17);
+  game.stop();
 });

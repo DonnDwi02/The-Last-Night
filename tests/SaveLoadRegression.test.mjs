@@ -33,6 +33,7 @@ function session() {
   };
   const game = Object.assign(Object.create(Game.prototype), {
     events: new GameplayEvents(),
+    ambience: { pickupKey: noop },
     padMenu: { open: false },
     hud: {},
     settings: { difficulty: 'normal', sensitivity: 100, volume: 100 },

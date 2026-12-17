@@ -13,6 +13,7 @@ const MAX_FALL_SNAP = 0.9;
 const STAIR_STEP_PROBE_DISTANCE = 0.38;
 
 export class Player {
+  onStairs = false;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: Controls;
   private readonly collision: CollisionSystem;
@@ -150,6 +151,7 @@ export class Player {
   }
 
   resetMotion(): void {
+    this.onStairs = false;
     this.verticalVelocity = 0;
     this.previousCrouching = false;
   }
@@ -204,6 +206,7 @@ export class Player {
       }
     }
 
+    this.onStairs = !!floorHit && /stair|entrance step/i.test(floorHit.object.name);
     if (floorHit) {
       this.camera.position.y = floorHit.point.y + eyeHeight;
       this.verticalVelocity = 0;

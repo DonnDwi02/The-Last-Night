@@ -1,6 +1,18 @@
 # AI Project Handoff
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
+
+## Musik khusus menu · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts memproses pilihan menu sebelum mencoba audio pada input. src/systems/Ambience.ts membatalkan pemutaran menu tertunda dan melepas sumber tanpa menyimpan posisinya sebelum memulai musik area. Fallback B1 hanya untuk gameplay.
+- tests/GameplayPause.test.mjs 26/26 lulus, termasuk Mulai Baru, percobaan ulang klik dan Lanjutkan L2. Build lulus (advisory 785,66 kB), git diff --check bersih. Transisi di speaker fisik UNKNOWN; berikutnya dengarkan perpindahan menu ke B1 dan simpanan L2. Tanpa commit.
+
+## Efek interaksi, langkah dan musik adaptif · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts, src/game/Player.ts dan src/systems/Ambience.ts: bunyi kunci biasa dan Master Key, sakelar senter dua nada, tembakan saat daya stun terpakai. Tambah public/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3 orisinal dan perbarui AUDIO_CREDITS.md.
+- Empat variasi per permukaan, tangga mengikuti pijakan raycast; beton B1, tanah halaman dan kayu mansion berdasarkan zona. B1 memakai musik penjara, halaman angin, L1 eksplorasi, L2 dan pencarian dekat memakai Ketegangan. Pengejaran diprioritaskan, lalu trek sebelumnya dilanjutkan. AI dan aturan stun tidak berubah.
+- Tes GameplayPause, MechanicsInventory dan SaveLoadRegression diperbarui. npm test 20/20 berkas lulus, build lulus (advisory 785,56 kB). Browser melalui Ambience: 19 sampel terdekode dengan sinyal, kunci, dua klik senter, stun dan langkah beton selesai diputar dengan simulasi tab terlihat. Transisi halaman → tegang → kejar → halaman melanjutkan posisi. Keseimbangan speaker UNKNOWN; berikutnya dengarkan saat menyusuri tangga dan dikejar di desktop. Tanpa commit.
+
 ## Pemulihan audio · 17 Desember 2026
 
 - DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. Browser menolak AAC/MP4 DASH berlabel MP3 bahkan setelah ekstensi M4A. Konversi rekaman eksplorasi ke MP3 asli di public/assets/audio/Backsound Game The Last Night.mp3, catat di AUDIO_CREDITS.md. Sumber lama tetap di riwayat Git.
