@@ -1,10 +1,91 @@
 # AI Project Handoff
 
+## Patroli dan persembunyian · 18 Desember 2026
+
+- Di branch Develop, src/core/Game.ts mengirim kejadian saat MC berpindah ke dalam tempat sembunyi. src/systems/GhostAI.ts memeriksa arah pandang, jarak dan halangan. Bila terlihat, penjaga mendekat ke depan lemari, menghadap lemari dan menoleh dengan tulang kepala selama sekitar tiga detik. Bila tidak terlihat, penjaga hanya punya ingatan lokasi terakhir. MC yang terlihat kembali langsung dikejar.
+- Husband bergantian menempuh rute halaman dan menyisir sayap L1/L2. Pintu terbuka yang terlihat diperiksa sekali sampai tertutup kembali atau sesi penjaga diatur ulang. Suara pintu tetap ditangani lewat hearDoor. Child tetap menjaga B1. src/systems/GuardPath.ts mempertahankan pencarian saat target bergerak, memeriksa langkah awal di sudut furnitur dan memakai sisa jarak gerak antar titik.
+- tests/GuardNavigation.test.mjs dan tests/MechanicsExploration.test.mjs mencakup target bergerak, dua skenario lemari dan keluar lagi, respons pintu, sudut kamar tamu L1, serta 600 detik simulasi GLB dengan pintu ruangan terbuka. Kedua sayap di kedua lantai dan halaman terjangkau. Uji tambahan Child di sel B1 dengan pintu sel terbuka menunjukkan kembali patroli pada 15,2 detik.
+- npm.cmd run build lulus dengan peringatan ukuran bundel. npm.cmd test lulus 147/147. Belum ada penilaian visual di browser atau jaminan untuk setiap kombinasi pintu yang berubah saat pengejaran. Berikutnya periksa transisi jalan ke diam dari POV lemari dan uji tutup pintu saat dikejar. Perubahan lokal .gitignore yang sudah ada dibiarkan.
+
+- Branch kerja Prompt 2–3: Develop yang sudah ada, basis origin/Develop 11eccea (tree identik dengan 0d92de7; patch lokal c6333ac sudah ada di upstream menurut git cherry). Pemeriksaan 24 berkas termasuk screenshot lulus `git diff --cached --check`. Berikutnya cek pencahayaan laci pada build Develop.
+
+## Collision dan wadah pencarian · 18 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md tidak diketahui (tidak ada); acuan docs/ai/DEVELOPMENT_STATUS.md. MansionModelLoader.ts menambah penghalang kontinu di sekat timur L1/L2 di luar ambang dan sisi tangga teras. MansionAccess.ts membersihkan ranjang/toilet bawaan sel gudang; Exploration.ts tidak lagi memindahkan peti. Alat kejut ada di laci gudang B1 (2, −4.5, 4.78).
+- Game.ts, Collision.ts, SearchFurniture.ts dan GameSave.ts: collider mengikuti panel, barang terlihat setelah terbuka penuh, save v1 menyimpan tujuan buka/tutup berdasarkan ID item; save lama tanpa daftar dimuat tertutup. Muat menyelesaikan gerakan ke posisi tujuan, bukan menyambung frame animasi.
+- Verifikasi: build lulus (peringatan ukuran bundle), npm test 23/23 berkas lulus. Prison.test.mjs juga dijalankan ulang untuk gerak lurus/serong, jalan/lari/merunduk dua sisi dan lantai. MechanicsTraversal.test.mjs menelusuri sel hingga gerbang, sembunyi dan Save/Load. MechanicsExploration.test.mjs memeriksa enam wadah; uji pintu tambahan lulus, celah sapuan 1,51 m. [Screenshot POV dan inventaris](pov/README.md).
+- Batas: pengujian gerak memakai simulasi Player pada GLB, screenshot memakai lampu inspeksi. Belum diuji manual di produksi. Berikutnya cek keterbacaan pegangan laci dalam pencahayaan normal di perangkat pemain.
+
+## Merge startup ke main · 18 Desember 2026
+
+- GitHub mengonfirmasi PR #61 MERGED di main (5ae5e46). Setelah fetch, git merge-base --is-ancestor memastikan 8ca4ea1 masuk origin/main. Hanya src/core/Game.ts, src/core/Renderer.ts, src/main.ts, src/style.css dan handoff berubah dari b427cd3; aset dan tes tetap utuh.
+- Build dan 145/145 tes lokal lulus, kedua cek Vercel PR sukses. Berikutnya: verifikasi tombol Coba Lagi di browser produksi; belum diuji setelah merge.
+
+## Stabilitas startup dan status loading · 18 Desember 2026
+
+- Startup renderer sekarang menangkap kegagalan `THREE.WebGLRenderer` sebagai `WebGLInitializationError`; halaman menampilkan pesan khusus WebGL dan tombol **Coba Lagi**. Error persiapan lainnya memiliki pesan umum. Tombol hanya me-reload halaman dan tidak menghapus/menulis save.
+- Loading mulai dengan **Memuat mansion…**. Setelah `Scene.modelReady` sukses, status menjadi **Menyiapkan permainan…**; dua animation frame memberi browser kesempatan merender tahap ini sebelum setup gameplay. Overlay baru dilepas setelah `openMainMenu()` membuat dialog menu. Jika mansion gagal dibaca/dimuat, overlay menampilkan penyebab file mansion dan **Coba Lagi**.
+- Berubah: `src/core/Renderer.ts`, `src/core/Game.ts`, `src/main.ts`, `src/style.css`, dan handoff ini. Keputusan: tidak memakai progres/persentase sintetis; load model hanya dianggap selesai dari Promise loader, setup selesai setelah menu dibuka.
+- Verifikasi: `npm test` lulus 23/23; `npm run build` lulus (Vite advisory JS 808,42 kB >500 kB). Browser lokal normal mencapai dialog Menu Utama tanpa overlay. Simulasi WebGL unavailable menampilkan pesan khusus, Coba Lagi memuat ulang, sentinel save localStorage tetap ada. Request GLB mansion yang diblokir menampilkan pesan file mansion dan retry, sentinel save tetap ada. Delay 3 detik pada GLB menunjukkan tahap Memuat mansion, kemudian observer menangkap Menyiapkan permainan; menu sudah siap dan overlay terhapus. Marker merge di handoff dibersihkan; belum ada marker konflik aktif yang tersisa.
+- Berikutnya: uji silang pada perangkat/browser nyata tanpa WebGL dan koneksi jaringan lambat yang sesungguhnya; simulasi browser lokal di atas memvalidasi jalur UI, bukan variasi driver/performa perangkat.
+
+## Audit collision GLB · 18 Desember 2026
+
+- Audit pada model GLB menemukan pemain bisa menembus anak tangga di bawah tangga ketika berlari dari L1 (sekitar X 1,8, Z −2,85, Y 1,269 menuju barat). `src/world/MansionModelLoader.ts` menambahkan panel kayu miring solid di bawah jalur itu; jalur naik-turun dan ruang merunduk tetap dipertahankan.
+- Catatan audit melaporkan `tests/MechanicsExploration.test.mjs` memakai Player produksi dan geometri GLB untuk memeriksa jalan, lari, merunduk, gerak serong, sekat timur/teras, pintu sasaran dalam keadaan tertutup/terbuka, lantai dan batas halaman. Hasil yang dicatat: sekat/teras menahan pemain pada sampel, tidak ditambah penghalang di pintu atau tangga, dan pemindaian batas halaman mencakup 1.352 posisi awal bebas pada dua tinggi kapsul tanpa tembus saat gerbang tertutup.
+- Catatan verifikasi yang dibawa dari sisi merge: build lulus dengan advisory bundel 806,28 kB dan 145 tes lulus, termasuk perjalanan B1 sampai gerbang. Uji browser langsung belum dilakukan. Angka ini dipertahankan sebagai hasil audit terdokumentasi, bukan hasil pengulangan dalam penyelesaian konflik ini.
+- Berikutnya: cek sambungan panel di bawah tangga secara visual dan ulangi sudut yang dilaporkan pada perangkat pemain. Perubahan collision lokal di `MansionModelLoader.ts` dipertahankan.
+
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
 ## Audit hambatan permainan · 18 Desember 2026
 
 Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
+## Reaksi vokal ketika melihat MC
+
+- Ganti kedua MP3 Spotted instrumental dengan olahan rekaman vokal Female Scream Horror (NeoPhyTe, domain publik, SoundBible #1627). Child pendek dengan aksen patah, Husband diturunkan nadanya dan disaring. File Catch dan kode tidak diubah. Format MP3 dan tes GameplayPause lulus; uji dengar di game masih pending.
+
+## Motif saat MC terlihat
+
+- Kedua MP3 Spotted kini memakai motif instrumental orisinal tanpa napas/desis: denting logam fals Child (1,24 dtk) dan dawai rendah disonan Husband (1,38 dtk). Path, pemicu dan jumpscare tetap. Format MP3 dan tes GameplayPause lulus; keseimbangan dengan musik kejar belum diuji dengar.
+
+## Reaksi deteksi kedua penjaga
+
+- Kedua MP3 Spotted diganti sintesis orisinal: tarikan napas tajam Child (1,12 dtk) dan desis dengan getaran tenggorokan Husband (1,35 dtk). Path, stereo, kode deteksi dan MP3 Catch tidak berubah. Format MP3 terverifikasi, GameplayPause lulus. Berikutnya dengarkan bersama musik pengejaran di dalam game.
+
+## Child melihat MC: cekikikan berbisik
+
+- Ganti hanya ChildSlendrina_Spotted_SoundEffect.mp3 dengan dua ketukan vokal sintetis berembus dan gema pendek (1 detik). Path dan pemicu tetap. Format MP3 terverifikasi dan GameplayPause lulus; uji dengar bersama musik pengejaran masih pending.
+
+## MP3 reaksi terpisah
+
+- Ambience memakai dua MP3 sintetis orisinal Spotted khusus deteksi visual, dengan arah stereo. Kedua MP3 Catch tetap khusus tangkapan. Format kedua aset, build dan GameplayPause lulus; berikutnya cek keseimbangan suara di browser.
+
+## Reaksi melihat MC
+
+- Game.ts menghitung arah stereo musuh relatif terhadap kamera; Ambience.ts membentuk seruan vokal sintetis pendek bernada tinggi untuk Child dan rendah untuk Husband ketika melihat MC. Pemicu deteksi dan MP3 tangkapan tetap. Build dan tes GameplayPause lulus; karakter suara dan arah stereo belum diuji dengar langsung.
+
+## Peringatan visual musuh
+
+- Game.ts memicu efek Web Audio di Ambience.ts sekali saat masuk CHASE karena melihat pemain. Child melengking naik, Husband menggeram rendah. Tangkapan langsung memprioritaskan MP3 jumpscare. Build diuji; keseimbangan dengan musik kejar masih perlu didengarkan di browser.
+
+## Child — penggantian dengan vokal
+
+- MP3 tangkapan Child sekarang memakai [Female Scream Horror, NeoPhyTe (domain publik)](https://soundbible.com/1627-Female-Scream-Horror.html), dipotong menjadi 0,93 detik dengan lapisan vokal rendah tertunda. Husband dan kode tetap. Format MP3 dan tes GameplayPause lulus; berikutnya nilai kesan suara saat dimainkan.
+
+## Revisi kedua suara Child
+
+- Ganti MP3 tangkapan Child saja: sintesis 0,94 detik dengan benturan bass, jeritan bergeser turun dan lapisan parau. Path, volume game dan Husband tetap. Format MP3 terverifikasi dan tes GameplayPause lulus; kesan saat dimainkan belum diuji langsung.
+
+## Revisi jumpscare Child
+
+- Rekaman Child dari Pixabay pada catatan sebelumnya diganti dengan sintesis orisinal 0,88 detik (hentakan dan lengking). Path MP3 tetap; Husband dan kode tidak berubah. Format MP3 44,1 kHz diperiksa dengan `file`; tes GameplayPause lulus. Berikutnya dengarkan sinkronisasi saat tertangkap di browser, belum diuji langsung.
+
+## Sound tangkapan enemy · 18 Desember 2026
+
+- Menambahkan dua MP3 tanpa mengubah kode di folder audio yang sudah ada: `public/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3` memakai **062740_Creepy Ghost Scream** dari freesound_community/Pixabay (7 detik, Pixabay Content License), dan `public/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3` memakai **Monster Growl** dari DRAGON-STUDIO/Pixabay (2 detik, Pixabay Content License; penggunaan komersial/pribadi dinyatakan bebas oleh kreator).
+- [Ambience.ts](../../src/systems/Ambience.ts) kini memiliki `enemyCaught(modelKind)` untuk memilih file sesuai enemy. [Game.ts](../../src/core/Game.ts) memanggilnya saat animasi tangkapan dimulai; [GhostAI.ts](../../src/systems/GhostAI.ts) tidak diubah. Tes [GameplayPause.test.mjs](../../tests/GameplayPause.test.mjs) memeriksa kedua path dan lifecycle efek.
+- Verifikasi: unduhan dikenali sebagai MPEG Layer III/MP3; diagnostics tiga file tidak menemukan error; `node --test tests/GameplayPause.test.mjs` lulus; `npm test` lulus 23/23; `npm run build` lulus dengan advisory ukuran bundle yang sudah ada; dan `git diff --check` lulus. Browser/audio speaker fisik belum diuji. Lisensi sumber dicatat dari halaman Pixabay; atribusi distribusi tetap disarankan.
 
 ## Penangkapan dan pencarian kunci · 17 Desember 2026
 

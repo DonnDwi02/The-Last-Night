@@ -30,4 +30,20 @@ test('a moving goal cannot trigger a full grid search every frame', async t => {
   nav.sample = (_,x,z) => new Vector3(x,0,z);
   for (let frame=0;frame<100;frame++) nav.advance(at,goal,0.05,1/60);
   assert.ok(at.distanceTo(goal)<0.01);
+  // A moving player behind a partition with an opening at the far end.
+  nav.reset();
+  nav.sample = (_, x, z) => Math.abs(x) < .2 && z < 2.2 ? undefined : new Vector3(x,0,z);
+  at.set(-1,0,0);
+  let crossed = false;
+  for (let frame=0;frame<180;frame++) {
+    goal.set(1,0,Math.min(1.5,frame*.05));
+    const previous = at.clone();
+    nav.advance(at,goal,.09,1/30);
+    assert.ok(at.distanceTo(previous)<=.090001);
+    if (Math.abs(at.x)<.2) {
+      assert.ok(at.z>=2.2);
+      crossed = true;
+    }
+  }
+  assert.ok(crossed && at.distanceTo(goal)<.01);
 });

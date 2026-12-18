@@ -130,6 +130,24 @@ export function clearBathroom(mesh: THREE.Mesh): void {
   mesh.geometry.computeBoundingSphere();
 }
 
+// The B1 storage bay reuses a prison cell. Remove only its baked bed and
+// sanitary fixtures; shared material primitives also contain neighbouring cells.
+export function clearStorageFixtures(mesh: THREE.Mesh): void {
+  if (Array.isArray(mesh.material) ||
+      !/^(iron|cloth|rust|TLN \| (Blackened steel|Antique brass|Burlap|Enamel|Coal))$/.test(mesh.material.name)) return;
+  const { index, attributes: { position } } = mesh.geometry;
+  const keep: number[] = [];
+  const count = index?.count ?? position.count;
+  const inside = (i: number) => position.getX(i) > .15 && position.getX(i) < 2.7 &&
+    position.getZ(i) > 3 && position.getZ(i) < 5.1 &&
+    position.getY(i) >= -4.52 && position.getY(i) < -3.4;
+  for (let i = 0; i < count; i += 3) {
+    const a = index?.getX(i) ?? i, b = index?.getX(i+1) ?? i+1, c = index?.getX(i+2) ?? i+2;
+    if (!inside(a) || !inside(b) || !inside(c)) keep.push(a,b,c);
+  }
+  if (keep.length !== count) mesh.geometry.setIndex(keep);
+}
+
 export function addPickup(root: THREE.Group, name: 'Flashlight' | 'Stun Device', z: number): void {
   const item = new THREE.Group();
   item.name = name;

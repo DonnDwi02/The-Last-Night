@@ -6,10 +6,6 @@ export const relayOrder = [2, 3, 1] as const;
 // item nodes so pickup, drop, hand models and v1 save IDs all refer to one item.
 export function prepareExploration(root: THREE.Object3D): THREE.Mesh[] {
   if (!root.userData.authoredMansion) return [];
-  for (const name of ['Stun Device', 'Stun Device crate']) {
-    const part = root.getObjectByName(name)!;
-    part.position.set(2, part.position.y, 3.25);
-  }
 
   // Three mechanical contacts on the lounge side of the shared wall.
   const plate = new THREE.Mesh(new THREE.BoxGeometry(.08, .55, 1.22),

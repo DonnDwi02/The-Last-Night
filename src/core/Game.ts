@@ -55,6 +55,24 @@ function dropHeight(name: string): number {
   return name === 'Master Key' ? 0.018 : name === 'Fuse' ? 0.059 : 0.082;
 }
 
+function showStartupRetry(preview: HTMLDivElement, heading: string, explanation: string): void {
+  preview.classList.add('mansion-preview-error');
+  preview.setAttribute('role', 'alert');
+  const panel = document.createElement('section');
+  panel.className = 'startup-error-panel';
+  const title = document.createElement('h1');
+  title.textContent = heading;
+  const detail = document.createElement('p');
+  detail.textContent = explanation;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Coba Lagi';
+  retry.addEventListener('click', () => window.location.reload());
+  panel.append(title, detail, retry);
+  preview.replaceChildren(panel);
+  retry.focus();
+}
+
 // Both archive entrances require this key from outside.
 function locksKeyInsideArchive(name: string, point: Vector3Save): boolean {
   return name === 'Master Key' && point.x > 13 && point.y > 4.5 && point.z > -1;
@@ -176,7 +194,7 @@ export class Game {
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
-    preview.textContent = 'The Last Night • Memasuki rumah…';
+    preview.textContent = 'Memuat mansion…';
     container.append(preview);
     this.scene = new Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -235,13 +253,16 @@ export class Game {
         }
       },
     );
-    void this.scene.modelReady.then((loaded) => {
+    void this.scene.modelReady.then(async (loaded) => {
       if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
-        preview.textContent = 'Rumah gagal dimuat. Muat ulang halaman untuk mencoba lagi.';
+        showStartupRetry(preview, 'File mansion gagal dimuat', 'Periksa koneksi atau file permainan, lalu coba muat ulang. Data simpanan tidak dihapus.');
         return;
       }
-      preview.remove();
+      preview.textContent = 'Menyiapkan permainan…';
+      // Let the browser paint this real phase before synchronous gameplay setup.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (!this.running) return;
       const walkableSurfaces = this.scene.mansionModel.userData.walkableSurfaces as
         | THREE.Mesh[]
         | undefined;
@@ -302,6 +323,7 @@ export class Game {
       this.updateFloorIndicator();
       this.updateHud();
       this.openMainMenu();
+      preview.remove();
     });
   }
 
@@ -518,6 +540,10 @@ export class Game {
           this.controls.crouching,
           this.hiddenSpot !== undefined,
         );
+        if (result.alerted && enemy.currentState === 'CHASE' && !result.caught) {
+          const offset = this.camera.worldToLocal(enemy.root.getWorldPosition(new THREE.Vector3()));
+          this.ambience.enemySpotted(enemy.modelKind, offset.x / (Math.hypot(offset.x, offset.z) || 1));
+        }
         if (result.alerted && enemy.currentState === 'INVESTIGATE') {
           this.showMessage('Suara Terdengar', `${enemy.modelKind === 'child' ? 'Child Slendrina' : 'Slendrinas Husband'} menyelidiki langkah kakimu.`);
         }
@@ -570,7 +596,7 @@ export class Game {
       if (!this.inventory.has('Stun Device')) {
         const dropped = this.scene.mansionModel?.getObjectByName('Stun Device')?.userData.dropped;
         this.showMessage('Alat Kejut', dropped ? 'Ambil kembali alat kejut yang kamu jatuhkan.' :
-          'Di tengah lorong B1, periksa gudang di sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
+          'Di tengah lorong B1, buka laci meja di gudang sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
       } else if (this.stunCooldown > 0) {
         this.showMessage('Alat Kejut Mendingin', `${Math.ceil(this.stunCooldown)} detik lagi hingga siap.`);
       } else if (this.stunCharges > 0) {
@@ -804,6 +830,8 @@ export class Game {
     for (const unit of this.scene.mansionModel?.children ?? []) {
       if (!(unit instanceof SearchFurniture)) continue;
       this.furniture.push(unit);
+      unit.onPanelMoved = panel => this.collision.syncFurniturePanel(panel);
+      unit.updateMotion(0, false);
       this.interaction.register({
         object: unit,
         canInteract: () => unit.facesPlayer(this.camera.position),
@@ -1081,6 +1109,15 @@ export class Game {
   private advanceHideMotion(deltaTime: number): void {
     const motion = this.hideMotion;
     if (!motion) return;
+    // Only the last visible instant can identify which hiding place was used.
+    if (motion.entering && motion.elapsed < 0.16 && motion.elapsed + deltaTime >= 0.16 &&
+        this.hiddenSpot && this.safeRespawnTime <= 0) {
+      const exit = this.safeHideExit(this.hiddenSpot);
+      if (exit) {
+        const center = this.hiddenSpot.getWorldPosition(new THREE.Vector3());
+        for (const enemy of this.enemies) enemy.witnessHide(motion.from, this.player.crouching, exit, center);
+      }
+    }
     motion.elapsed = Math.min(0.32, motion.elapsed + deltaTime);
     const linear = motion.elapsed / 0.32;
     const t = linear * linear * (3 - 2 * linear);
@@ -1563,6 +1600,7 @@ export class Game {
     const doorMotions = Array.from(this.opening ?? [], ([door, motion]) => ({
       name: door.name, time: motion.time, open: motion.open,
     }));
+    const openFurniture = this.furniture?.filter(unit => unit.open).map(unit => unit.key.name);
     const savedAt = Date.now();
     const progress = this.puzzle.exportProgress(savedAt);
     const stunDevice = this.scene.mansionModel?.getObjectByName('Stun Device');
@@ -1574,6 +1612,7 @@ export class Game {
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
+      ...(openFurniture?.length ? { openFurniture } : {}),
       ...(this.relay?.length ? { relayStep: this.relayStep } : {}),
       ...(this.foundDocuments?.size ? { documents: [...this.foundDocuments] } : {}),
       ...(this.flashlight.light?.visible ? { flashlightOn: true } : {}),
@@ -1751,7 +1790,13 @@ export class Game {
         item.userData.dropped = true;
       }
     }
-    for (const unit of this.furniture) unit.reset();
+    for (const unit of this.furniture) {
+      unit.reset();
+      if (data.openFurniture?.includes(unit.key.name)) {
+        unit.open = true;
+        unit.updateMotion(.4, this.keys.has(unit.key.name as RingKey) || this.inventory.has(unit.key.name));
+      }
+    }
     this.checkpoint.copy(safe);
     this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
     this.camera.position.copy(
@@ -1807,6 +1852,7 @@ export class Game {
   }
 
   private beginCapture(enemy: GhostAI): void {
+    this.ambience.enemyCaught(enemy.modelKind);
     const face = enemy.root.getWorldPosition(new THREE.Vector3());
     enemy.root.rotation.y = Math.atan2(this.camera.position.x - face.x, this.camera.position.z - face.z);
     face.y += enemy.modelKind === 'child' ? .62 : 1.72;
