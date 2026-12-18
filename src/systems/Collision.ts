@@ -26,6 +26,7 @@ export class CollisionSystem {
   private readonly useGreyboxLayout: boolean;
   private modelRoot: THREE.Object3D | undefined;
   private modelOctree: Octree | undefined;
+  private readonly solidBoxes: THREE.Mesh[] = [];
   private readonly doorCollisionTrees = new Map<THREE.Object3D, DoorCollisionTree>();
   private readonly modelLayerSet = new THREE.Layers();
   private readonly playerCapsule = new Capsule();
@@ -139,6 +140,18 @@ export class CollisionSystem {
     return true;
   }
 
+  // A capsule fully enclosed in a thick box need not intersect any triangle.
+  // Only use this for player placement, never infer solids from merged GLBs.
+  insidePlayerObstacle(eye: THREE.Vector3): boolean {
+    const center = eye.clone();
+    center.y -= 0.825;
+    const local = new THREE.Vector3();
+    return this.solidBoxes.some(mesh => {
+      const bounds = mesh.geometry.boundingBox!;
+      return bounds.containsPoint(mesh.worldToLocal(local.copy(center)));
+    });
+  }
+
   blocksAim(ray: THREE.Ray, distance: number): boolean {
     // Limit the ray to the interaction range instead of collecting triangles
     // across the entire estate behind the item.
@@ -151,7 +164,11 @@ export class CollisionSystem {
       }
       return tree.subTrees.some(blocked);
     };
-    return !!this.modelOctree && blocked(this.modelOctree);
+    if (this.modelOctree && blocked(this.modelOctree)) return true;
+    for (const door of this.doorCollisionTrees.values()) {
+      if (door.blocking && blocked(door.octree)) return true;
+    }
+    return false;
   }
 
   openModelDoor(doorId: string): void {
@@ -186,7 +203,7 @@ export class CollisionSystem {
 
   // Only the slab of this leaf moves. Keep a small, separate tree at its
   // actual angle, including when fully open against the side of the jamb.
-  rotateDoor(door: THREE.Object3D, angle: number, eye?: THREE.Vector3): boolean {
+  rotateDoor(door: THREE.Object3D, angle: number, eye?: THREE.Vector3, guards: THREE.Vector3[] = []): boolean {
     const hinge = door.children[0];
     const leaf = hinge.children[0] as THREE.Mesh;
     const old = hinge.rotation.y;
@@ -195,7 +212,8 @@ export class CollisionSystem {
     if (eye) {
       const local = leaf.worldToLocal(eye.clone());
       leaf.geometry.computeBoundingBox();
-      if (leaf.geometry.boundingBox!.distanceToPoint(local) < MODEL_PLAYER_RADIUS - COLLISION_EPSILON) {
+      if (leaf.geometry.boundingBox!.distanceToPoint(local) < MODEL_PLAYER_RADIUS - COLLISION_EPSILON ||
+          guards.some(p => leaf.geometry.boundingBox!.distanceToPoint(leaf.worldToLocal(p.clone().setY(p.y+0.5))) < 0.32)) {
         hinge.rotation.y = old;
         door.updateWorldMatrix(true, true);
         return false;
@@ -231,6 +249,15 @@ export class CollisionSystem {
     });
 
     this.modelOctree = this.buildOctree(staticMeshes);
+    this.solidBoxes.length = 0;
+    for (const mesh of staticMeshes) {
+      if (mesh.geometry.type !== 'BoxGeometry' || mesh.userData.solidFaces) continue;
+      const bounds = new THREE.Box3().setFromObject(mesh);
+      const size = bounds.getSize(new THREE.Vector3());
+      if (size.x < 0.48 || size.y < 1.65 || size.z < 0.48) continue;
+      mesh.geometry.computeBoundingBox();
+      this.solidBoxes.push(mesh);
+    }
     this.doorCollisionTrees.clear();
     for (const [door, meshes] of doorMeshes) {
       this.doorCollisionTrees.set(door, {
@@ -284,7 +311,7 @@ export class CollisionSystem {
 
     // Large coplanar GLB faces otherwise get copied down to millimetre-sized
     // cells. Keep six subdivisions and the same exact triangle narrow phase.
-    if (this.modelRoot?.userData.authoredMansion && meshes.length > 1) {
+    if (meshes.length > 1) {
       octree.calcBox();
       octree.split(Math.max(0, octree.maxLevel - 5));
       return octree;

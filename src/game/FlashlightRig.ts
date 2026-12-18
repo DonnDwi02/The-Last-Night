@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** Camera-local torch. The focus is aligned with the interaction ray. */
 export class FlashlightRig {
   readonly model = new THREE.Group();
-  readonly light = new THREE.SpotLight(0xffefd2, 15, 16, Math.PI / 7, 0.72, 1.38);
+  readonly light = new THREE.SpotLight(0xffefd2, 24, 19, Math.PI / 6, 0.72, 1.38);
   private readonly target = new THREE.Object3D();
   private readonly lens = new THREE.MeshBasicMaterial({ color: 0x527070 });
   private owned = false;

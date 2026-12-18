@@ -239,9 +239,9 @@ export function buildMansionInterior(
   bedroomDoor.userData.locked = true;
   bedroomDoor.userData.isBedroomDoor = true;
   doors.push(bedroomDoor);
-  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -4.62, y2 + 1.5, -2.0, material.brass, Math.PI / 2);
-  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -4.62, y2 + 1.5, -2.8, material.brass, Math.PI / 2);
-  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -4.62, y2 + 1.5, -3.6, material.brass, Math.PI / 2);
+  addClue(root, 'Note', 'CATATAN TERAKHIR', 'Dua angka terakhir dari tahun.\nLalu tanggal yang ditandai.', -4.62, y2 + 1.5, -2.0, material.brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FOTO KELUARGA', 'OKTOBER 1987', -4.62, y2 + 1.5, -2.8, material.brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -4.62, y2 + 1.5, -3.6, material.brass, Math.PI / 2);
   // Mount the keypad on Bedroom A's side of the closed leaf so it can be seen
   // and targeted before the player unlocks the door.
   addKeypad(root, -1.38, y2 + 1.35, -3.35, material);
@@ -577,7 +577,7 @@ function addClue(root: THREE.Group, name: string, heading: string, text: string,
     }
     if (name === 'Note') {
       context.fillStyle = '#751f19';
-      context.fillText('Do not answer the knocks.', 256, 329);
+      context.fillText('Jangan balas ketukan itu.', 256, 329, 480);
       context.fillStyle = '#30271e';
     }
     text.split('\n').forEach((line, index) => context.fillText(line, 256, 156 + index * 50, 480));
@@ -617,10 +617,30 @@ function addHideSpot(root: THREE.Group, box: (name: string, mat: THREE.Material,
   const group = new THREE.Group();
   group.name = name;
   group.position.set(x, floorY, z);
-  const body = box(`${name} body`, m.darkWood, 0.9, 2.05, 0.72, 0, 1.025, 0);
-  group.add(body);
+  // Build an opaque, solid cabinet shell instead of one monolithic block. The
+  // split front leaves a narrow eye slit; the player can see out without
+  // relying on transparent materials or disabling the cabinet's collision.
+  const part = (partName: string, w: number, h: number, d: number, px: number, py: number, pz: number, mat = m.darkWood) => {
+    const mesh = box(`${name} ${partName}`, mat, w, h, d, px, py, pz);
+    group.add(mesh);
+    return mesh;
+  };
+  part('left shell', 0.09, 2.05, 0.72, -0.405, 1.025, 0);
+  part('right shell', 0.09, 2.05, 0.72, 0.405, 1.025, 0);
+  part('back shell', 0.9, 2.05, 0.09, 0, 1.025, -0.315);
+  part('top shell', 0.9, 0.08, 0.72, 0, 2.01, 0);
+  part('bottom shell', 0.9, 0.08, 0.72, 0, 0.04, 0);
+  part('door left stile', 0.09, 1.9, 0.07, -0.405, 1.03, 0.325, m.wood);
+  part('door right stile', 0.09, 1.9, 0.07, 0.405, 1.03, 0.325, m.wood);
+  part('door upper panel', 0.72, 0.28, 0.07, 0, 1.91, 0.325, m.wood);
+  part('door lower panel', 0.72, 1.49, 0.07, 0, 0.805, 0.325, m.wood);
+  const trim = new THREE.MeshStandardMaterial({color: 0x674832, emissive: 0x29190f});
+  for (const y of [1.55, 1.77]) part('inner lip', 0.72, 0.045, 0.045, 0, y, 0.27, trim);
+  part('door seam', 0.022, 1.89, 0.04, 0.18, 1.025, 0.26, trim);
+  part('interior shelf', 0.68, 0.035, 0.45, 0, 1.18, -0.02, m.wood);
+  part('interior hanging rail', 0.58, 0.035, 0.035, 0, 1.72, -0.12, m.brass);
   group.userData.isHidingSpot = true;
-  group.userData.hidePosition = new THREE.Vector3(x, floorY + 1.65, z);
+  group.userData.hidePosition = new THREE.Vector3(x, floorY + 1.66, z - 0.03);
   const exitPositions: Record<string, THREE.Vector3> = {
     // Bedroom A's previous +X exit landed inside its bed footprint.
     'Bedroom Wardrobe': new THREE.Vector3(-3.55, floorY + 1.65, -2.65),
@@ -748,12 +768,12 @@ export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
     const bars = box('Fixed cell bars', metal, 1.34, 3.6, 0.07, x, floor + 1.8, -1.3);
     bars.visible = false;
   }
-  addClue(root, 'Note', 'THE LAST NOTE', 'Last two digits of the year.\nThen the marked date.', -19.265, -2.96, -2.5, brass, Math.PI / 2);
-  addClue(root, 'Photograph', 'FAMILY PHOTO', 'OCTOBER 1987', -19.265, -2.96, -3.55, brass, Math.PI / 2);
-  addClue(root, 'Calendar', 'OCTOBER', '14 circled', -19.265, -2.96, -4.6, brass, Math.PI / 2);
+  addClue(root, 'Note', 'CATATAN TERAKHIR', 'Dua angka terakhir dari tahun.\nLalu tanggal yang ditandai.\nKunci tangga di meja jaga timur.', -19.265, -2.96, -2.5, brass, Math.PI / 2);
+  addClue(root, 'Photograph', 'FOTO KELUARGA', 'OKTOBER 1987', -19.265, -2.96, -3.55, brass, Math.PI / 2);
+  addClue(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -19.265, -2.96, -4.6, brass, Math.PI / 2);
   box('Cell shelf', wood, 0.52, 0.09, 1.45, -16.16, -3.54, -2.86);
-  // The archive crate top is y=5.884 and the landing chair cushion is y=5.266.
-  addClue(root, 'Caretaker ledger', 'POWER FAILURE', 'Fuse locked in east archive.\nFind the key by the red chair.', -2.3, 2.81, 6.477, brass, Math.PI);
+  // The archive crate top is y=5.884.
+  addClue(root, 'Caretaker ledger', 'LISTRIK PADAM', 'Sekring terkunci di arsip timur.\nPeriksa lemari ruang makan.', -2.3, 2.81, 6.477, brass, Math.PI);
   const fuse = new THREE.Group();
   fuse.name = 'Fuse';
   fuse.position.set(14.226, 5.943, 3.55);
@@ -799,13 +819,18 @@ export function bindPrisonStart(root: THREE.Group): THREE.Object3D[] {
   for (const z of [-1.8,1.91]) {
     box('Landing guard', metal,3.84,1,0.11,0,5.24,z).visible = false;
   }
-  for (const [name, x, y, z, exitX] of [
-    ['Bedroom Wardrobe', -16.5, floor, -5.32, -17.4],
-    ['Hallway Cabinet', -4.62, 1.269, 4.36, -3.52],
-    ['Storage Cover', -2.45, 4.74, 3.6, -1.25],
+  for (const [name, x, y, z, yaw, exitX, exitZ] of [
+    ['Bedroom Wardrobe', -16.5, floor, -5.275, 0, -17.4, -4.66],
+    ['Supply Locker', 3.6, floor, 4.25, Math.PI, 3.6, 3.1],
+    ['Hallway Cabinet', 4.58, 1.269, 3.65, -Math.PI / 2, 3.48, 3.65],
+    ['Storage Cover', -4.6, 4.74, 3.45, Math.PI / 2, -3.5, 3.45],
   ] as const) {
     addHideSpot(root, box, name, x, y, z, materials);
-    root.getObjectByName(name)!.userData.hideExitPosition = new THREE.Vector3(exitX, y + 1.65, name === 'Bedroom Wardrobe' ? -4.66 : z);
+    const spot = root.getObjectByName(name)!;
+    spot.userData.hideExitPosition = new THREE.Vector3(exitX, y + 1.65, exitZ);
+    spot.rotation.y = yaw;
+    spot.userData.hideYaw = spot.rotation.y - Math.PI;
+    spot.userData.hidePosition = spot.localToWorld(new THREE.Vector3(0, 1.66, -0.03));
   }
   return [gate];
 }

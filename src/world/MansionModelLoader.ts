@@ -1,4 +1,5 @@
-import { addPickup, addRoomDoors, bindEstateGate, clearBathroom } from './MansionAccess';
+import { SearchFurniture } from "./SearchFurniture";
+import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, relocateFridge } from './MansionAccess';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
@@ -57,6 +58,7 @@ export class MansionModelLoader {
             doors.push(...bindPrisonStart(gltf.scene), bindEstateGate(gltf.scene), ...addRoomDoors(gltf.scene));
             addPickup(gltf.scene, 'Flashlight', -3.17);
             addPickup(gltf.scene, 'Stun Device', -2.56);
+            placeSupplies(gltf.scene);
             interactiveNodes.set('mainExit', doors[1]);
           } else if (gltf.scene.userData.exteriorOnly) {
             // Preserve the source facade proportions and extend its rear wing
@@ -181,7 +183,14 @@ export class MansionModelLoader {
     slab.name = 'Sealed D4 shaft';
     slab.position.set(5.6, -4.65, 3.35);
     root.add(slab);
-    const walkable: THREE.Mesh[] = [slab];
+    // Continuous deck support across coplanar seams, behind the front steps.
+    const deck = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 4.58), new THREE.MeshBasicMaterial({visible:false}));
+    deck.name = 'Porch deck support';
+    deck.rotation.x = -Math.PI/2;
+    deck.position.set(0,0.7,9);
+    deck.layers.set(1);
+    root.add(deck);
+    const walkable: THREE.Mesh[] = [slab, deck];
     // Each named glTF node contains multiple material primitives. Match the
     // parent, then select solid structure separately from tread tops and decor.
     root.children.forEach((section) => {
@@ -189,6 +198,7 @@ export class MansionModelLoader {
         if (!(object instanceof THREE.Mesh)) return;
         const mat = object.material.name;
         const zone = section.name;
+        if (zone === 'L1_West') relocateFridge(object);
         if (zone === 'L2_West') clearBathroom(object);
         const structure = (/^L[12]_Architecture$/.test(zone) && !['planks', 'tile', 'TLN | Antique brass'].includes(mat)) ||
           (zone === 'Exterior_Walls' && mat === 'stone') ||
@@ -211,8 +221,53 @@ export class MansionModelLoader {
         if (surface) walkable.push(object);
       });
     });
+    // Both partitions stop 1.6 m short of their respective bay windows.
+    const walnut = new THREE.MeshStandardMaterial({ color: 0x4d3327, roughness: 0.88 });
+    for (const [floor, ceiling] of [[1.25, 4.50], [4.72, 7.75]]) {
+      const architecture = root.getObjectByName(floor < 2 ? 'L1_Architecture' : 'L2_Architecture')!;
+      const geometry = new THREE.BoxGeometry(.14, ceiling - floor, 1.61);
+      for (const [name,x,z] of [['East study divider',13,5.8], ['West bay divider',-13,6.8]] as const) {
+        const divider = new THREE.Mesh(geometry, walnut);
+        divider.name = name;
+        divider.position.set(x, (floor + ceiling) / 2, z);
+        divider.userData.collisionEligible = true;
+        architecture.add(divider);
+      }
+    }
+    this.addPorchRailColliders(root);
     slab.userData.collisionEligible = true;
     return walkable;
+  }
+
+  // Exterior_Details_1 top rails: x ±6.44..6.56 and z 10.84..10.96.
+  // Extend to the deck footing to prevent slipping underneath from the yard.
+  private addPorchRailColliders(root: THREE.Group): void {
+    const material = new THREE.MeshBasicMaterial({ visible: false });
+    const barrier = (x: number, z: number, width: number, depth: number, height: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      mesh.name = 'Porch collision';
+      mesh.position.set(x, height / 2, z);
+      mesh.visible = false;
+      mesh.userData.collisionEligible = true;
+      root.add(mesh);
+    };
+    const stone = new THREE.MeshStandardMaterial({ color: 0x615950, roughness: .96 });
+    for (const side of [-1, 1]) {
+      barrier(side * 6.5, 8.75, 0.12, 4.3, 1.9);
+      barrier(side * 4.1, 10.9, 4.8, 0.12, 1.9);
+      // A flush curb lets the capsule slide over the edge from above.
+      // Raise solid cheeks on the outside of the 3.4 m stair opening.
+      for (let i = 0; i < 4; i++) {
+        const height = 1.32 - i * .175;
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(.22, height, .42), stone);
+        cheek.name = 'Porch stair cheek';
+        cheek.position.set(side * 1.81, height / 2, 11.09 + i * .42);
+        cheek.userData.collisionEligible = true;
+        root.add(cheek);
+      }
+      // Front foundation ends at the stair edges, not the balustrade ends.
+      barrier(side * 4.2, 11.25, 5, 0.1, 0.7);
+    }
   }
 
   /** Build matching stair openings/flights at runtime; the source GLB stays intact. */
@@ -553,9 +608,9 @@ export class MansionModelLoader {
     }
 
     this.addInteriorStairs(root, levels, shaft, addBox, trim);
-    this.addClueBoard(root, 'Note', 'THE LAST NOTE', 'The house remembers\nwhat the calendar hides.', -3.75, 1.65, 1.15, trim);
-    this.addClueBoard(root, 'Photograph', 'FAMILY PHOTO', 'EST. 1987', -3.75, 1.65, -0.15, trim);
-    this.addClueBoard(root, 'Calendar', 'OCTOBER', '14 circled', -3.75, 1.65, -1.35, trim);
+    this.addClueBoard(root, 'Note', 'CATATAN TERAKHIR', 'Rumah ini mengingat\napa yang disembunyikan kalender.', -3.75, 1.65, 1.15, trim);
+    this.addClueBoard(root, 'Photograph', 'FOTO KELUARGA', 'SEJAK 1987', -3.75, 1.65, -0.15, trim);
+    this.addClueBoard(root, 'Calendar', 'OKTOBER', 'Tanggal 14 dilingkari', -3.75, 1.65, -1.35, trim);
     const atticDoor = this.addDoor(root, 'Attic Door', -2.9, levels[2], -2.72, darkWood, trim);
     atticDoor.userData.locked = true;
     doors.push(atticDoor);
@@ -771,4 +826,43 @@ export class MansionModelLoader {
       'front',
     );
   }
+}
+
+function placeSupplies(root: THREE.Group): void {
+  const master = root.getObjectByName('Master Key')!;
+  const oak = new THREE.MeshStandardMaterial({ color: 0x48332a, roughness: 0.93 });
+  const locations: [string, number, number, number, number, string?, number?][] = [
+    ['Basement Key', 16.62, -4.5, -3.35, 0xffba55, 'Laci Meja Penjaga', Math.PI / 2],
+    ['Stun Device', -21, -4.5, -3.6, 0x70cfff],
+    ['Ivory Key', -7.42, 1.269, 5.18, 0xffedcb, 'Lemari'],
+    ['Copper Key', -11.85, 1.269, -2.32, 0xd27740, 'Kulkas'],
+    ['Cobalt Key', 7.2, 1.269, 4.42, 0x62aeff, 'Laci Meja'],
+    ['Master Key', -16.7, 4.739, -3.7, 0xffb347, 'Laci Nakas', 0],
+    ['Panel note', -7, 4.76, -3, 0xffe2bd],
+    ['Archive note', 7.5, 4.739, -3.4, 0xffe2bd],
+  ];
+  for (const [name,x,y,z,color,label,yaw] of locations) {
+    const item = name.endsWith('note')
+      ? new THREE.Mesh(new THREE.BoxGeometry(0.34,0.012,0.23),new THREE.MeshStandardMaterial({color,emissive:0x583f26}))
+      : root.getObjectByName(name) ?? master.clone();
+    item.name = name;
+    item.position.set(x,y+0.84+(name === 'Stun Device' ? 0.082 : name.endsWith('note') ? 0.006 : 0.018),z);
+    if (name.endsWith('Key')) item.traverse(o => {
+      if (o instanceof THREE.Mesh) o.material = new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0.55});
+    });
+    root.add(item);
+    if (label) {
+      root.add(new SearchFurniture(item, label, y, yaw));
+      continue;
+    }
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(0.66,0.84,0.54), oak);
+    stand.name = name + ' crate';
+    stand.position.set(x,y+0.42,z);
+    stand.userData.collisionEligible = true;
+    const glint = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.026,0.55),new THREE.MeshBasicMaterial({color}));
+    glint.position.y = 0.34;
+    stand.add(glint);
+    root.add(stand);
+  }
+  root.updateMatrixWorld(true);
 }

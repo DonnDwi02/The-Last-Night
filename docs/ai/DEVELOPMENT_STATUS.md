@@ -2,6 +2,23 @@
 
 Last updated: 2026-12-15
 
+## In progress — Indonesian UI, minimap key hints, Child Slendrina patrol
+
+- Player-facing UI and clue-card copy are localized to Indonesian while game/save IDs remain unchanged. The minimap now shows approximate, floor-specific search zones for the Basement Key, each L2 room key, and Master Key; collected markers are filtered by saved key/inventory state.
+- Child Slendrina's B1 patrol now covers the full cell corridor through a stair-corner waypoint offset from the gate centerline. Three brief rests are placed away from the Basement Key search zone and gate opening; detection continues during rests and GuardPath collision checks are retained. A dropped Master Key's broad minimap zone follows the dropped item; Load restores its authored location.
+- Validation: production build passes (Vite main bundle advisory), automated tests pass 11/11, and `git diff --check` passes. Browser confirmed B1 map/marker rendering and keypad unlock using a synthetic pointer-lock shim. Native Pointer Lock is unavailable in the embedded browser, so a continuous browser-controlled Escape ending and live L1/L2 post-pickup/save-load map playthrough remain UNKNOWN. Details in [handoff](./HANDOFF.md).
+- Next: desktop browser run with native Pointer Lock, verify all key hint state changes through Save/Load, and complete Escape to ending.
+
+## Gameplay refinement · 15 December 2026
+
+Two guards now use ground probes and capsule collision. Husband covers L2, L1 and the yard. B1 stair gate, three locked rooms, key ring, relocated pickups, porch support, sprint stepping, darker lighting and footfalls are in place. Build and 40 tests passed. Assisted Chrome reached Escape after Save, reload, Load and L2 respawn. See [QA and screenshots](REFINEMENT_QA.md) for coverage, the bundle warning and manual checks still outstanding.
+
+## Fix — gamepad focus recovery, 2026-12-15
+
+- Reset held gamepad buttons and navigation state when the page loses focus or Gamepad API access fails, and surface API exceptions in the console. Keypad focus cleanup now tolerates lightweight DOM mocks.
+- Build passes; focused controller/keypad tests pass 6/6. Full suite is 38/39 due to the existing Ghost position assertion in `tests/Prison.test.mjs`. No physical controller test.
+- See [HANDOFF.md](./HANDOFF.md) for verified scope and next steps. Committed locally on `mekanik/game`; not pushed.
+
 ## Current — archive puzzle and Escape QA, 2026-12-15
 
 [Audit and eight Chromium captures](ARCHIVE_GAMEPLAY_QA.md) · [Roadmap](ROADMAP.md)

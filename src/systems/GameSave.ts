@@ -1,8 +1,12 @@
-import type { Difficulty, PuzzleClueId } from './Puzzle';
+import type { Difficulty, PuzzleClueId, PuzzleProgress } from './Puzzle';
 
 export const GAME_SAVE_KEY = 'the-last-night.save';
 export const GAME_SAVE_VERSION = 1;
+export const startingLives = { easy: 5, normal: 3, hard: 2 } as const;
+export const RESTART_SECONDS = 30;
 
+export const KEY_IDS = ['Basement Key','Ivory Key','Cobalt Key','Copper Key'] as const;
+export type RingKey = typeof KEY_IDS[number];
 export type InventoryItemId = 'Fuse' | 'Master Key' | 'Flashlight' | 'Stun Device';
 export type CheckpointId = 'bedroom' | 'storage';
 export type EndingId = 'none' | 'escape';
@@ -13,8 +17,20 @@ export interface Vector3Save {
   readonly z: number;
 }
 
+export interface DoorMotionSave {
+  readonly name: string;
+  readonly open: boolean;
+  readonly time: number;
+}
+
 export interface GameSaveData {
+  readonly doorMotions?: readonly DoorMotionSave[];
+  readonly droppedItems?: Partial<Record<InventoryItemId, Vector3Save>>;
+  readonly keys?: readonly RingKey[];
   readonly activeSlot?: number;
+  readonly relayStep?: number;
+  readonly documents?: readonly string[];
+  readonly flashlightOn?: boolean;
   readonly openedRooms?: readonly string[];
   readonly layout?: 'prison';
   readonly version: typeof GAME_SAVE_VERSION;
@@ -27,15 +43,13 @@ export interface GameSaveData {
   readonly inventory: readonly InventoryItemId[];
   readonly fuseInstalled: boolean;
   readonly masterKeyOwned: boolean;
-  readonly puzzle: {
-    readonly difficulty: Difficulty;
-    readonly solved: boolean;
-    readonly examinedClues: readonly PuzzleClueId[];
-    readonly attemptsUsed: number;
-  };
+  readonly puzzle: PuzzleProgress & { readonly difficulty: Difficulty };
   readonly checkpoint: CheckpointId;
   readonly lives: number;
   readonly stunCharges: number;
+  readonly stunDropped?: boolean;
+  readonly stunCooldown?: number;
+  readonly restartCooldown?: number;
   readonly doors: {
     readonly bedroomOpen: boolean;
     readonly mainExitOpen: boolean;
@@ -55,7 +69,7 @@ export type LoadSaveResult =
   | { readonly status: 'invalid' }
   | { readonly status: 'unavailable' };
 
-const INVENTORY_ITEMS = new Set<InventoryItemId>([
+export const INVENTORY_ITEMS: ReadonlySet<InventoryItemId> = new Set([
   'Fuse',
   'Master Key',
   'Flashlight',
@@ -83,10 +97,22 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
   if (!isRecord(value) || value.version !== GAME_SAVE_VERSION || !isFiniteNumber(value.savedAt)) {
     return undefined;
   }
+  if (value.keys !== undefined && (!Array.isArray(value.keys) ||
+      value.keys.some(key => !KEY_IDS.includes(key)) || new Set(value.keys).size !== value.keys.length)) return undefined;
   if (value.activeSlot !== undefined && (!Number.isInteger(value.activeSlot) ||
       (value.activeSlot as number) < 0 || (value.activeSlot as number) > 3)) return undefined;
   if (value.openedRooms !== undefined && (!Array.isArray(value.openedRooms) ||
       value.openedRooms.length > 32 || value.openedRooms.some(n => typeof n !== 'string' || n.length > 64))) return undefined;
+  const doorMotions: DoorMotionSave[] = [];
+  if (value.doorMotions !== undefined) {
+    if (!Array.isArray(value.doorMotions) || value.doorMotions.length > 32) return undefined;
+    for (const motion of value.doorMotions) {
+      if (!isRecord(motion) || typeof motion.name !== 'string' || !motion.name || motion.name.length > 64 ||
+          typeof motion.open !== 'boolean' || !isFiniteNumber(motion.time) || motion.time < 0 || motion.time > 1 ||
+          doorMotions.some(entry => entry.name === motion.name)) return undefined;
+      doorMotions.push({ name: motion.name, open: motion.open, time: motion.time });
+    }
+  }
   if (!isRecord(value.player) ||
       (value.player.position !== null && !isVector(value.player.position)) ||
       !isFiniteNumber(value.player.pitch) || Math.abs(value.player.pitch) > Math.PI / 2 + 0.1 ||
@@ -101,10 +127,47 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
   if (!isRecord(value.puzzle) || typeof value.puzzle.solved !== 'boolean' ||
       typeof value.puzzle.difficulty !== 'string' || !DIFFICULTIES.has(value.puzzle.difficulty as Difficulty) ||
       !Array.isArray(value.puzzle.examinedClues) || value.puzzle.examinedClues.length > CLUE_IDS.size ||
-      !Number.isInteger(value.puzzle.attemptsUsed) || (value.puzzle.attemptsUsed as number) < 0 ||
-      (value.puzzle.attemptsUsed as number) > (value.puzzle.difficulty === 'hard' ? 3 : value.puzzle.difficulty === 'normal' ? 5 : 10_000) ||
+      !isFiniteNumber(value.puzzle.attemptsUsed) || !Number.isInteger(value.puzzle.attemptsUsed) ||
+      value.puzzle.attemptsUsed < 0 ||
       value.puzzle.examinedClues.some((clue) => typeof clue !== 'string' || !CLUE_IDS.has(clue as PuzzleClueId)) ||
       new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
+    return undefined;
+  }
+  if (value.relayStep !== undefined && (!Number.isInteger(value.relayStep) ||
+      (value.relayStep as number) < 0 || (value.relayStep as number) > 3 ||
+      (value.ending === 'escape' && value.relayStep !== 3))) return undefined;
+  if (value.documents !== undefined && (!Array.isArray(value.documents) ||
+      value.documents.length > 128 || new Set(value.documents).size !== value.documents.length ||
+      value.documents.some(id => typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(id)))) return undefined;
+  if (value.flashlightOn !== undefined && (typeof value.flashlightOn !== 'boolean' ||
+      (value.flashlightOn && !value.inventory.includes('Flashlight')))) return undefined;
+  const droppedItems: GameSaveData['droppedItems'] = {};
+  if (value.droppedItems !== undefined) {
+    if (!isRecord(value.droppedItems)) return undefined;
+    for (const [name, point] of Object.entries(value.droppedItems)) {
+      const id = name as InventoryItemId;
+      if (!INVENTORY_ITEMS.has(id) || !isVector(point) || value.inventory.includes(id) ||
+          (id === 'Fuse' && value.fuseInstalled) ||
+          (id === 'Stun Device' && value.stunDropped !== true)) return undefined;
+      droppedItems[id] = { x: point.x, y: point.y, z: point.z };
+    }
+  }
+  const { difficulty, attemptsUsed, lockoutMilliseconds } = value.puzzle;
+  const { restartCooldown } = value;
+  if (restartCooldown !== undefined && (!isFiniteNumber(restartCooldown) ||
+      restartCooldown < 0 || restartCooldown > RESTART_SECONDS)) return undefined;
+  const limit = difficulty === 'hard' ? 3 : difficulty === 'normal' ? 5 : null;
+  if (attemptsUsed > (limit ?? 10_000)) return undefined;
+  const { stunCooldown, stunDropped } = value;
+  if (lockoutMilliseconds !== undefined &&
+      (!isFiniteNumber(lockoutMilliseconds) || lockoutMilliseconds < 0 || lockoutMilliseconds > 10_000 ||
+       (lockoutMilliseconds > 0 && (value.puzzle.solved || attemptsUsed !== limit)))) {
+    return undefined;
+  }
+  if (stunCooldown !== undefined &&
+      (!isFiniteNumber(stunCooldown) || stunCooldown < 0 || stunCooldown > 8)) return undefined;
+  if (stunDropped !== undefined &&
+      (typeof stunDropped !== 'boolean' || (stunDropped && value.inventory.includes('Stun Device')))) {
     return undefined;
   }
   if (typeof value.fuseInstalled !== 'boolean' || typeof value.masterKeyOwned !== 'boolean' ||
@@ -119,6 +182,10 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   const solved = value.puzzle.solved;
   const ended = value.ending === 'escape';
+  if ((value.lives as number) > startingLives[difficulty as Difficulty] ||
+      (ended && value.lives === 0) ||
+      (value.checkpoint === 'storage' && (!solved ||
+        (value.layout === 'prison' && Array.isArray(value.keys) && !value.keys.includes('Basement Key'))))) return undefined;
   if (value.doors.bedroomOpen !== solved || value.doors.mainExitOpen !== ended ||
       value.masterKeyOwned !== value.inventory.includes('Master Key') ||
       (ended && (!value.fuseInstalled || !value.masterKeyOwned))) {
@@ -127,7 +194,14 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
 
   return {
     version: GAME_SAVE_VERSION,
+    ...(restartCooldown !== undefined ? { restartCooldown } : {}),
+    ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
+    ...(value.keys ? { keys: [...value.keys] } : {}),
+    ...(value.relayStep !== undefined ? { relayStep: value.relayStep as number } : {}),
+    ...(value.documents ? { documents: [...value.documents] } : {}),
+    ...(typeof value.flashlightOn === 'boolean' ? { flashlightOn: value.flashlightOn } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),
+    ...(doorMotions.length ? { doorMotions } : {}),
     ...(value.openedRooms ? { openedRooms: [...value.openedRooms] } : {}),
     ...(value.layout === 'prison' ? { layout: 'prison' as const } : {}),
     savedAt: value.savedAt,
@@ -147,11 +221,14 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       difficulty: value.puzzle.difficulty as Difficulty,
       solved,
       examinedClues: [...value.puzzle.examinedClues] as PuzzleClueId[],
-      attemptsUsed: value.puzzle.attemptsUsed as number,
+      attemptsUsed,
+      ...(lockoutMilliseconds !== undefined ? { lockoutMilliseconds } : {}),
     },
     checkpoint: value.checkpoint,
     lives: value.lives as number,
     stunCharges: value.stunCharges as number,
+    ...(stunDropped !== undefined ? { stunDropped } : {}),
+    ...(stunCooldown !== undefined ? { stunCooldown } : {}),
     doors: {
       bedroomOpen: value.doors.bedroomOpen,
       mainExitOpen: value.doors.mainExitOpen,
@@ -187,7 +264,14 @@ export class GameSaveStore {
     if (raw === null) return { status: 'missing' };
 
     try {
-      const data = validateGameSave(JSON.parse(raw) as unknown);
+      const parsed: unknown = JSON.parse(raw);
+      // Older v1 sessions could switch difficulty without changing remaining lives.
+      if (isRecord(parsed) && parsed.restartCooldown === undefined && isRecord(parsed.puzzle) &&
+          DIFFICULTIES.has(parsed.puzzle.difficulty as Difficulty) &&
+          typeof parsed.lives === 'number' && Number.isInteger(parsed.lives) && parsed.lives <= 5) {
+        parsed.lives = Math.min(parsed.lives, startingLives[parsed.puzzle.difficulty as Difficulty]);
+      }
+      const data = validateGameSave(parsed);
       return data ? { status: 'ok', data } : { status: 'invalid' };
     } catch {
       return { status: 'invalid' };

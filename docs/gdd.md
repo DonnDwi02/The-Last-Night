@@ -1,5 +1,26 @@
 GAME DESIGN DOCUMENT
 THE LAST NIGHT
+
+## Revisi gameplay aktif · 18 Desember 2026
+
+Untuk mansion GLB saat ini, revisi ini menggantikan lokasi dan rute prototipe v5 di bawah. Pemain mulai di Sel B1 bersama senter dan tiga petunjuk kode 8714. Child menjaga koridor setelah sel terbuka. Alat kejut dan loker persembunyian ada di gudang selatan di tengah lorong. Kunci Basement ada di laci meja penjaga dengan buku tugas, di ruangan utara ujung timur. Kunci membuka gerbang sebelum tangga halaman.
+
+Hadap bagian depan perabot, buka dengan E atau A, lalu bidik kunci setelah laci atau pintu terbuka penuh. Menutup perabot langsung menyembunyikan kunci yang belum diambil. Muat menutup perabot dan mempertahankan kepemilikan serta posisi Kunci Utama yang sengaja dijatuhkan.
+
+Gantungan kunci menyimpan keempat kunci akses di luar empat slot barang. Kunci tetap dimiliki setelah digunakan, tertangkap dan Load. Tangga L1–L2 terbuka. Husband berpatroli melewati kedua lantai dan halaman.
+
+| Kunci | Lokasi L1 | Tujuan L2 | Isi |
+|---|---|---|---|
+| Ivory | Lemari ruang makan | Primary bedroom | Kunci Utama di laci nakas |
+| Copper | Kulkas dapur | Bathroom | Petunjuk panel |
+| Cobalt | Laci meja ruang kerja | Bedroom 3 | Catatan Arsip dan urutan kontak |
+
+Kamar mandi dan Kunci Tembaga bersifat opsional. Kunci Utama membuka kedua akses arsip dan diperlukan di gerbang. Ambil sekring di peti arsip dan pasang di panel L1. Baca Catatan Arsip di Kamar 3, lalu tekan kontak II → III → I di ruang santai L1. Pengaman mekanis bisa dibuka sebelum atau sesudah memasang sekring. Kesalahan hanya mengulang urutan kontak. Gerbang halaman memerlukan listrik, Kunci Utama dan pengaman terbuka. Checkpoint ada di Sel B1 dan Bordes Lantai 2.
+
+Lihat [audit eksplorasi](ai/EXPLORATION_AUDIT.md) untuk lokasi perabot, kompatibilitas save lama dan cakupan pengujian.
+
+## Dokumen awal
+
 Versi 5.0 — Dokumen Desain Final
 3D Horror • Escape Room • Survival
 Platform: PC / Browser

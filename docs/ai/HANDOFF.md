@@ -1,6 +1,233 @@
 # AI Project Handoff
 
-Last reviewed: 2026-12-15
+## Stabilitas startup dan status loading · 18 Desember 2026
+
+- Startup renderer sekarang menangkap kegagalan `THREE.WebGLRenderer` sebagai `WebGLInitializationError`; halaman menampilkan pesan khusus WebGL dan tombol **Coba Lagi**. Error persiapan lainnya memiliki pesan umum. Tombol hanya me-reload halaman dan tidak menghapus/menulis save.
+- Loading mulai dengan **Memuat mansion…**. Setelah `Scene.modelReady` sukses, status menjadi **Menyiapkan permainan…**; dua animation frame memberi browser kesempatan merender tahap ini sebelum setup gameplay. Overlay baru dilepas setelah `openMainMenu()` membuat dialog menu. Jika mansion gagal dibaca/dimuat, overlay menampilkan penyebab file mansion dan **Coba Lagi**.
+- Berubah: `src/core/Renderer.ts`, `src/core/Game.ts`, `src/main.ts`, `src/style.css`, dan handoff ini. Keputusan: tidak memakai progres/persentase sintetis; load model hanya dianggap selesai dari Promise loader, setup selesai setelah menu dibuka.
+- Verifikasi: `npm test` lulus 23/23; `npm run build` lulus (Vite advisory JS 808,42 kB >500 kB). Browser lokal normal mencapai dialog Menu Utama tanpa overlay. Simulasi WebGL unavailable menampilkan pesan khusus, Coba Lagi memuat ulang, sentinel save localStorage tetap ada. Request GLB mansion yang diblokir menampilkan pesan file mansion dan retry, sentinel save tetap ada. Delay 3 detik pada GLB menunjukkan tahap Memuat mansion, kemudian observer menangkap Menyiapkan permainan; menu sudah siap dan overlay terhapus. Marker merge di handoff dibersihkan; belum ada marker konflik aktif yang tersisa.
+- Berikutnya: uji silang pada perangkat/browser nyata tanpa WebGL dan koneksi jaringan lambat yang sesungguhnya; simulasi browser lokal di atas memvalidasi jalur UI, bukan variasi driver/performa perangkat.
+
+Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
+
+## Audit hambatan permainan · 18 Desember 2026
+
+Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
+## Reaksi vokal ketika melihat MC
+
+- Ganti kedua MP3 Spotted instrumental dengan olahan rekaman vokal Female Scream Horror (NeoPhyTe, domain publik, SoundBible #1627). Child pendek dengan aksen patah, Husband diturunkan nadanya dan disaring. File Catch dan kode tidak diubah. Format MP3 dan tes GameplayPause lulus; uji dengar di game masih pending.
+
+## Motif saat MC terlihat
+
+- Kedua MP3 Spotted kini memakai motif instrumental orisinal tanpa napas/desis: denting logam fals Child (1,24 dtk) dan dawai rendah disonan Husband (1,38 dtk). Path, pemicu dan jumpscare tetap. Format MP3 dan tes GameplayPause lulus; keseimbangan dengan musik kejar belum diuji dengar.
+
+## Reaksi deteksi kedua penjaga
+
+- Kedua MP3 Spotted diganti sintesis orisinal: tarikan napas tajam Child (1,12 dtk) dan desis dengan getaran tenggorokan Husband (1,35 dtk). Path, stereo, kode deteksi dan MP3 Catch tidak berubah. Format MP3 terverifikasi, GameplayPause lulus. Berikutnya dengarkan bersama musik pengejaran di dalam game.
+
+## Child melihat MC: cekikikan berbisik
+
+- Ganti hanya ChildSlendrina_Spotted_SoundEffect.mp3 dengan dua ketukan vokal sintetis berembus dan gema pendek (1 detik). Path dan pemicu tetap. Format MP3 terverifikasi dan GameplayPause lulus; uji dengar bersama musik pengejaran masih pending.
+
+## MP3 reaksi terpisah
+
+- Ambience memakai dua MP3 sintetis orisinal Spotted khusus deteksi visual, dengan arah stereo. Kedua MP3 Catch tetap khusus tangkapan. Format kedua aset, build dan GameplayPause lulus; berikutnya cek keseimbangan suara di browser.
+
+## Reaksi melihat MC
+
+- Game.ts menghitung arah stereo musuh relatif terhadap kamera; Ambience.ts membentuk seruan vokal sintetis pendek bernada tinggi untuk Child dan rendah untuk Husband ketika melihat MC. Pemicu deteksi dan MP3 tangkapan tetap. Build dan tes GameplayPause lulus; karakter suara dan arah stereo belum diuji dengar langsung.
+
+## Peringatan visual musuh
+
+- Game.ts memicu efek Web Audio di Ambience.ts sekali saat masuk CHASE karena melihat pemain. Child melengking naik, Husband menggeram rendah. Tangkapan langsung memprioritaskan MP3 jumpscare. Build diuji; keseimbangan dengan musik kejar masih perlu didengarkan di browser.
+
+## Child — penggantian dengan vokal
+
+- MP3 tangkapan Child sekarang memakai [Female Scream Horror, NeoPhyTe (domain publik)](https://soundbible.com/1627-Female-Scream-Horror.html), dipotong menjadi 0,93 detik dengan lapisan vokal rendah tertunda. Husband dan kode tetap. Format MP3 dan tes GameplayPause lulus; berikutnya nilai kesan suara saat dimainkan.
+
+## Revisi kedua suara Child
+
+- Ganti MP3 tangkapan Child saja: sintesis 0,94 detik dengan benturan bass, jeritan bergeser turun dan lapisan parau. Path, volume game dan Husband tetap. Format MP3 terverifikasi dan tes GameplayPause lulus; kesan saat dimainkan belum diuji langsung.
+
+## Revisi jumpscare Child
+
+- Rekaman Child dari Pixabay pada catatan sebelumnya diganti dengan sintesis orisinal 0,88 detik (hentakan dan lengking). Path MP3 tetap; Husband dan kode tidak berubah. Format MP3 44,1 kHz diperiksa dengan `file`; tes GameplayPause lulus. Berikutnya dengarkan sinkronisasi saat tertangkap di browser, belum diuji langsung.
+
+## Sound tangkapan enemy · 18 Desember 2026
+
+- Menambahkan dua MP3 tanpa mengubah kode di folder audio yang sudah ada: `public/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3` memakai **062740_Creepy Ghost Scream** dari freesound_community/Pixabay (7 detik, Pixabay Content License), dan `public/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3` memakai **Monster Growl** dari DRAGON-STUDIO/Pixabay (2 detik, Pixabay Content License; penggunaan komersial/pribadi dinyatakan bebas oleh kreator).
+- [Ambience.ts](../../src/systems/Ambience.ts) kini memiliki `enemyCaught(modelKind)` untuk memilih file sesuai enemy. [Game.ts](../../src/core/Game.ts) memanggilnya saat animasi tangkapan dimulai; [GhostAI.ts](../../src/systems/GhostAI.ts) tidak diubah. Tes [GameplayPause.test.mjs](../../tests/GameplayPause.test.mjs) memeriksa kedua path dan lifecycle efek.
+- Verifikasi: unduhan dikenali sebagai MPEG Layer III/MP3; diagnostics tiga file tidak menemukan error; `node --test tests/GameplayPause.test.mjs` lulus; `npm test` lulus 23/23; `npm run build` lulus dengan advisory ukuran bundle yang sudah ada; dan `git diff --check` lulus. Browser/audio speaker fisik belum diuji. Lisensi sumber dicatat dari halaman Pixabay; atribusi distribusi tetap disarankan.
+
+## Penangkapan dan pencarian kunci · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts: fokus wajah penangkap, zoom, getaran dan gelap selama 0,95 detik sebelum handler nyawa/checkpoint/Game Over lama. Simulasi berhenti selama animasi.
+- src/world/{SearchFurniture,MansionModelLoader,MansionAccess}.ts, src/ui/RoomMap.ts dan docs/gdd.md: lemari ruang makan, kulkas dapur dan laci meja kerja menggantikan peti kunci L1. Badan solid, panel bergerak visual saja. Muat menutup furnitur; kepemilikan tetap dari gantungan kunci.
+- tests/{MechanicsCheckpoint,MechanicsTraversal,Prison,SaveLoadRegression}.test.mjs diperbarui. npm test 20/20 berkas lulus termasuk perjalanan GLB hingga gerbang, pemeriksaan buka/tutup berulang lulus, build lulus (advisory 800,20 kB). Visual browser UNKNOWN; berikutnya cek framing kedua hantu dan ayunan panel dari jarak dekat di desktop. Tanpa commit.
+
+## Resolusi Develop dan main · 17 Desember 2026
+
+- Merge lokal origin/main (1d6a791) ke Develop (83cf9c9). Tiga konflik src/core/Game.ts: pertahankan musik area, pembukaan audio dan peringatan musuh dari Develop bersama preferences, requireNeutral dan kondisi jeda main. Perubahan lain dari main tergabung otomatis.
+- Build lulus (advisory 796,92 kB). npm test awal 18/20; lengkapi root.visible pada musuh tiruan tests/MechanicsCheckpoint.test.mjs dan tests/MechanicsInventory.test.mjs karena membuka dan menutup jeda sekarang memeriksa audio. Keduanya dan GameplayPause lulus saat diuji ulang. Browser setelah merge UNKNOWN. Target publikasi: Develop saja, sesuai permintaan pengguna. Berikutnya uji perpindahan audio menu, jeda, dan pengejaran di browser.
+- Verifikasi pengaturan 784dff1: commit merupakan leluhur MERGE_HEAD. UI, CSS, Renderer, Controls dan GamepadInput identik dengan versi itu; perbedaan Game.ts mempertahankan integrasi audio Develop. GameplayPause 26/26 lulus, tidak ada berkas unmerged. Tidak perlu pull ulang.
+
+## Pemulihan stash audio · 17 Desember 2026
+
+- feat/audio pada 7881b9d: git stash apply --index stash@{0} memulihkan 9 berkas pada dua entri berikut tanpa konflik. Sebelum catatan ini, working tree dan indeks identik dengan stash (git diff); diff --cached --check dan 3 berkas tes terkait lulus. Stash dipertahankan. Perubahan audio kemudian masuk ke commit 5a50af4 di feat/audio; origin/feat/audio menunjuk ke commit tersebut saat pemeriksaan.
+- Hasil pull mekanik/game masih terpisah. Kompatibilitas gabungan UNKNOWN; berikutnya uji integrasi ketika kedua branch digabungkan.
+
+## Musik khusus menu · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts memproses pilihan menu sebelum mencoba audio pada input. src/systems/Ambience.ts membatalkan pemutaran menu tertunda dan melepas sumber tanpa menyimpan posisinya sebelum memulai musik area. Fallback B1 hanya untuk gameplay.
+- tests/GameplayPause.test.mjs 26/26 lulus, termasuk Mulai Baru, percobaan ulang klik dan Lanjutkan L2. Build lulus (advisory 785,66 kB), git diff --check bersih. Transisi di speaker fisik UNKNOWN; berikutnya dengarkan perpindahan menu ke B1 dan simpanan L2. Tanpa commit.
+
+## Efek interaksi, langkah dan musik adaptif · 17 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. src/core/Game.ts, src/game/Player.ts dan src/systems/Ambience.ts: bunyi kunci biasa dan Master Key, sakelar senter dua nada, tembakan saat daya stun terpakai. Tambah public/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3 orisinal dan perbarui AUDIO_CREDITS.md.
+- Empat variasi per permukaan, tangga mengikuti pijakan raycast; beton B1, tanah halaman dan kayu mansion berdasarkan zona. B1 memakai musik penjara, halaman angin, L1 eksplorasi, L2 dan pencarian dekat memakai Ketegangan. Pengejaran diprioritaskan, lalu trek sebelumnya dilanjutkan. AI dan aturan stun tidak berubah.
+- Tes GameplayPause, MechanicsInventory dan SaveLoadRegression diperbarui. npm test 20/20 berkas lulus, build lulus (advisory 785,56 kB). Browser melalui Ambience: 19 sampel terdekode dengan sinyal, kunci, dua klik senter, stun dan langkah beton selesai diputar dengan simulasi tab terlihat. Transisi halaman → tegang → kejar → halaman melanjutkan posisi. Keseimbangan speaker UNKNOWN; berikutnya dengarkan saat menyusuri tangga dan dikejar di desktop. Tanpa commit.
+
+## Pemulihan audio · 17 Desember 2026
+
+- DEVELOPMENT_STATUS.md root UNKNOWN; acuan docs/ai/DEVELOPMENT_STATUS.md. Browser menolak AAC/MP4 DASH berlabel MP3 bahkan setelah ekstensi M4A. Konversi rekaman eksplorasi ke MP3 asli di public/assets/audio/Backsound Game The Last Night.mp3, catat di AUDIO_CREDITS.md. Sumber lama tetap di riwayat Git.
+- src/systems/Ambience.ts dan src/core/Game.ts: klik/tombol membuka audio menu dan mencoba ulang jika autoplay diblokir, musik B1 di bawah tanah dan eksplorasi di atas, fallback B1 bila eksplorasi gagal. tests/GameplayPause.test.mjs mencakup transisi, retry dan header file.
+- npm test 20/20 berkas lulus; tes GameplayPause diulang setelah pemeriksaan header. Build lulus (advisory JS 784 kB), cmp musik dist cocok. Browser: Mulai Baru di B1 mencapai 1,26 detik, eksplorasi lewat Ambience 5,24 detik, menu diuji terpisah dengan simulasi tab terlihat. Pointer Lock tidak tersedia. Output speaker dan keseimbangan volume UNKNOWN; berikutnya dengarkan di desktop saat berpindah lantai. Tanpa commit.
+
+
+## Resolusi merge feat/enemy-ghost dan mekanik/game · 16 Desember 2026
+
+- Gabungkan riwayat kedua cabang di handoff ini. DEVELOPMENT_STATUS.md root tidak tersedia (UNKNOWN); baca docs/ai/DEVELOPMENT_STATUS.md. UI Indonesia, menu, minimap dan audio identik di kedua cabang. Pertahankan src/core/Game.ts dan tests/Prison.test.mjs dari 7e47f00 untuk respons Husband saat pintu ditutup, tes patroli Child sampai timur dan kembali, serta posisi alat kejut.
+- npm run build lulus (advisory JS 757,53 kB), npm test 13/13 lulus. Browser belum diuji. Berikutnya tinjau staging sebelum commit merge.
+
+## Pemulihan progres mekanik/game · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md di root tidak tersedia (UNKNOWN); acuan docs/ai/DEVELOPMENT_STATUS.md pada e69d77d. Setelah fetch, pulihkan index.html, src/{core,game,systems,ui,world}, src/main.ts, src/style.css, public/assets/audio dan tes terkait dari e69d77d: UI Indonesia, menu/pengaturan, peta dengan zona kunci dan koordinat, alat kejut di peti B1 (-21; -3,6).
+- Game.ts memakai pendengaran sesuai kesulitan saat buka dan tutup pintu. GhostAI.ts mempertahankan patroli barat–vault–timur dan kembali lewat lorong tengah karena rute balik lewat vault gagal tes kembali ke sel. Prison.test.mjs memeriksa patroli 240 detik dan posisi alat. Stash dipertahankan.
+- npm test 13/13 dan npm run build lulus (advisory JS 757,53 kB). Browser belum diuji; berikutnya cek menu, peta dan pengambilan alat di B1 secara langsung. Tanpa commit.
+
+## Pemulihan build Vite · 16 Desember 2026
+
+- DEVELOPMENT_STATUS.md tidak ditemukan (status tidak diketahui). Catatan lama dari cabang lain di bawah bersifat historis. Konflik Git dibersihkan di handoff ini, src/core/Game.ts, src/systems/GhostAI.ts dan tests/Prison.test.mjs. Game memakai satu hotbar, aktivasi enemies dan playLatch yang tersedia untuk buka/tutup pintu, tetap memberi tahu Husband.
+- src/systems/GuardPath.ts dipulihkan dari e69d77d untuk navigasi patroli. Probe model tidak menemukan lintasan ke (6,-5); target digeser ke tepi vault (5,-5). Simulasi 240 detik mencapai semua titik dan kembali dari ujung timur. Tes memakai model musuh asli dan tangga tanpa gerbang sesuai model cabang ini. tests/GameplayBlockerRegression.test.mjs melengkapi mock DOM keypad.
+- npm run build lulus (peringatan ukuran JS 725,86 kB), transform Vite empat modul lulus, npm test 9/9 lulus. Belum diuji langsung di browser; berikutnya cek suara pintu dan patroli secara visual. Tidak ada commit.
+
+## Patroli Child sampai ujung timur B1 · 16 Desember 2026
+
+- src/systems/GhostAI.ts: dari simpang lama X -6, jalur tengah Z 0 diteruskan melalui X 4 dan 12 sampai X 20 (jeda 0,7 detik). Probe kapsul Child pada GLB masih lolos di X 20,4, terhalang di 20,5. Posisi awal, arah pertama ke sel, tangga dan pojok barat dipertahankan.
+- node tests/Prison.test.mjs lulus: simulasi patroli 120 detik mengunjungi seluruh waypoint, mencapai X > 19,75 dan kembali ke sel tanpa lompatan posisi atau benturan kapsul. npm run build lulus (advisory JS 757,24 kB). Tidak ada commit atau perubahan audio.
+- Berikutnya: amati frekuensi pertemuan pemain dengan Child setelah pengejaran di lorong timur; playtest browser untuk rute baru belum dilakukan.
+
+## Perluasan patroli Child melewati ruang emas · 16 Desember 2026
+
+- Ruang yang dimaksud terpetakan sebagai `B1_Vault`. Rute Child kini diteruskan dari pojok lorong barat ke `vault-entry` (4,-5), `gold-room` (6,-5), lalu keluar melewati ruang emas ke koridor timur (9,-3 dan 10,-3), seluruhnya di elevasi B1. GuardPath pada model aktif menemukan rute dari pojok tangga ke vault (127 node), vault ke koridor setelahnya (70 node), dan titik akhir koridor (4 node); posisi akhir berada di area yang clear.
+- Ekspektasi waypoint dan waktu simulasi cakupan di `tests/Prison.test.mjs` diperbarui, namun suite tes tidak dijalankan. Build produksi dan gameplay browser untuk rute lengkap masih perlu diverifikasi.
+- Berikutnya: jalankan tes Prison saat diminta/tersedia, lalu amati patroli penuh hingga Child melewati vault dan mencapai koridor timur.
+
+## Patroli Child sampai lorong paling ujung barat · 16 Desember 2026
+
+- Klarifikasi pemain: targetnya adalah lorong paling ujung barat. Waypoint lama `far-corner` di x=-22,2 tidak dapat dilalui kapsul dan karena itu rute tak pernah mencapainya. Diagnostik geometri model menunjukkan rangkaian yang walkable dari simpang melalui `far-corner` (-21,8; 0), `west-corridor` (-21,8; -3), dan `west-corner` (-21; -5), lalu kembali ke crossing.
+- Waypoint dan ekspektasi di `tests/Prison.test.mjs` diperbarui. Diagnostik `GuardPath.route` pada model mansion menemukan lintasan di tiap segmen (12, 14, 11, dan 35 node). Ini pemeriksaan rute terhitung, bukan gameplay browser; lintasan penuh saat patroli berlangsung masih belum diuji.
+- Berikutnya: lihat Child berpatroli di browser dan pastikan ia mencapai pojok lorong barat tanpa tersangkut.
+
+## Respons suara pintu dan patroli Child · 16 Desember 2026
+
+- Husband kini bereaksi terhadap suara interaksi membuka/menutup pintu kamar ketika berada dalam radius 12 m, belum sedang mengejar, tidak terkena stun, dan berada pada elevasi lantai yang sama (toleransi 1,5 m). Ia beralih ke INVESTIGATE menuju posisi pintu, lalu menggunakan state pencarian/kembali yang sudah ada. SFX pintu tetap dimainkan.
+- Rute patroli Child diperpanjang ke waypoint `far-corner` di ujung barat koridor B1, sebelum kembali melewati sel dan persimpangan tangga. Detail perluasan terbaru tercatat di bagian atas handoff ini.
+- Berubah: `src/core/Game.ts`, `src/systems/GhostAI.ts`, `tests/Prison.test.mjs`, dan handoff ini. Tidak ada commit.
+- Verifikasi: `npm run build` lulus (bundle JS 746,08 kB; advisory ukuran >500 kB) dan `git diff --check` lulus. Tes otomatis tidak dijalankan. Reaksi Husband dan lintasan Child di browser tetap perlu dimainkan langsung.
+- Berikutnya: uji pintu dalam jarak/jauh dari Husband dan pastikan Child benar-benar mencapai ujung koridor tanpa menabrak geometri.
+## AI, teras, minimap dan lemari · 16 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md tidak tersedia (UNKNOWN); acuan docs/ai/DEVELOPMENT_STATUS.md. Tanpa commit, perubahan audio, cutscene atau GLB.
+- src/core/Game.ts dan src/systems/{GhostAI,GuardPath,Collision}.ts: profil Easy/Normal/Hard untuk laju, deteksi, ingatan setelah kehilangan pandangan, pencarian, pendengaran dan jeda serangan. Husband menyelidiki pintu dibuka pada radius 4,5/7/9 m dengan selisih tinggi maksimal 1,1 m. Child mencapai pojok barat (-21,-5). Rute lokal diperbarui saat terhalang. Stun maksimal 2,2 m dengan garis pandang. Ray memeriksa daun pintu bergerak. Batas subdivisi Octree juga diterapkan pada model lama setelah OOM.
+- src/world/{MansionModelLoader,MansionInteriorBuilder}.ts dan src/ui/RoomMap.ts: pagar mengikuti ukuran Exterior_Details_1, bukan pot di Porch; lemari runtime solid bercelah dengan perpindahan kamera saat gelap, koordinat X/Z dan arah kamera di bawah peta.
+- npm run build lulus (JS 757,06 kB, advisory Vite). npm test lulus 13 berkas. tests/Prison.test.mjs mencakup patroli B1, perjalanan L2–L1–halaman pulang pergi, pintu Upper study, batas pendengaran, stun, sudut kusen, akses grid 25 cm, teras dari dalam/luar dan tangga. tests/RoomMap.test.mjs memeriksa yaw; tests/GameplayPause.test.mjs memeriksa masuk/keluar dan pembatalan transisi (20/20).
+- Chromium dibantu: kamera diposisikan dan AI diaktifkan lewat instance Game sementara, render WebGL 640×360 tanpa shadow map, canvas peta ditumpangkan untuk dokumentasi. [Sel](screenshots/guards/cell.jpg), [lemari](screenshots/guards/wardrobe.jpg), [Child](screenshots/guards/child.jpg), [Husband](screenshots/guards/husband.jpg). Renderer sempat berhenti pada pengambilan beruntun; gambar diambil terpisah. Bukan bukti playthrough tanpa bantuan atau tata letak CSS aktual.
+- Berikutnya: uji manual dengan pointer lock di semua lemari, pengejaran dan teras saat sprint. Semua kombinasi sudut, pintu bergerak, animasi, kemungkinan stuck dan performa perangkat tetap UNKNOWN. Tidak ditemukan bypass sekat pada sampel terkunci; tidak menambahkan dinding spekulatif.
+
+## Penyesuaian dengan PR #34 · 16 Desember 2026
+
+- Branch lokal `mekanik/game` maju lewat fast-forward ke `ddbac47`. Progres pengaturan, jeda dan inventaris dipulihkan. Konflik hanya pada handoff ini dan kedua catatan tetap tersimpan. Cadangan lokal `0c76773` sudah diterapkan, jangan diterapkan lagi.
+- `src/core/Game.ts` mempertahankan pemicu musik saat masuk permainan dan efek buka/tutup pintu dari PR #34. Di `src/systems/Ambience.ts`, volume umum mengalikan level asli musik 0,28 dan pintu 0,55, termasuk efek aktif. Gain Web Audio juga mengikuti pengaturan yang sama. Ketiga MP3 asli tetap utuh.
+- `tests/GameplayPause.test.mjs` menguji audio simulasi saat masuk dari menu, mengubah volume, membisukan suara, dan berhenti. Build produksi lulus dengan peringatan JS 751,62 kB. Hash ketiga MP3 di dist cocok dengan sumber. Seluruh 70 tes lulus. Berikutnya periksa autoplay, timing dan keseimbangan audio di browser desktop dengan perangkat asli. Belum ada commit baru atau push.
+
+## Integrasi sound baru · 16 Desember 2026
+
+- Menghubungkan `Backsound Game The Last Night.mp3` sebagai musik latar berulang, dimulai saat pemain memilih masuk dari Menu Utama agar memenuhi kebijakan autoplay browser. Pemilihan dengan mouse, keyboard, dan gamepad melewati callback masuk yang sama. Musik memakai volume awal 0,28.
+- Menghubungkan `MembukaPintu_SoundEffect.mp3` dan `MenutupPintu-SoundEffect.mp3` pada interaksi membuka/menutup pintu kamar; pintu terkunci tetap memakai feedback ketukan lama. Efek pintu memakai volume 0,55. Langkah kaki, ambience sintetis, ketukan dan latch sintetis yang lain tetap dipertahankan.
+- Berubah: `src/systems/Ambience.ts`, `src/core/Game.ts`, dan handoff ini. Tidak ada perubahan gameplay/progresi. Tidak ada commit.
+- Verifikasi: `npm run build` lulus; Vite memberi advisory chunk JS 745,54 kB (>500 kB). Audio belum didengarkan langsung di browser, jadi keseimbangan volume, kecocokan timing, dan codec/playback pada perangkat sasaran masih UNKNOWN. Tes otomatis tidak dijalankan.
+- Berikutnya: dengarkan backsound dan buka/tutup beberapa pintu pada browser desktop; sesuaikan level jika diperlukan.
+
+## Pengaturan, jeda dan inventaris · 16 Desember 2026
+
+- Pengaturan tersedia di Menu Utama dan Jeda. Klik, Enter atau A menggilir nilai, kiri/kanan mengubahnya dua arah. Preferensi disimpan di `the-last-night.settings`. Jika akses penyimpanan ditolak, preferensi hanya berlaku selama sesi. Sensitivitas kamera mouse dan stik kanan 25–200%, volume umum 0–100%. Perubahan di `src/systems/Ambience.ts` terbatas pada gain keluaran bersama. Materi suara, BGM, SFX dan cutscene tidak diubah.
+- Easy, Normal dan Hard memberi 5/3/2 nyawa awal, percobaan keypad tanpa batas/5/3, pengali kecepatan dan jarak deteksi penjaga 0,85/1/1,15 serta pencarian 8/12/16 detik. Mengubah kesulitan di Jeda mempertahankan nyawa saat ini. Penguncian aktif tetap berjalan setelah beralih Normal ↔ Hard dan dihapus pada Easy. Muat dan Lanjutkan memakai nyawa dan kesulitan dari simpanan v1 melalui kolom lama `puzzle.difficulty`. Sensitivitas dan volume tetap mengikuti preferensi perangkat.
+- Esc membuka/menutup Jeda dan kembali dari submenu. Mulai Ulang dari Checkpoint memindahkan pemain ke titik terakhir dan memakai mekanisme respawn yang ada, dengan progres, barang dan nyawa saat ini. Simpan, Muat, Permainan Baru serta konfirmasi kembali ke Menu Utama dipertahankan. I, Tab atau View membuka/menutup Inventaris berisi barang, daya alat kejut, kunci serta barang di tangan. Memilih barang mengganti slot aktif. Inventaris dan submenu memakai jeda simulasi yang sama.
+- Berkas lain yang berubah adalah `src/core/Game.ts`, `src/ui/MainMenu.ts`, `src/ui/Settings.ts` (baru), `src/style.css`, `src/systems/GhostAI.ts`, `src/systems/Puzzle.ts`, `tests/GameplayPause.test.mjs`, `tests/SaveLoadRegression.test.mjs` dan dokumen ini. Tidak ada commit.
+- Verifikasi pada branch `mekanik/game` dengan `npm.cmd run build` berhasil (peringatan bundel JS 750,62 kB) dan `npm.cmd test` lulus 69/69. Tes headless mencakup input keyboard, klik dan kontroler simulasi, jeda, keypad, inventaris, checkpoint, persistensi, Muat, serta nilai gain keluaran tiruan. Belum diuji langsung di browser dengan Pointer Lock asli, perangkat audio dan kontroler fisik. Berikutnya uji ketiganya di desktop dan cek keseimbangan pengejaran pada setiap kesulitan.
+
+## Menu utama · 16 Desember 2026
+
+- Setelah layar pemuatan asli selesai, dialog Menu Utama memakai gambar mansion yang sama, huruf serif, aksen kuningan dan ornamen kunci. Simulasi menunggu pilihan pemain. Berkas baru `src/ui/MainMenu.ts` dan `src/ui/MainMenu.css`. Integrasi dan tes di `src/main.ts`, `src/core/Game.ts`, `tests/GameplayPause.test.mjs` dan handoff ini. Perubahan terdahulu dipertahankan. Tidak ada perubahan pada cutscene, BGM, SFX atau sistem suara. Tidak ada commit.
+- Lanjutkan membaca ulang data dari GameSaveStore versi 1 dan hanya tersedia untuk simpanan valid dengan nyawa tersisa dan ending none. Mulai Baru meminta konfirmasi jika ada data lama, termasuk data rusak. Bila penyimpanan tidak dapat dibaca, pemain tetap bisa mulai dengan peringatan. Cara Bermain memuat tujuan dan kontrol. Papan ketik, mouse, D-pad, stik kiri, A dan B didukung. Jeda menyediakan konfirmasi kembali ke Menu Utama melalui pemuatan ulang tanpa menghapus simpanan. Layar akhir juga menyediakan Menu Utama. Pengaturan belum tersedia dan tab web biasa tidak menyediakan cara andal untuk menutup aplikasi, jadi Pengaturan dan Keluar tidak ditampilkan.
+- Build produksi lulus dengan peringatan ukuran JS 744,97 kB. `npm test` lulus 62/62, termasuk 6 tes baru tentang navigasi, pemulihan simpanan, perubahan data di tab lain, pembatalan Mulai Baru, penyimpanan yang diblokir, konfirmasi kembali dan input kontroler simulasi. Lanjutkan diuji dengan checkpoint L2, kunci, nyawa dan waktu tunggu. Isi JSON tidak berubah setelah Muat.
+- Chrome lokal pada 127.0.0.1 port 5186 menampilkan layar pemuatan asli, menu tanpa Lanjutkan ketika slot kosong, Cara Bermain, navigasi Enter/Esc/panah, Mulai Baru ke B1 dengan kursor terkunci, Jeda dan Simpan. Setelah muat ulang, Lanjutkan menampilkan Sel B1 dan 3 nyawa. HUD B1 terlihat kembali, tetapi ada input lain selama klik Lanjutkan sehingga pemicu transisi tersebut belum bisa dipastikan. Simpanan uji pada origin ini dibiarkan di tempatnya. Uji berikutnya disarankan memakai kontroler fisik dan simpanan dengan progres berbeda di L2 agar pemulihan bisa dibedakan secara visual dari permainan baru. Perjalanan penuh dan tombol menu di layar akhir belum diuji langsung di browser.
+
+## Objektif, titik simpan, jeda dan bahasa · 16 Desember 2026
+
+- Perubahan melanjutkan perbaikan Simpan/Muat di bawah. Berkas yang diubah pada tahap ini adalah `src/core/Game.ts`, `src/game/Controls.ts`, `src/systems/Puzzle.ts`, `src/ui/{ClueFeedback,PlayerText,RoomMap}.ts`, `src/world/{MansionInteriorBuilder,MansionModelLoader}.ts`, `tests/GameplayPause.test.mjs` dan handoff ini. Tidak ada perubahan cutscene, audio, BGM atau SFX. Tidak ada commit.
+- Objektif, petunjuk pintu dan peta memakai lokasi Kunci Utama yang dijatuhkan. Saat Muat, barang tetap kembali ke tempat awal sesuai aturan sebelumnya. Pada 3/3 petunjuk, HUD mengarahkan pemain ke panel tanpa mewajibkan seluruh petunjuk sebelum kode bisa dimasukkan. Nama titik simpan mansion aktif menjadi Sel B1 dan Bordes Lantai 2. ID simpanan dan label prototipe tetap. Teks catatan, kartu petunjuk lama dan pesan persyaratan gerbang sudah diterjemahkan.
+- Esc saat bermain dan pelepasan kursor oleh browser membuka menu Jeda yang juga digunakan kontroler. Esc pada panel kode menutup panel terlebih dahulu. Jeda menahan simulasi, input aksi, waktu tunggu, sisa penguncian panel dan durasi pesan. Lanjutkan meminta kembali kontrol kamera untuk mouse. Audio tidak diubah.
+- Verifikasi — `npm run build` lulus, peringatan ukuran JS 738,00 kB. Dua kali `npm test` lulus 56/56 termasuk 9 regresi Simpan/Muat dan 5 tes baru. Peringatan pemindaian dependensi Vite pada pengujian pertama tidak muncul lagi saat diulang. Tes baru memakai loop Game dengan tampilan dan scene pengganti, input simulasi, serta raycast untuk membuka panel dengan E setelah Lanjutkan. Waktu panel, gerakan pintu, pembaruan pemain dan musuh, waktu alat kejut, kontroler, peta dan HUD diperiksa.
+- Chrome lokal memperlihatkan Sel B1, Esc membuka Jeda, Lanjutkan mengunci kursor kembali dan Esc membuka ulang Jeda. Input E dari alat otomatisasi belum membuka panel di Chrome. Penyebabnya belum diketahui. Langkah berikutnya adalah menguji E dengan keyboard fisik setelah Lanjutkan, lalu memeriksa 3/3, bordes L2, penjatuhan Kunci Utama di L1 serta jeda selama pengejaran secara langsung. Kontroler fisik dan perjalanan lengkap sampai Escape belum diuji pada tahap ini.
+
+## Perbaikan Simpan/Muat · 16 Desember 2026
+
+- Empat masalah Simpan/Muat dari audit di bawah sudah diperbaiki dan diuji otomatis. Berkas yang berubah meliputi `src/core/Game.ts`, `src/systems/GameSave.ts`, `src/systems/Puzzle.ts`, `tests/SaveLoadRegression.test.mjs` dan handoff ini. Tidak ada commit.
+- Format tetap versi 1 dengan kunci `the-last-night.save`. Tiga kolom opsional menyimpan sisa waktu penguncian panel kode dalam milidetik (`puzzle.lockoutMilliseconds`), sisa waktu tunggu alat kejut dalam detik (`stunCooldown`) dan penanda alat dijatuhkan (`stunDropped`). Muat melanjutkan durasi yang tersisa saat Simpan. Percobaan kembali penuh ketika penguncian selesai, termasuk bila panel sedang tertutup. Alat yang dijatuhkan tetap kembali ke tempat awal saat Muat dan mempertahankan daya, termasuk nol.
+- Batas data lama v1 tanpa kolom baru — bila panel belum terpecahkan dan jumlah kesalahan sudah mencapai batas, Muat menerapkan penguncian 10 detik. Waktu tunggu alat yang tidak tercatat dianggap nol. Di luar inventaris, daya positif dipertahankan. Nilai nol lama di luar inventaris tidak membedakan alat habis yang dijatuhkan dari alat yang belum pernah diambil, sehingga pengambilan pertama memberi 3 daya. Nilai nol di inventaris tetap nol.
+- Verifikasi — tujuh tes regresi awal gagal pada kode lama. Setelah perbaikan dan dua tes tambahan, `npm test` lulus 51/51. Tes baru memakai metode Game, penyimpanan JSON di memori dan model sederhana tanpa WebGL. Uji sementara dengan pembaca dan penulis GameSaveStore dari a341268 dan versi baru lulus 288 kombinasi dua arah untuk kolom lama. Versi lama mengabaikan kolom tambahan dan akan menghilangkannya bila menyimpan ulang. `npm run build` lulus dengan peringatan ukuran JS 736,33 kB.
+- Belum diverifikasi melalui antarmuka browser. Langkah berikutnya adalah mengulang Simpan, muat ulang halaman dan Muat saat panel terkunci serta saat alat kejut sudah dijatuhkan dengan daya 0 atau 1. Temuan audit lainnya di luar lingkup perubahan ini.
+
+## Audit demo Escape · 16 Desember 2026
+
+- Baseline lokal main a341268. Acuan status tersedia di docs/ai/DEVELOPMENT_STATUS.md. Lihat [daftar temuan dan langkah reproduksi](AUDIT_2026-12-16.md). Perubahan hanya laporan tersebut dan HANDOFF.md. Tidak ada perubahan gameplay atau commit.
+- Build lulus dengan peringatan ukuran, npm test lulus 42/42 dalam 11 berkas. Chrome menampilkan sel B1, peta, HUD dan prompt. Uji tambahan di memori pada GLB memeriksa 9 akses dan mencapai Escape setelah Muat lewat pemanggilan fungsi langsung. Kontrol browser sampai akhir, performa, audio dan gamepad fisik masih UNKNOWN.
+- Prioritaskan pemulihan waktu kunci keypad dan daya alat kejut saat Muat. Tambahkan tes regresi sebelum memperbaiki keduanya, lalu selaraskan petunjuk Kunci Utama dan checkpoint. Ulangi perjalanan manual sesuai roadmap.
+
+## Gameplay update — Indonesian UI, key map hints, Child patrol · 2026-12-15
+
+- Localized player-facing source text, HUD, hotbar labels, interaction/keypad/menu/save/load/ending messages, static clue-card writing, and page accessibility/description text. Retained internal IDs and the brand/character names.
+- Added floor-specific approximate search zones to the existing minimap for Basement Key, all three L2 room keys, and Master Key. Zones use broad ellipses and category shapes rather than pickup coordinates; the marker filter reads the existing saved key ring and Master Key inventory state, so collected-key markers disappear after pickup and restore from Save/Load. If Master Key is dropped, its remaining search zone follows the dropped prop to its current floor; Load returns it to its authored home as before.
+- Extended Child Slendrina's B1 route through the cell corridor and to a stair-corner waypoint offset from the gate centerline. Added 0.45–0.70 s pauses at three waypoints away from the key search spot and gate opening. Detection/vision, chase, hiding, stun, and GuardPath collision routing remain intact; pause time does not suppress player detection.
+- Changed: `src/core/Game.ts`, `src/game/Controls.ts`, `src/systems/{GhostAI,Puzzle}.ts`, `src/ui/{Hotbar,InteractionPrompt,KeypadUI,PlayerText,RoomMap}.ts`, `src/world/MansionInteriorBuilder.ts`, `index.html`, `tests/{Prison,RoomMap}.test.mjs`, and this handoff plus `DEVELOPMENT_STATUS.md`. No commit.
+- Verified: `npm run build` passes (Vite bundle-size advisory remains); `npm test` passes 11/11, including real-model Child patrol waypoint/capsule/corner checks and map floor/removal/drop-zone checks; `git diff --check` passes. Browser loaded the 51 MB mansion, rendered the Indonesian B1 map with a broad Basement Key search zone (411 exact marker-color pixels), and accepted keypad code 8714/unlocked the cell using a synthetic pointer-lock shim. The embedded browser denies native Pointer Lock, so continuous player-controlled room transitions, pickup/save/load marker changes in the live UI, and a full browser ending run remain UNKNOWN. Existing runtime collision route tests cover the patrol and all previous Prison test routes.
+- Next: play a full unassisted run in a desktop browser with native Pointer Lock, verify L1/L2 marker changes and marker disappearance after collecting keys across Save/Load, and complete Escape to ending. Browser-host pointer lock may need to be enabled for that check.
+
+## Gameplay refinement · 15 December 2026
+
+- Fast-forwarded the clean branch to existing `origin/mekanik/game` at 7797bd4. Removed stale single-ghost activation, duplicate hotbar and duplicate keypad feedback from that merge. No new commit.
+- Added local guard routing and ground checks, B1 gate, independent key ring, three room locks including secondary entrances, note clues and revised placement. Save v1 retains four hotbar slots and accepts older saves. Solved legacy saves without ring data get the access keys. Dropped props reset to their authored locations on Load.
+- Changed src/core/{Game,Renderer}, game/{Player,FlashlightRig}, systems/{Ambience,Collision,GameSave,GhostAI,GuardPath}, ui/KeypadUI, world/{MansionAccess,MansionAtmosphere,MansionModelLoader,Scene}, tests/{Prison,GameSave}, docs/gdd.md, ROADMAP, DEVELOPMENT_STATUS, HANDOFF, REFINEMENT_QA and screenshots/refine.
+- Verified build, 40 tests, diff whitespace and assisted Chrome Escape including reload and respawn. See [QA](REFINEMENT_QA.md). Next play unassisted through the alternative archive entrance and profile guard detours. Full decorative clearance, audio mix, controller hardware and target FPS remain unknown.
+
+## Fix — gamepad focus recovery, 2026-12-15
+
+- Fixed gamepad state not resetting when the browser loses focus or Gamepad API access throws. Held buttons and menu direction now reset, so input edges register again when focus returns; access exceptions are reported with a warning.
+- Made keypad focus cleanup tolerate absent `querySelector` in the lightweight DOM test mock.
+- Verification on `mekanik/game`: `npm.cmd run build` passes (703.98 kB bundle advisory); focused controller/keypad tests pass 6/6. Full `npm.cmd test` is 38/39; the existing `tests/Prison.test.mjs` assertion `ghost.root.position.y < 0` fails. `git diff --check` passes. No physical gamepad browser test was performed.
+- Changed: `src/game/GamepadInput.ts`, `src/ui/KeypadUI.ts`, `tests/GamepadInput.test.mjs`, this handoff and `docs/ai/DEVELOPMENT_STATUS.md`.
+- Commit identity uses the configured Git author `donyristanto14-rgb <donyristanto14@gmail.com>`. No push.
+- Next: investigate the existing Prison ghost-position test separately and verify focus recovery with a physical controller.
+
+## In progress — drop selected inventory item, 2026-12-15
+
+- Added a drop action for the selected hotbar item: `G` on keyboard and right-stick click (`R3`) on a standard gamepad. The item moves to a validated walkable spot in front of the player, leaves inventory, and remains available through the existing `E` pickup interaction. Installed Fuse cannot be dropped; flashlight ownership is disabled while dropped; Stun Device charges are retained across a drop and pickup.
+- Resolved leftover conflict markers found after fast-forwarding the branch to `972c68c`: kept the existing single-Ghost keypad behavior and reset gamepad keypad hints on close. Removed unused local assignments in `GhostAI` while retaining all three yard navigation nodes and their connections so TypeScript build can complete.
+- Changed: `src/core/Game.ts`, `src/game/Controls.ts`, `src/ui/KeypadUI.ts`, `src/systems/GhostAI.ts`, and this handoff. Commit `e322ed8` (`menambahkan mekanik drop item`) is pushed to `origin/mekanik/game`; PR [#29](https://github.com/DonnDwi02/The-Last-Night/pull/29) targets `main`.
+- Verified: VS Code diagnostics report no errors in the four changed source files; `npm run build` passes with Vite's existing >500 kB bundle advisory; `git diff --check` passes. Automated tests and live browser/gamepad gameplay were not run, so visual placement and drop/load persistence behavior remain unverified.
+- Next: manually collect and drop each item, verify pickup, flashlight toggle and Stun Device charges, and confirm the installed Fuse stays fixed. Decide whether dropped-item locations should be serialized in saves.
 
 ## GitHub sync — 2026-12-15
 
@@ -9,6 +236,16 @@ Last reviewed: 2026-12-15
 - The requested `public/assets/audio/README.md` did not change; it still says to place game audio files in that directory. No audio files were included in this update.
 - No build/tests were run for this sync-only task. No unresolved merge or pull issue.
 - Next: continue normal development from the synchronized branch; add audio files separately when available and check whether runtime audio references need updating.
+## Stash recovery on Develop — 2026-12-15
+
+- Resolved the partial stash application using the stashed GhostAI and restored the two missing GLBs from the same snapshot. Git confirmed that src, model files and this handoff matched the stash before adding this note. No conflicts remain. Stash retained, no commit. Browser checks below remain pending.
+
+## Current — guard visibility, inventory and room map, 2026-12-15
+
+- In `src/systems/GhostAI.ts`, center posed GLBs before scaling and rotate to face patrol direction. Child patrols the B1 cell corridor at y=-4.48 and Husband patrols L2 between landing and study. Both require keypad success and loaded visuals. Walking and idle clips replace the old silhouette. Stun requires a clear view and a maximum distance of 3.2 m.
+- `src/core/Game.ts`, `src/ui/Hotbar.ts`, `src/ui/RoomMap.ts` and `src/style.css` implement clickable inventory with camera props, a transparent wall slice and heading marker at top left, schematic courtyard and upper right objectives. Esc releases the cursor and pauses guards. Click a filled slot to select and resume. Earlier uncommitted keypad and input edits remain in `src/ui/KeypadUI.ts` and `src/game/Controls.ts`. No commit.
+- Verified with npm.cmd run build (714.72 kB bundle warning), git diff --check and a Node GLTFLoader measurement with stub image decoding. Initial skinned bounds align to AI center and ground within 0.000001 m. Heights are 0.78 and 1.93 m. Browser appearance, clipping and end-to-end play remain unknown. No test suite run. The existing Prison fixture assumes a single guard and mocks every GLB as the mansion.
+- Next check both patrols after 8714, inventory selection, stun, map transitions and checkpoint reload in browser. Update the old single-guard fixture when revisiting automated coverage.
 
 ## In progress — keypad door unlock reliability, 2026-12-15
 
@@ -194,3 +431,17 @@ npm run dev
 ```
 
 Latest TASK 16 run: `npm run build` PASS (670.40 kB minified chunk advisory); `npm test` PASS (8 files, 0 failures, including flashlight/hide/keypad regressions and headless Bedroom A-to-Floor-1 plus stair traversal); `git diff --check` PASS. Tests do not establish rendered beam quality, visual stair discoverability, browser controls, full campaign, final mansion integration, visual alignment, or target-device performance. Browser verification remains pending because no browser executable or automation package is available.
+
+### 2026-12-17 — Interaction crosshair
+
+Changed src/core/Game.ts, src/ui/InteractionPrompt.ts, src/style.css and this handoff. The centered dot switches to a ring using the existing interaction raycast target; reach and input are unchanged. Build passed and all 13 test files passed. Root DEVELOPMENT_STATUS.md is absent (status unknown). Next: visually verify dot/ring alignment on a door and a pickup in gameplay; browser appearance remains unverified.
+
+## Tahap A1
+
+17 Desember 2026 · mekanik/game pada e69d77d. Status root DEVELOPMENT_STATUS.md tidak tersedia. Acuan ada di docs/ai/DEVELOPMENT_STATUS.md.
+
+- Game.ts, GameSave.ts, Puzzle.ts, RoomMap.ts dan Settings.ts menangani posisi barang jatuh, petunjuk sekring, penguncian keypad, perlindungan Muat, konfirmasi progres dan autosave L2. Save tetap v1. Detail dan keputusan di [HANDOFF_MECHANICS.md](HANDOFF_MECHANICS.md).
+- GameplayEvents.ts menyediakan pemberitahuan untuk integrasi. Lihat [INTEGRATION_CONTRACT.md](INTEGRATION_CONTRACT.md) dan [HANDOFF_PARTNER.md](HANDOFF_PARTNER.md).
+- npm.cmd run build lulus dengan advisory JS 760,58 kB. npm.cmd test lulus 82/82 termasuk regresi di GameplayPause.test.mjs dan SaveLoadRegression.test.mjs. Pemeriksaan diff dan marker konflik bersih sebelum dokumentasi.
+- Setelah A1, branch lokal disinkronkan ke 2f2f1bb (PR #41), termasuk crosshair dari PR #40 dan respons AI saat pintu ditutup. Progres lokal dari cadangan 25bb2c4 sudah diterapkan kembali.
+- Integrasi 17 Desember 2026 mempertahankan kedua catatan yang berkonflik di handoff ini. Tes baru di tests/GameplayPause.test.mjs memeriksa titik bidik, perubahan ketika membidik pintu, inventaris, konfirmasi Muat dan keypad. Build lulus dengan peringatan JS 761,59 kB, 83/83 tes lulus. Berikutnya periksa posisi titik dan cincin pada pintu serta barang di browser. Belum ada commit baru atau push.

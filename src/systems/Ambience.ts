@@ -1,17 +1,100 @@
-// Quiet detuned drone with a slow breath. Audio starts only on player input.
+const surfaces = { concrete: 'Beton', soil: 'Tanah', wood: 'Kayu', stairs: 'Tangga' };
+export type SoundArea = 'B1' | 'courtyard' | 'L1' | 'L2';
+export type Alert = 'calm' | 'search' | 'chase';
+
+// Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
+  private readonly menu = '/assets/audio/music/Backsound%20Menu%20Utama.mp3';
+  private readonly basement = '/assets/audio/music/Backsound%20Penjara%20B1.mp3';
+  private readonly exploration = '/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
+  private readonly music = new Audio(this.menu);
+  private track = this.menu;
+  private readonly tension = '/assets/audio/music/Backsound%20Ketegangan.mp3';
+  private readonly chase = '/assets/audio/music/Backsound%20Pengejaran.mp3';
+  private readonly wind = '/assets/audio/ambience/courtyard/AnginMalamHalaman_SoundEffect.mp3';
+  private readonly failed = new Set<string>();
+  private readonly positions = new Map<string, number>();
+  private started = false;
+  private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
+  private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
+  private readonly childCaught = '/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3';
+  private readonly husbandCaught = '/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3';
   private context?: AudioContext;
+  private output?: GainNode;
+  private level = 1;
+  private readonly musicLevel = 0.28;
+  private readonly doorLevel = 0.55;
+  private readonly effects = new Map<HTMLAudioElement, number>();
+
+  setVolume(percent: number): void {
+    this.level = Math.min(100, Math.max(0, percent)) / 100;
+    this.music.volume = this.musicLevel * this.level;
+    for (const [sound, gain] of this.effects) sound.volume = gain * this.level;
+    if (this.output) this.output.gain.value = this.level;
+  }
+
   private volume?: GainNode;
   private target = 0;
   private pulse?: OscillatorNode;
 
-  start = (): void => {
+  constructor() {
+    this.music.loop = true;
+    this.music.preload = 'auto';
+    this.music.volume = this.musicLevel;
+  }
+
+  private playMusic(): void {
+    if (!this.track || !this.music.paused) return;
+    const track = this.track;
+    void this.music.play().catch(error => {
+      if (track !== this.track || error.name === 'AbortError' || error.name === 'NotAllowedError') return;
+      console.warn('Musik gagal diputar:', track, error);
+      this.failed.add(track);
+      if (this.started && track !== this.basement) this.switchTrack(this.basement);
+    });
+  }
+
+  private setArea(area: SoundArea, alert: Alert = 'calm'): void {
+    const next = alert === 'chase' ? this.chase
+      : alert === 'search' || area === 'L2' ? this.tension
+      : area === 'courtyard' ? this.wind
+      : area === 'B1' ? this.basement : this.exploration;
+    this.switchTrack(this.failed.has(next) ? this.basement : next);
+  }
+
+  private switchTrack(next: string): void {
+    if (next === this.track) return;
+    // Return to the prior passage instead of restarting after each pursuit.
+    if (this.track) this.positions.set(this.track, this.music.currentTime);
+    this.music.pause();
+    this.music.src = this.track = next;
+    this.music.currentTime = this.positions.get(next) ?? 0;
+    this.playMusic();
+  }
+
+  unlock = (): void => {
+    this.playMusic();
+    if (this.started && this.context?.state !== 'running') this.resumeContext();
+  };
+
+  start(area: SoundArea): void {
+    // Cancel pending menu playback too, even if the area track cannot start.
+    if (!this.started) this.releaseMusic();
+    this.started = true;
+    this.setArea(area);
+    this.resumeContext();
+  }
+
+  private resumeContext(): void {
     if (!window.AudioContext) return;
     if (!this.context) {
       const ctx = this.context = new AudioContext();
+      this.output = ctx.createGain();
+      this.output.gain.value = this.level;
+      this.output.connect(ctx.destination);
       const master = this.volume = ctx.createGain();
       master.gain.value = 0;
-      master.connect(ctx.destination);
+      master.connect(this.output);
       const bus = ctx.createGain();
       bus.gain.value = 0.7;
       bus.connect(master);
@@ -39,6 +122,68 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
+  private effect(path: string, gain: number, rate = 1, pan?: number): void {
+    if (document.hidden) return;
+    const sound = new Audio(path);
+    sound.volume = gain * this.level;
+    if (pan !== undefined && this.context?.state === 'running') {
+      const source = this.context.createMediaElementSource(sound);
+      const direction = this.context.createStereoPanner();
+      direction.pan.value = pan;
+      source.connect(direction).connect(this.context.destination);
+    }
+    sound.playbackRate = rate;
+    sound.preservesPitch = false;
+    this.effects.set(sound, gain);
+    const release = () => { this.effects.delete(sound); };
+    sound.addEventListener('ended', release, { once: true });
+    sound.addEventListener('error', release, { once: true });
+    void sound.play().catch(release);
+  }
+
+  playDoor(open: boolean): void {
+    this.effect(open ? this.doorOpen : this.doorClose, this.doorLevel);
+  }
+
+  pickupKey(): void {
+    this.effect('/assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', 0.72, 1.23);
+  }
+
+  flashlight(on: boolean): void {
+    this.effect('/assets/audio/interactions/electricity/SakelarListrik_SoundEffect.mp3', 0.68, on ? 1.45 : 1.06);
+  }
+
+  stun(): void {
+    this.effect('/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3', 0.6);
+  }
+
+  enemySpotted(modelKind: 'child' | 'husband', pan: number): void {
+    const path = modelKind === 'child' ? '/assets/audio/ChildSlendrina_Spotted_SoundEffect.mp3'
+      : '/assets/audio/SlendrinasHusband_Spotted_SoundEffect.mp3';
+    this.effect(path, 0.42, 1, pan);
+  }
+
+  enemyCaught(modelKind: 'child' | 'husband'): void {
+    this.effect(modelKind === 'child' ? this.childCaught : this.husbandCaught, 0.7);
+  }
+
+  private stride = 0;
+  private variant = 0;
+
+  step(distance: number, quiet: boolean, sprint: boolean, surface: keyof typeof surfaces): void {
+    if (distance <= 0 || !Number.isFinite(distance) || document.hidden) return;
+    const length = quiet ? 0.85 : surface === 'stairs' ? 0.95 : sprint ? 1.55 : 1.28;
+    this.stride += distance;
+    if (this.stride < length) return;
+    this.stride %= length;
+    // Alternate feet, choosing one of two takes per foot.
+    this.variant = (this.variant + (Math.random() < 0.5 ? 1 : 3)) % 4;
+    const name = surfaces[surface] + '0' + (this.variant + 1);
+    const gain = quiet ? 0.16 : sprint ? 0.62 : 0.43;
+    this.effect('/assets/audio/player/footsteps/' + surface + '/LangkahPemain' + name + '_SoundEffect.mp3',
+      gain * (0.9 + Math.random() * 0.1), (sprint && !quiet ? 1.06 : 0.96) + Math.random() * 0.08);
+  }
+
   knock(): void {
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running' || document.hidden) return;
@@ -51,7 +196,7 @@ export class Ambience {
       gain.gain.setValueAtTime(0.001, start);
       gain.gain.linearRampToValueAtTime(0.115, start + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
-      sound.connect(gain).connect(ctx.destination);
+      sound.connect(gain).connect(this.output!);
       sound.start(start);
       sound.stop(start + 0.33);
     }
@@ -70,15 +215,16 @@ export class Ambience {
       bolt.frequency.exponentialRampToValueAtTime(frequency / 3, start + 0.07);
       gain.gain.setValueAtTime(0.075, start);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
-      bolt.connect(gain).connect(ctx.destination);
+      bolt.connect(gain).connect(this.output!);
       bolt.start(start);
       bolt.stop(start + 0.13);
     }
   }
 
-  update(underground: boolean, silent: boolean, proximity = 0): void {
+  update(area: SoundArea, silent: boolean, proximity = 0, alert: Alert = 'calm'): void {
+    if (this.started && !silent) this.setArea(area, alert);
     const threat = Math.round(proximity * 20) / 20;
-    const next = silent ? 0 : (underground ? 0.078 : 0.042) + threat * 0.055;
+    const next = silent ? 0 : (area === 'B1' ? 0.078 : 0.042) + threat * 0.055;
     if (!this.context || !this.volume || this.target === next) return;
     this.target = next;
     this.pulse?.frequency.setTargetAtTime(0.093 + 1.7 * threat, this.context.currentTime, 0.24);
@@ -86,6 +232,16 @@ export class Ambience {
   }
 
   dispose(): void {
+    for (const sound of this.effects.keys()) sound.pause();
+    this.effects.clear();
+    this.releaseMusic();
     void this.context?.close();
+  }
+
+  private releaseMusic(): void {
+    this.music.pause();
+    this.track = '';
+    this.music.removeAttribute('src');
+    this.music.load();
   }
 }

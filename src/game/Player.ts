@@ -13,6 +13,7 @@ const MAX_FALL_SNAP = 0.9;
 const STAIR_STEP_PROBE_DISTANCE = 0.38;
 
 export class Player {
+  onStairs = false;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: Controls;
   private readonly collision: CollisionSystem;
@@ -53,8 +54,16 @@ export class Player {
     );
   }
 
+  get crouching(): boolean { return this.previousCrouching; }
+  get falling(): boolean { return this.verticalVelocity < 0; }
+
   update(deltaTime: number): void {
-    const crouching = this.controls.crouching;
+    let crouching = this.controls.crouching;
+    if (this.previousCrouching && !crouching && this.walkableSurfaces.length) {
+      const standing = this.camera.position.clone();
+      standing.y += EYE_HEIGHT - CROUCH_HEIGHT;
+      crouching = !this.collision.isModelPositionClear(standing, EYE_HEIGHT);
+    }
     if (this.walkableSurfaces.length > 0 && crouching !== this.previousCrouching) {
       this.camera.position.y += crouching
         ? CROUCH_HEIGHT - EYE_HEIGHT
@@ -81,6 +90,12 @@ export class Player {
       : this.controls.sprinting
         ? SPRINT_SPEED
         : WALK_SPEED;
+    // Sprint at low FPS can skip a complete tread and fall under the next one.
+    const steps = Math.max(1, Math.ceil(speed * deltaTime / 0.085));
+    for (let i = 0; i < steps; i++) this.advance(deltaTime / steps, speed, crouching);
+  }
+
+  private advance(deltaTime: number, speed: number, crouching: boolean): void {
     const distance = speed * deltaTime;
 
     this.camera.updateMatrixWorld();
@@ -136,6 +151,7 @@ export class Player {
   }
 
   resetMotion(): void {
+    this.onStairs = false;
     this.verticalVelocity = 0;
     this.previousCrouching = false;
   }
@@ -190,6 +206,7 @@ export class Player {
       }
     }
 
+    this.onStairs = !!floorHit && /stair|entrance step/i.test(floorHit.object.name);
     if (floorHit) {
       this.camera.position.y = floorHit.point.y + eyeHeight;
       this.verticalVelocity = 0;

@@ -1,0 +1,208 @@
+.main-menu {
+  --brass: #d6b37d;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  color: #ece4d5;
+  background: #06090e;
+  font-family: Georgia, 'Times New Roman', serif;
+  isolation: isolate;
+}
+
+.main-menu[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 6vh 0 5vh 9vw;
+}
+
+.menu-mansion {
+  position: absolute;
+  z-index: -2;
+  top: 50%;
+  left: 69%;
+  height: max(100%, 60vw);
+  aspect-ratio: 5 / 3;
+  transform: translate(-50%, -50%);
+  background:
+    radial-gradient(ellipse at 50% 18%, #7296b32b, transparent 38%),
+    radial-gradient(circle at 54% 60%, #ffc16825, transparent 6%),
+    radial-gradient(ellipse at 55% 72%, #708aa438, transparent 42%),
+    url('/assets/models/files/preview_The_Last_Night_Mansion_HD.png') center / cover;
+  mask-image: linear-gradient(90deg, transparent, black 34%);
+}
+
+.main-menu::before,
+.main-menu::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.main-menu::before {
+  background:
+    linear-gradient(0deg, #05070b 0%, transparent 25%),
+    linear-gradient(90deg, #06090ef7, #06090ea8 30%, transparent 60%),
+    radial-gradient(ellipse at 63% 48%, transparent 30%, #010205bf 95%);
+}
+
+.main-menu::after {
+  opacity: .07;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h170v170H0z'/%3E%3C/svg%3E");
+}
+
+.menu-panel {
+  align-self: center;
+  width: min(82vw, 31rem);
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: .5rem;
+  text-shadow: 0 2px 6px #000;
+  scrollbar-color: #806b50 transparent;
+}
+
+.menu-panel h1 {
+  width: fit-content;
+  margin: 0;
+  font: 400 clamp(3rem, min(9vw, 14vh), 8rem)/1 Georgia, serif;
+  letter-spacing: .05em;
+  color: #efe8db;
+  text-shadow: 0 0 38px #d4bc8b26, 0 3px 8px #000;
+}
+
+.menu-panel h1 span {
+  display: block;
+  margin: 0 0 .16em .12em;
+  color: var(--brass);
+  font-size: .36em;
+  letter-spacing: .46em;
+}
+
+.menu-ornament {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: min(100%, 24rem, 33vw);
+  margin: 2vh 0 5vh;
+  color: var(--brass);
+}
+.menu-ornament svg { width: 4.1rem; }
+.menu-ornament::before,
+.menu-ornament::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, #b39562, transparent);
+}
+.menu-ornament::before { transform: rotate(180deg); }
+
+.menu-panel button {
+  display: block;
+  position: relative;
+  width: min(100%, 23rem);
+  margin: .4rem 0;
+  border: 0;
+  background: none;
+  padding: .72em .5em .72em 2.4em;
+  color: #d0cac0;
+  text-align: left;
+  font: 400 clamp(1.05rem, 2.7vh, 1.55rem)/1.2 Georgia, serif;
+  letter-spacing: .06em;
+  text-shadow: 0 2px 4px #000;
+  cursor: pointer;
+}
+.menu-panel button::before {
+  content: '';
+  position: absolute;
+  width: .4em;
+  height: .4em;
+  left: .95em;
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
+  border: 1px solid #9e8a6d;
+}
+.menu-panel button:focus {
+  outline: none;
+  color: #ffebbc;
+  background:
+    linear-gradient(90deg, #d5af74ad, transparent) top / 100% 1px no-repeat,
+    linear-gradient(90deg, #d5af74ad, transparent) bottom / 100% 1px no-repeat,
+    linear-gradient(90deg, #bc8e492e, transparent);
+}
+.menu-panel button:focus::before {
+  background: #ffe0a4;
+  box-shadow: 0 0 12px #f4be6e, 0 0 0 3px #1a1610, 0 0 0 4px #d6b37d;
+}
+.menu-panel button small {
+  display: block;
+  margin-top: .45em;
+  font: .78rem/1.4 system-ui, sans-serif;
+  letter-spacing: .04em;
+  color: #cabb9e;
+}
+.menu-panel h2 {
+  margin: 0 0 1.2rem;
+  font: 400 clamp(1.8rem, 5vh, 3rem) Georgia, serif;
+  color: #f2dfb8;
+}
+.menu-panel p, .menu-panel table {
+  font: .94rem/1.55 system-ui, sans-serif;
+  color: #e1dbd3;
+}
+.menu-panel p:empty { display: none; }
+.menu-panel table { width: 100%; text-align: left; border-collapse: collapse; font-size: .86rem; }
+.menu-panel th, .menu-panel td { padding: .42rem .4rem .42rem 0; border-bottom: 1px solid #b5966038; }
+.menu-panel th { font-weight: 500; color: var(--brass); }
+.main-menu footer {
+  display: flex;
+  gap: .55rem;
+  align-items: center;
+  padding: 2vh .5rem 0;
+  color: #c5bcae;
+  font: .82rem system-ui, sans-serif;
+}
+.main-menu kbd {
+  padding: .2em .55em;
+  border: 1px solid #a999827a;
+  border-radius: 3px;
+  color: #eadaba;
+  font: inherit;
+}
+.main-menu kbd + kbd { margin-left: .8rem; }
+
+.pad-menu { max-width: min(26rem, 92vw); }
+.victory-overlay button + button { margin-left: .7rem; }
+
+@media (max-width: 800px) {
+  .main-menu[open] { padding-left: 6vw; }
+  .menu-panel { width: 88vw; }
+  .menu-panel h1 { font-size: clamp(2.75rem, 13vw, 5.25rem); }
+  .menu-ornament { width: min(52vw, 19rem); }
+  .menu-panel:has(h2) { background: #080b10e6; padding: 1rem; }
+  .menu-panel table, .main-menu footer { font-size: .75rem; }
+  .main-menu footer { gap: .32rem; }
+}
+@media (max-height: 540px) {
+  .main-menu[open] { padding-block: 3vh; }
+  .menu-panel h1 { font-size: 12vh; }
+  .menu-ornament { margin: 1vh 0 2vh; }
+  .menu-panel button { padding-block: .5em; }
+}
+.menu-panel button small { display: block; font: .9rem/1.45 system-ui, sans-serif; letter-spacing: normal; margin-top: .45em; color: #e1cda9; }
+.main-menu footer { flex-wrap: wrap; }
+@media (max-height: 770px) {
+  .main-menu[open] { padding-block: 3vh; }
+  .menu-ornament { margin: 1vh 0 2vh; }
+  .menu-panel button { padding-block: .5em; }
+  .pad-menu.panel-pause { padding-block: .85rem; }
+  .panel-pause h2 { margin-bottom: .3rem; }
+}

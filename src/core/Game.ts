@@ -1,55 +1,174 @@
+import { prepareExploration, relayOrder, showRelay } from '../world/Exploration';
+import { SearchFurniture } from '../world/SearchFurniture';
+import { droppedItemArea, RoomMap } from '../ui/RoomMap';
+import { documents, journalEntries, showJournal } from '../ui/Journal';
+import { showInventory } from '../ui/Inventory';
+import { objectiveText, type StatusEffect } from '../ui/ObjectiveTracker';
+import { bindGuardSounds } from '../systems/GuardSounds';
+import { GameplayEvents } from './GameplayEvents';
 import { Hotbar, SLOT_COUNT } from '../ui/Hotbar';
-import { Ambience } from '../systems/Ambience';
+import { Ambience, type SoundArea, type Alert } from '../systems/Ambience';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
+import { GamepadInput } from '../game/GamepadInput';
 import { Player } from '../game/Player';
 import { FlashlightRig } from '../game/FlashlightRig';
 import { CollisionSystem } from '../systems/Collision';
 import { InteractionSystem } from '../systems/Interaction';
 import { PuzzleSystem } from '../systems/Puzzle';
 import { EndingSystem } from '../systems/Ending';
-import { GhostAI } from '../systems/GhostAI';
+import { GhostAI, GHOST_DIFFICULTY } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
+import { readSettings, previewPreferences, storeSettings, difficulties } from '../ui/Settings';
+import { SettingsMenu, type SettingsHost } from '../ui/SettingsMenu';
+import { guide } from '../ui/ControlGuide';
+import { MainMenu } from '../ui/MainMenu';
 import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
+import { checkpointName as checkpointLabel, itemName, keyName, roomName } from '../ui/PlayerText';
 import type { PuzzleClueId } from '../systems/Puzzle';
 import {
-  GameSaveStore,
+  GameSaveStore, KEY_IDS, INVENTORY_ITEMS, validateGameSave, type RingKey,
+  startingLives, RESTART_SECONDS,
   type CheckpointId,
   type GameSaveData,
   type Vector3Save,
 } from '../systems/GameSave';
 
+type MenuPage = 'help' | 'journal' | 'pause' | 'settings' | 'inventory' | 'return' | 'reset' | 'load' | 'restart';
+
+function doorAngle(door: THREE.Object3D, motion: {time: number; open: boolean}): number {
+  const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
+  return door.userData.swing * (motion.open ? progress : 1 - progress);
+}
+
+function overlapsDrop(point: THREE.Vector3, occupied: readonly THREE.Vector3[]): boolean {
+  return occupied.some(other => Math.abs(other.y - point.y) < 0.45 &&
+    Math.hypot(other.x - point.x, other.z - point.z) < 0.48);
+}
+
+function dropHeight(name: string): number {
+  return name === 'Master Key' ? 0.018 : name === 'Fuse' ? 0.059 : 0.082;
+}
+
+function showStartupRetry(preview: HTMLDivElement, heading: string, explanation: string): void {
+  preview.classList.add('mansion-preview-error');
+  preview.setAttribute('role', 'alert');
+  const panel = document.createElement('section');
+  panel.className = 'startup-error-panel';
+  const title = document.createElement('h1');
+  title.textContent = heading;
+  const detail = document.createElement('p');
+  detail.textContent = explanation;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Coba Lagi';
+  retry.addEventListener('click', () => window.location.reload());
+  panel.append(title, detail, retry);
+  preview.replaceChildren(panel);
+  retry.focus();
+}
+
+// Both archive entrances require this key from outside.
+function locksKeyInsideArchive(name: string, point: Vector3Save): boolean {
+  return name === 'Master Key' && point.x > 13 && point.y > 4.5 && point.z > -1;
+}
+
 export class Game {
+  readonly events = new GameplayEvents();
+  private menuPage: MenuPage = 'pause';
+  private readonly settings = readSettings();
+  private newGameDifficulty = this.settings.difficulty;
+  private editor?: SettingsMenu;
+  private readonly preferences: SettingsHost = {
+    values: this.settings,
+    preview: values => {
+      this.controls.pointerLock.pointerSpeed = values.sensitivity / 100;
+      previewPreferences(values, this.ambience);
+    },
+    apply: values => {
+      Object.assign(this.settings, values);
+      if (this.mainMenu) this.newGameDifficulty = values.difficulty;
+      this.applyPreferences();
+      return storeSettings({ ...values, difficulty: this.newGameDifficulty });
+    },
+  };
   private readonly ambience = new Ambience();
+  private readonly effectLabel = document.createElement('small');
+
+  setStatusEffect(effect?: StatusEffect): void {
+    this.effectLabel.textContent = effect ? effect.label + (effect.remainingSeconds === undefined
+      ? '' : ' · ' + Math.ceil(effect.remainingSeconds) + ' dtk') : '';
+  }
+
   private readonly hud = document.createElement('aside');
   private readonly flashlight: FlashlightRig;
   private readonly saveGroundRay = new THREE.Raycaster();
+  private readonly dropGroundRay = new THREE.Raycaster();
   private readonly saveGroundDirection = new THREE.Vector3(0, -1, 0);
-  private readonly hotbar = new Hotbar();
+  private readonly dropDirection = new THREE.Vector3(0, -1, 0);
+  private readonly dropForward = new THREE.Vector3();
+  private readonly roomMap = new RoomMap();
+  private readonly handItems = new Map<string, THREE.Object3D>();
+  private readonly hotbar = new Hotbar(index => {
+    if (this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen || index >= this.inventory.size) return;
+    this.activeSlot = index;
+    this.updateHud();
+    if (!this.controls.isLocked) this.controls.pointerLock.lock();
+  });
   private activeSlot = 0;
   private threat = 0;
+  private readonly keys = new Set<RingKey>();
+  private readonly foundDocuments = new Set<string>();
+  private journalParent: 'inventory' | 'game' = 'game';
+  private inspected = 0;
+  private lastObjective = '';
+  private readonly mapTargets = new Set<string>();
   private readonly inventory = new Set<string>();
   private readonly saveStore = new GameSaveStore();
   private checkpoint = new THREE.Vector3(-3.55, 2.2, 2.05);
   private checkpointName = 'Bedroom';
-  private currentFloorLabel = 'Floor 2';
+  private currentFloorLabel = '';
+  private currentLevel: SoundArea | '' = '';
+  private readonly menuHint = document.createElement('small');
   private fuseInstalled = false;
+  private relay: THREE.Mesh[] = [];
+  private relayStep = 0;
   private ended = false;
   private readonly endings = new EndingSystem();
-  private ghost: GhostAI | undefined;
+  private readonly furniture: SearchFurniture[] = [];
+  private capture?: { elapsed: number; start: THREE.Quaternion; face: THREE.Vector3; pauseAfter?: boolean };
+  private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
   private stunCooldown = 0;
+  private restartCooldown = 0;
+  private lastGrounded?: THREE.Vector3;
   private hiddenSpot: THREE.Object3D | undefined;
+  private hideMotion?: {
+    readonly from: THREE.Vector3;
+    readonly to: THREE.Vector3;
+    readonly fromYaw: number;
+    readonly toYaw: number;
+    readonly fromPitch: number;
+    readonly toPitch: number;
+    readonly entering: boolean;
+    elapsed: number;
+  };
+  private hideReturnView?: { yaw: number; pitch: number };
   private safeRespawnTime = 0;
   private readonly scene: Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: Renderer;
   private readonly controls: Controls;
+  private readonly pad = new GamepadInput();
+  private mainMenu?: MainMenu;
+  private padHints = false;
+  private readonly padMenu = document.createElement('dialog');
+  private menuIndex = 0;
   private readonly player: Player;
   private readonly collision: CollisionSystem;
   private readonly keypad: KeypadUI;
@@ -71,7 +190,7 @@ export class Game {
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
-    preview.textContent = 'The Last Night • Entering the estate…';
+    preview.textContent = 'Memuat mansion…';
     container.append(preview);
     this.scene = new Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -83,39 +202,58 @@ export class Game {
     // A camera's children are rendered only when the camera is part of the scene graph.
     this.scene.instance.add(this.camera);
     this.flashlight = new FlashlightRig(this.camera);
+    // The same array is populated after the model loads. stop() clears the bus.
+    bindGuardSounds(this.events, this.enemies);
     this.renderer = new Renderer(container, this.camera);
-    this.renderer.instance.domElement.addEventListener('click', this.ambience.start);
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
-    container.append(this.hud, this.hotbar.element);
-    this.controls = new Controls(this.camera, this.renderer.instance.domElement);
+    container.append(this.hud, this.hotbar.element, this.roomMap.element);
+    this.controls = new Controls(this.camera, this.renderer.instance.domElement, () => {
+      if (this.running && this.scene.mansionModel && !this.ended && !this.keypad.isOpen &&
+          !this.padMenu.open && !this.pad.active) this.openPadMenu();
+    });
+    window.addEventListener('keydown', this.onMenuKey);
     this.collision = new CollisionSystem(false);
     this.player = new Player(this.camera, this.controls, this.collision);
     this.interaction = new InteractionSystem(this.camera, 2.5,
-      (ray, distance) => this.prisonStart && this.collision.blocksAim(ray, distance));
+      (ray, distance) => this.prisonStart && this.blocksInteraction(ray, distance));
     this.puzzle = new PuzzleSystem();
+    this.applySettings();
     this.interactionPrompt = new InteractionPrompt();
     this.clueFeedback = new ClueFeedback();
+    let restorePointerAfterKeypad = false;
     this.keypad = new KeypadUI(
       this.puzzle,
       (code) => {
         const result = this.puzzle.submitCode(code);
+        this.events.emit({ type: 'keypad', result });
         if (result === 'correct') {
           this.unlockActiveDoor();
-          this.ghost?.activate();
-          this.showMessage(this.prisonStart ? 'Cell unlocked' : 'The Bedroom Unlocked', this.prisonStart ? 'Cross the corridor and take the stairs outside. Click to resume.' : 'A sound moves somewhere in the hallway.');
+          this.enemies.forEach((enemy) => enemy.activate());
+          this.showMessage(this.prisonStart ? 'Pintu Sel Terbuka' : 'Pintu Kamar Terbuka', this.prisonStart ? this.keyHint('Basement Key') : 'Ada suara bergerak di lorong.');
           this.updateHud();
         }
         return result;
       },
-      (locked) => this.controls.setGameplayInputLocked(locked),
+      (locked) => {
+        if (locked) restorePointerAfterKeypad = this.controls.pointerLock.isLocked;
+        this.controls.setGameplayInputLocked(locked);
+        if (!locked && restorePointerAfterKeypad && this.running && !this.ended &&
+            !this.mainMenu && !this.padMenu.open && !this.pad.active && !this.controls.isLocked) {
+          this.controls.pointerLock.lock();
+        }
+      },
     );
-    void this.scene.modelReady.then((loaded) => {
+    void this.scene.modelReady.then(async (loaded) => {
+      if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
-        preview.textContent = 'Mansion failed to load. Refresh to try again.';
+        showStartupRetry(preview, 'File mansion gagal dimuat', 'Periksa koneksi atau file permainan, lalu coba muat ulang. Data simpanan tidak dihapus.');
         return;
       }
-      preview.remove();
+      preview.textContent = 'Menyiapkan permainan…';
+      // Let the browser paint this real phase before synchronous gameplay setup.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (!this.running) return;
       const walkableSurfaces = this.scene.mansionModel.userData.walkableSurfaces as
         | THREE.Mesh[]
         | undefined;
@@ -136,15 +274,92 @@ export class Game {
         }
       }
       this.checkpoint.copy(this.camera.position);
+      this.relay = prepareExploration(this.scene.mansionModel);
       this.collision.setModelRoot(this.scene.mansionModel);
-      this.ghost = new GhostAI(this.scene.mansionModel, (state) => {
-        if (state === 'CHASE') this.showMessage('The Presence', 'It saw you. Run or hide.');
-      });
-      this.scene.instance.add(this.ghost.root);
+      const initial = this.safeCheckpoint(this.checkpoint);
+      if (!initial) {
+        this.showMessage('Sel tidak dapat diakses', 'Titik awal terhalang. Muat ulang permainan.');
+        return;
+      }
+      this.camera.position.copy(initial);
+      this.checkpoint.copy(initial);
+      const child = new GhostAI(this.scene.mansionModel, (state) => {
+        this.events.emit({ type: 'enemy', enemy: 'child', state });
+        if (state === 'CHASE') this.showMessage('Child Slendrina', 'Dia melihatmu. Lari atau bersembunyi.');
+      }, 'child', this.collision);
+      const husband = new GhostAI(this.scene.mansionModel, (state) => {
+        this.events.emit({ type: 'enemy', enemy: 'husband', state });
+        if (state === 'CHASE') this.showMessage('Slendrinas Husband', 'Dia melihatmu. Lari atau bersembunyi.');
+      }, 'husband', this.collision);
+      this.enemies.push(child, husband);
+      this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
+      for (const name of ['Stun Device', 'Master Key', 'Fuse']) {
+        const pickup = this.scene.mansionModel.getObjectByName(name);
+        if (!pickup) continue;
+        const prop = pickup.clone();
+        prop.name = 'Held ' + name;
+        prop.position.set(0.079, -0.066, -0.15);
+        prop.scale.setScalar(0.26);
+        if (name === 'Stun Device') prop.rotation.set(-0.78, Math.PI + 0.4, 0.12, 'YXZ');
+        else prop.rotation.set(Math.PI / 2, 0, name === 'Master Key' ? 2.25 : 0.95, 'ZXY');
+        prop.traverse(part => {
+          if (!(part instanceof THREE.Mesh) || !(part.material instanceof THREE.MeshStandardMaterial)) return;
+          part.material = part.material.clone();
+          part.material.emissive.add(part.material.color.clone().multiplyScalar(0.38));
+        });
+        this.camera.add(prop);
+        this.handItems.set(name, prop);
+      }
       this.updateFloorIndicator();
       this.updateHud();
+      this.openMainMenu();
+      preview.remove();
     });
+  }
+
+  private applyPreferences(): void {
+    this.preferences.preview(this.settings);
+    this.controls.invertMouse = this.settings.invertMouse;
+    this.pad.deadzone = this.settings.deadzone / 100;
+    this.renderer.configure?.(this.settings, this.scene.instance);
+  }
+
+  private applySettings(): void {
+    this.applyPreferences();
+    const { difficulty } = this.settings;
+    const previous = this.puzzle.getState().difficulty;
+    this.puzzle.changeDifficulty(difficulty);
+    const active = this.puzzle.getState().difficulty;
+    this.settings.difficulty = active;
+    this.enemies.forEach(enemy => enemy.setDifficulty(active));
+    if (active !== previous) this.events.emit({ type: 'difficulty', difficulty: active });
+  }
+
+  private openMainMenu(): void {
+    this.controls.setGameplayInputLocked(true);
+    this.pad.poll();
+    this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
+      if (save && !this.restoreSaveData(save)) return false;
+      if (!save) {
+        this.lives = startingLives[this.settings.difficulty];
+        this.applySettings();
+        this.updateHud();
+      }
+      this.mainMenu?.dispose();
+      this.mainMenu = undefined;
+      this.previousFrameTime = 0;
+      this.controls.setGameplayInputLocked(false);
+      this.ambience.start(this.soundArea);
+      this.pad.requireNeutral();
+      this.pad.active = usingPad;
+      // Reuse the canvas entry path while the click or key still has user activation.
+      if (!usingPad) this.renderer.instance.domElement.click();
+      return true;
+    }, this.preferences);
+    // Let the menu handle Start/Continue before retrying blocked playback.
+    window.addEventListener('click', this.ambience.unlock);
+    window.addEventListener('keydown', this.ambience.unlock, true);
   }
 
   get deltaTime(): number {
@@ -157,6 +372,7 @@ export class Game {
     }
 
     this.running = true;
+    if (!this.scene.mansionModel) this.controls.setGameplayInputLocked(true);
     this.previousFrameTime = 0;
     this.frameId = requestAnimationFrame(this.renderFrame);
   }
@@ -167,6 +383,9 @@ export class Game {
     }
 
     this.running = false;
+    this.editor?.dispose();
+    this.mainMenu?.dispose();
+    this.mainMenu = undefined;
     if (this.frameId !== undefined) {
       cancelAnimationFrame(this.frameId);
       this.frameId = undefined;
@@ -177,20 +396,49 @@ export class Game {
     this.interactionPrompt.dispose();
     this.clueFeedback.dispose();
     this.hud.remove();
+    this.roomMap.element.remove();
     this.hotbar.element.remove();
+    window.removeEventListener('keydown', this.onMenuKey);
+    this.padMenu.remove();
     this.controls.dispose();
-    this.renderer.instance.domElement.removeEventListener('click', this.ambience.start);
     document.removeEventListener('visibilitychange', this.updateAmbience);
+    window.removeEventListener('click', this.ambience.unlock);
+    window.removeEventListener('keydown', this.ambience.unlock, true);
     this.ambience.dispose();
+    this.events.clear();
     this.renderer.dispose();
   }
 
+  private get soundArea(): SoundArea {
+    return this.currentLevel || (this.camera.position.y < 0 ? 'B1' : 'L1');
+  }
+
   private readonly updateAmbience = (): void => {
-    this.ambience.update(this.camera.position.y < 0, this.ended || document.hidden, this.threat);
+    let alert: Alert = 'calm';
+    for (const enemy of this.enemies) {
+      if (!enemy.root.visible || this.safeRespawnTime > 0) continue;
+      if (enemy.currentState === 'CHASE') {
+        alert = 'chase';
+        break;
+      }
+      if ((enemy.currentState === 'INVESTIGATE' || enemy.currentState === 'SEARCH') &&
+          enemy.proximity(this.camera.position) > 0) alert = 'search';
+    }
+    this.ambience.update(this.soundArea, this.ended || this.padMenu.open || document.hidden, this.threat, alert);
   };
 
   private readonly renderFrame = (time: number): void => {
     if (!this.running) {
+      return;
+    }
+
+    if (!this.scene.mansionModel || this.mainMenu) {
+      this.interactionPrompt.setAiming(false, false);
+      if (this.mainMenu) {
+        this.pad.poll();
+        this.mainMenu.navigate(this.pad);
+      }
+      this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
 
@@ -200,109 +448,344 @@ export class Game {
         : Math.min((time - this.previousFrameTime) / 1000, 0.1);
     this.previousFrameTime = time;
 
-    for (const [door, motion] of this.opening) {
-      motion.time = Math.min(1, motion.time + this.currentDeltaTime / 0.58);
-      const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
-      const angle = door.userData.swing * (motion.open ? progress : 1 - progress);
-      if (!this.collision.rotateDoor(door, angle, this.camera.position)) {
-        // Reverse along the travelled arc instead of pushing the player.
-        motion.open = !motion.open;
-        motion.time = 1 - motion.time;
-        this.showMessage('Door blocked', 'Step clear of the doorway.');
-      } else if (motion.time === 1) {
-        door.userData.isOpen = motion.open;
-        this.opening.delete(door);
-        this.ambience.playLatch();
-      }
+    if (this.capture) {
+      this.animateCapture(this.currentDeltaTime);
+      this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
     }
-    this.threat = this.hiddenSpot || this.safeRespawnTime > 0 || this.ended ? 0 :
-      this.ghost?.proximity(this.camera.position) ?? 0;
-    if (this.scene.warn(this.currentDeltaTime, this.threat)) this.ambience.knock();
-    this.updateAmbience();
-    if (this.ended) {
-      this.renderer.render(this.scene.instance, this.camera);
+    const wasPaused = this.padMenu.open;
+    this.updateController();
+    if (wasPaused || this.padMenu.open || this.ended) {
+      this.interactionPrompt.setAiming(false, false);
+      this.currentDeltaTime = 0;
+      if (this.padMenu.open && !this.ended) this.renderer.render(this.scene.instance, this.camera, time, true);
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
 
-    if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
-    const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
-    if (floors?.length && this.camera.position.y < floors[0] - 2) {
-      this.returnToCheckpoint();
-      this.showMessage('Back at checkpoint', 'You fell outside the playable area.');
+    for (const unit of this.furniture) {
+      const owned = this.keys.has(unit.key.name as RingKey) || this.inventory.has(unit.key.name);
+      unit.updateMotion(this.currentDeltaTime, owned);
     }
+    this.clueFeedback.update(this.currentDeltaTime);
+    for (const [door, motion] of this.opening) {
+      const previousTime = motion.time;
+      motion.time = Math.min(1, motion.time + this.currentDeltaTime / 0.58);
+      const angle = doorAngle(door, motion);
+      if (!this.collision.rotateDoor(door, angle, this.camera.position, this.enemies.filter(e=>e.root.visible).map(e=>e.root.position))) {
+        // Reverse along the travelled arc instead of pushing the player.
+        motion.open = !motion.open;
+        motion.time = 1 - previousTime;
+        this.showMessage('Pintu Terhalang', 'Menjauhlah dari ambang pintu.');
+      } else if (motion.time === 1) {
+        door.userData.isOpen = motion.open;
+        this.opening.delete(door);
+        this.ambience.playLatch();
+        this.updateHud();
+      }
+    }
+    this.threat = this.hiddenSpot || this.safeRespawnTime > 0 || this.ended ? 0 :
+      Math.max(0, ...this.enemies.map((enemy) => enemy.proximity(this.camera.position)));
+    if (this.scene.warn(this.currentDeltaTime, this.threat)) this.ambience.knock();
+    this.updateAmbience();
+    if (this.controls.isLocked && !this.keypad.isOpen && !document.hidden) {
+      this.restartCooldown = Math.max(0, this.restartCooldown - this.currentDeltaTime);
+    }
+
+    const before = this.camera.position.clone();
+    if (Number.isFinite(before.x + before.y + before.z)) {
+      if (!this.hiddenSpot) this.player.update(this.currentDeltaTime);
+      const surface = this.player.onStairs ? 'stairs' : this.soundArea === 'B1' ? 'concrete'
+        : this.soundArea === 'courtyard' ? 'soil' : 'wood';
+      this.ambience.step(Math.hypot(before.x - this.camera.position.x, before.z - this.camera.position.z),
+        this.controls.crouching, this.controls.sprinting, surface);
+    }
+    this.advanceHideMotion(this.currentDeltaTime);
+    const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
+    const eye = this.camera.position;
+    if (floors?.length && (!Number.isFinite(eye.x + eye.y + eye.z) ||
+        eye.y < floors[0] - 2 || eye.y > floors[floors.length - 1] + 3 ||
+        (this.prisonStart && (Math.abs(eye.x) > 55 || Math.abs(eye.z) > 35)))) {
+      this.returnToCheckpoint('fall');
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+    if (this.prisonStart && !this.hiddenSpot) this.checkGround();
     this.updateFloorIndicator();
     this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
     this.updateStorageCheckpoint();
     this.safeRespawnTime = Math.max(0, this.safeRespawnTime - this.currentDeltaTime);
-    if (this.ghost && this.safeRespawnTime === 0) {
-      const result = this.ghost.update(
-        this.currentDeltaTime,
-        this.camera.position,
-        this.controls.sprinting,
-        this.controls.crouching,
-        this.hiddenSpot !== undefined,
-      );
-      if (result.alerted && this.ghost.currentState === 'INVESTIGATE') {
-        this.showMessage('Noise Heard', 'The presence is investigating your footsteps.');
+    if (this.controls.isLocked && this.safeRespawnTime === 0) {
+      for (const enemy of this.enemies) {
+        const result = enemy.update(
+          this.currentDeltaTime,
+          this.camera.position,
+          this.controls.sprinting,
+          this.controls.crouching,
+          this.hiddenSpot !== undefined,
+        );
+        if (result.alerted && enemy.currentState === 'CHASE' && !result.caught) {
+          const offset = this.camera.worldToLocal(enemy.root.getWorldPosition(new THREE.Vector3()));
+          this.ambience.enemySpotted(enemy.modelKind, offset.x / (Math.hypot(offset.x, offset.z) || 1));
+        }
+        if (result.alerted && enemy.currentState === 'INVESTIGATE') {
+          this.showMessage('Suara Terdengar', `${enemy.modelKind === 'child' ? 'Child Slendrina' : 'Slendrinas Husband'} menyelidiki langkah kakimu.`);
+        }
+        if (result.caught) {
+          this.beginCapture(enemy);
+          this.frameId = requestAnimationFrame(this.renderFrame);
+          return;
+        }
       }
-      if (result.caught) this.handlePlayerCaught();
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
-    const interactionTarget = this.hiddenSpot ? undefined : this.interaction.update();
-    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot);
-    if (this.controls.consumeInteractPressed()) {
+    this.hotbar.updateStun(this.stunCharges, this.stunCooldown);
+    const interactionTarget = this.hiddenSpot || this.keypad.isOpen ? undefined : this.interaction.update();
+    this.interactionPrompt.setAiming(!this.hiddenSpot && !this.keypad.isOpen, !!interactionTarget);
+    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.pad.active);
+    if (this.controls.consumeInteractPressed() && !this.keypad.isOpen) {
       if (this.hiddenSpot) {
-        const exit = this.hiddenSpot.userData.hideExitPosition as THREE.Vector3 | undefined;
-        if (exit && this.collision.isModelPositionClear(exit) && this.isSafeSavePosition(exit)) {
-          this.camera.position.copy(exit);
-          this.player.resetMotion();
-          this.hiddenSpot = undefined;
-          this.showMessage('Hiding Place', 'You left the hiding place.');
-        } else {
-          this.showMessage('Hiding Place', 'There is no clear space to leave here. Try again.');
+        if (!this.hideMotion) {
+          const exit = this.safeHideExit(this.hiddenSpot);
+          if (exit) {
+            const view = this.hideReturnView ?? { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
+            this.beginHideMotion(exit, view.yaw, view.pitch, false);
+          } else {
+            this.returnToCheckpoint('blocked');
+          }
         }
       } else {
         this.interaction.interactCurrent();
       }
     }
     const selected = this.controls.consumeSlot();
-    if (selected !== undefined) {
+    if (selected !== undefined && selected < this.inventory.size) {
       this.activeSlot = selected;
       this.updateHud();
     }
-    if (this.controls.consumeFlashlightPressed() && this.inventory.has('Flashlight')) {
-      this.activeSlot = [...this.inventory].indexOf('Flashlight');
-      this.flashlight.toggle();
-      this.updateHud();
-    }
-    if (this.controls.consumeStunPressed()) {
-      if (!this.inventory.has('Stun Device')) {
-        this.showMessage('Stun Device', 'Find the device near your starting point.');
-      } else if (this.stunCooldown > 0) {
-        this.showMessage('Stun Device Cooling', `${this.stunCooldown.toFixed(0)} seconds until ready.`);
-      } else if (this.stunCharges > 0) {
-        if (this.ghost?.stun(4)) {
-          this.activeSlot = [...this.inventory].indexOf('Stun Device');
-          this.stunCharges -= 1;
-          this.stunCooldown = 8;
-          this.showMessage('Presence Stunned', 'The device stopped it briefly. Keep moving.');
-          this.updateHud();
-        } else {
-          this.showMessage('Stun Device', 'The presence has not appeared yet.');
-        }
-      } else {
-        this.showMessage('Stun Device Empty', 'No charges remain.');
-      }
-    }
-    this.renderer.render(this.scene.instance, this.camera);
+    if (this.controls.consumeFlashlightPressed()) this.useItem('Flashlight');
+    if (this.controls.consumeStunPressed()) this.useItem('Stun Device');
+    if (this.controls.consumeDropPressed() && !this.hiddenSpot) this.dropSelectedItem();
+    this.renderer.render(this.scene.instance, this.camera, time);
     this.frameId = requestAnimationFrame(this.renderFrame);
   };
 
+  private useItem(id: string): void {
+    if (id === 'Flashlight' && this.inventory.has('Flashlight')) {
+      this.activeSlot = [...this.inventory].indexOf('Flashlight');
+      this.ambience.flashlight(this.flashlight.toggle());
+      this.updateHud();
+    }
+    if (id === 'Stun Device') {
+      if (!this.inventory.has('Stun Device')) {
+        const dropped = this.scene.mansionModel?.getObjectByName('Stun Device')?.userData.dropped;
+        this.showMessage('Alat Kejut', dropped ? 'Ambil kembali alat kejut yang kamu jatuhkan.' :
+          'Di tengah lorong B1, periksa gudang di sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
+      } else if (this.stunCooldown > 0) {
+        this.showMessage('Alat Kejut Mendingin', `${Math.ceil(this.stunCooldown)} detik lagi hingga siap.`);
+      } else if (this.stunCharges > 0) {
+        const distance = (enemy: GhostAI) => enemy.distanceToPlayer(this.camera.position, this.controls.crouching);
+        const nearestEnemy = [...this.enemies].sort((a,b) => distance(a) - distance(b))[0];
+        if (!this.hiddenSpot && nearestEnemy?.stun(this.camera.position, this.controls.crouching)) {
+          this.activeSlot = [...this.inventory].indexOf('Stun Device');
+          this.stunCharges -= 1;
+          this.ambience.stun();
+          this.stunCooldown = 8;
+          this.showMessage('Hantu Tersengat', 'Hantu di dekatmu tertahan sesaat. Terus bergerak.');
+          this.updateHud();
+        } else {
+          this.showMessage('Alat Kejut', 'Dekati hantu hingga 2,2 m dan pastikan pandanganmu tidak terhalang.');
+        }
+      } else {
+        this.showMessage('Alat Kejut Habis', 'Tidak ada daya tersisa.');
+      }
+    }
+  }
+
   private setFuseInstalled(installed: boolean): void {
+    if (installed) {
+      const slot = [...this.inventory].indexOf('Fuse');
+      if (this.inventory.delete('Fuse')) {
+        if (slot < this.activeSlot) this.activeSlot--;
+        this.activeSlot = Math.min(this.activeSlot, Math.max(0, this.inventory.size - 1));
+      }
+      const fuse = this.scene.mansionModel?.getObjectByName('Fuse');
+      if (fuse) {
+        fuse.visible = false;
+        delete fuse.userData.dropped;
+      }
+    }
     this.fuseInstalled = installed;
     const indicator = this.scene.mansionModel?.getObjectByName('Panel indicator');
     if (indicator instanceof THREE.Mesh) indicator.material.color.setHex(installed ? 0x94d9aa : 0xe95b36);
+  }
+
+  private alertHusbandToDoor(door: THREE.Object3D): void {
+    door.updateWorldMatrix(true, false);
+    const soundPosition = door.getWorldPosition(new THREE.Vector3());
+    this.enemies.find(enemy => enemy.modelKind === 'husband')?.hearDoor(soundPosition);
+  }
+
+  private checkGround(): void {
+    const eye = this.camera.position;
+    const previous = this.lastGrounded;
+    if (this.opening.size) {
+      this.lastGrounded = undefined;
+      return;
+    }
+    if (this.player.falling) {
+      if (!previous || previous.y - (eye.y + 1.65 - this.eyeHeight) < 1) return;
+      this.lastGrounded = undefined;
+      if (Math.hypot(previous.x - eye.x, previous.z - eye.z) <= 2.5 &&
+          this.isSafeSavePosition(previous, 0.04) && this.collision.isModelPositionClear(previous)) {
+        eye.copy(previous);
+        this.player.resetMotion();
+      } else this.returnToCheckpoint('fall');
+      return;
+    }
+    const standing = eye.clone();
+    if (this.player.crouching) standing.y += 0.6;
+    if (previous && previous.distanceToSquared(standing) < 0.04) return;
+    if (this.isSafeSavePosition(standing, 0.04) && this.collision.isModelPositionClear(standing)) {
+      this.lastGrounded = standing;
+    }
+  }
+
+  private blocksInteraction(ray: THREE.Ray, distance: number): boolean {
+    if (this.collision.blocksAim(ray, distance)) return true;
+    // Some walkable faces are absent from the static octree. Cast from above
+    // so one-sided floors also block reaching up through a ceiling.
+    const surfaces = this.scene.mansionModel?.userData.walkableSurfaces;
+    if (!surfaces?.length || Math.abs(ray.direction.y) < 0.001) return false;
+    const down = ray.direction.y < 0;
+    const probe = new THREE.Raycaster(
+      down ? ray.origin : ray.at(distance, new THREE.Vector3()),
+      down ? ray.direction : ray.direction.clone().negate(), 0.025, distance - 0.025);
+    probe.layers.enable(1);
+    return probe.intersectObjects(surfaces, false).length > 0;
+  }
+
+  private get eyeHeight(): number {
+    return this.player.crouching || this.controls.crouching ? 1.05 : 1.65;
+  }
+
+  private inDoorSwing(point: THREE.Vector3): boolean {
+    return this.roomDoors.some(door => {
+      const hinge = door.children[0];
+      const { width, swing } = door.userData;
+      if (!hinge || !width || !swing) return false;
+      const local = door.worldToLocal(point.clone()).sub(hinge.position);
+      const hand = -Math.sign(hinge.position.x);
+      // All active leaves sweep a quarter circle. Allow for the item footprint.
+      return Math.abs(local.y) < 0.5 && Math.hypot(local.x, local.z) < width + 0.22 &&
+        local.x * hand > -0.22 && local.z * hand * Math.sign(swing) < 0.22;
+    });
+  }
+
+  private droppedPositions(): THREE.Vector3[] {
+    const positions: THREE.Vector3[] = [];
+    for (const id of INVENTORY_ITEMS) {
+      const prop = this.scene.mansionModel?.getObjectByName(id);
+      if (prop?.visible && prop.userData.dropped) positions.push(prop.getWorldPosition(new THREE.Vector3()));
+    }
+    return positions;
+  }
+
+  private findDropPoint(name: string, target: THREE.Vector3, start: THREE.Vector3, surfaces: THREE.Mesh[],
+    occupied: THREE.Vector3[], origin = this.camera.position): THREE.Vector3 | undefined {
+    // Only try a nearby point if another item occupies the intended spot.
+    // Never route a blocked drop around a wall, door or missing floor.
+    const offsets = [[0,0],[0.5,0],[-0.5,0],[0,0.5],[0,-0.5],[0.5,0.5],[-0.5,0.5],[0.5,-0.5],[-0.5,-0.5]];
+    for (const [dx,dz] of offsets) {
+      const x = target.x + dx, z = target.z + dz;
+      const point = this.checkDropPoint(name, x, z, start, origin, surfaces);
+      if (!point) {
+        if (!dx && !dz) return;
+        continue;
+      }
+      if (!overlapsDrop(point, occupied)) return point;
+    }
+  }
+
+  private checkDropPoint(name: string, x: number, z: number, start: THREE.Vector3, origin: THREE.Vector3,
+    surfaces: THREE.Mesh[]): THREE.Vector3 | undefined {
+    this.dropGroundRay.layers.enable(1);
+    this.dropGroundRay.far = 5;
+    this.dropGroundRay.set(new THREE.Vector3(x, origin.y, z), this.dropDirection);
+    const floor = this.dropGroundRay.intersectObjects(surfaces, false).find(hit =>
+      hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65);
+    if (!floor || Math.abs(floor.point.y + 1.65 - start.y) > 0.4 ||
+        this.inDoorSwing(floor.point) || locksKeyInsideArchive(name, floor.point)) return;
+    const forward = new THREE.Vector3(x - origin.x, 0, z - origin.z);
+    const reach = forward.length();
+    if (reach > 0 && this.collision.blocksAim(new THREE.Ray(origin, forward.normalize()), reach + 0.05)) return;
+    const standing = new THREE.Vector3(x, floor.point.y + 1.65, z);
+    const samples = Math.max(1, Math.ceil(reach / 0.22));
+    for (let i = 1; i <= samples; i++) {
+      const point = start.clone().lerp(standing, i / samples);
+      if (!this.isSafeSavePosition(point, 0.15) || !this.collision.isModelPositionClear(point)) return;
+    }
+    const drop = new THREE.Vector3(x, floor.point.y + dropHeight(name), z);
+    const direction = drop.clone().sub(origin);
+    const distance = direction.length();
+    if (!this.blocksInteraction(new THREE.Ray(origin, direction.normalize()), distance)) return drop;
+  }
+
+  private dropSelectedItem(): void {
+    const items = [...this.inventory];
+    const name = items[this.activeSlot];
+    if (!name) {
+      this.showMessage('Slot Kosong', 'Pilih barang sebelum menjatuhkannya.');
+      return;
+    }
+    if (name === 'Master Key' && this.camera.position.x > 12 && this.camera.position.y > 5 && this.camera.position.z > -2) {
+      this.showMessage('Simpan Kuncinya', 'Keluar dari ruang arsip sebelum menjatuhkan kunci.');
+      return;
+    }
+    if (name === 'Fuse' && this.fuseInstalled) {
+      this.showMessage('Sekring Terpasang', 'Sekring yang sudah dipasang tidak dapat dilepas.');
+      return;
+    }
+
+    const item = this.scene.mansionModel?.getObjectByName(name);
+    const parent = item?.parent;
+    const surfaces = this.scene.mansionModel?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
+    if (!item || !parent || !surfaces?.length) {
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
+      return;
+    }
+
+    this.camera.getWorldDirection(this.dropForward);
+    this.dropForward.y = 0;
+    if (this.dropForward.lengthSq() < 0.001) {
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada tempat aman untuk menjatuhkan barang ini.');
+      return;
+    }
+    this.dropForward.normalize();
+    const target = this.camera.position.clone().addScaledVector(this.dropForward, 0.85);
+    const occupied = this.droppedPositions();
+    const start = this.camera.position.clone();
+    start.y += 1.65 - this.eyeHeight;
+    const dropPosition = this.findDropPoint(name, target, start, surfaces, occupied);
+    if (!dropPosition) {
+      this.showMessage('Tidak Bisa Menjatuhkan Barang', 'Tidak ada ruang aman di depanmu. Coba bergeser.');
+      return;
+    }
+
+    item.updateWorldMatrix(true, false);
+    parent.updateWorldMatrix(true, false);
+    item.position.copy(parent.worldToLocal(dropPosition));
+    item.updateWorldMatrix(false, true);
+    item.userData.dropped = true;
+    item.visible = true;
+    if (name === 'Stun Device') item.userData.stunCharges = this.stunCharges;
+    this.inventory.delete(name);
+    this.events.emit({ type: 'drop', item: name, position: item.getWorldPosition(new THREE.Vector3()) });
+    if (name === 'Flashlight') this.flashlight.setOwned(false);
+    this.activeSlot = Math.min(this.activeSlot, Math.max(0, this.inventory.size - 1));
+    this.showMessage('Barang Dijatuhkan', `${itemName(name)} jatuh di dekatmu. Tekan ${this.pad?.active ? 'A' : 'E'} untuk mengambilnya kembali.`);
+    this.updateHud();
   }
 
   private setRoomOpen(door: THREE.Object3D, open: boolean): void {
@@ -312,6 +795,36 @@ export class Game {
   }
 
   private registerModelInteractions(): void {
+    this.relay?.forEach((object, index) => {
+      this.interaction.register({
+        object, prompt: 'E • Tekan kontak ' + (index + 1),
+        canInteract: () => this.relayStep < relayOrder.length,
+        onInteract: () => {
+          if (!this.foundDocuments.has('archive')) {
+            this.showMessage('Pengaman gerbang', 'Urutan kontak tercatat di Kamar 3 lantai 2. Cari Kunci Kobalt di laci ruang kerja lantai 1.');
+            return;
+          }
+          this.relayStep = relayOrder[this.relayStep] === index + 1 ? this.relayStep + 1 : 0;
+          showRelay(this.relay, this.relayStep);
+          this.showMessage('Pengaman gerbang', this.relayStep === relayOrder.length ? 'Pengaman mekanis terbuka.' :
+            this.relayStep ? 'Kontak tersambung · ' + this.relayStep + '/3' : 'Urutan salah. Mulai lagi. Periksa Catatan Arsip di jurnal.');
+          this.updateHud();
+        },
+      });
+    });
+    for (const unit of this.scene.mansionModel?.children ?? []) {
+      if (!(unit instanceof SearchFurniture)) continue;
+      this.furniture.push(unit);
+      this.interaction.register({
+        object: unit,
+        canInteract: () => unit.facesPlayer(this.camera.position),
+        get prompt() { return 'E • ' + (unit.open ? 'Tutup ' : 'Buka ') + unit.label; },
+        onInteract: () => {
+          unit.open = !unit.open;
+          this.ambience.playLatch();
+        },
+      });
+    }
     const modelDoors = this.scene.mansionModel?.userData.modelDoors as THREE.Object3D[] | undefined;
     const bedroomDoor = modelDoors?.find((door) => door.name === 'Bedroom Door');
     const openBedroomKeypad = (): void => {
@@ -320,7 +833,7 @@ export class Game {
       if (this.puzzle.isSolved) {
         this.unlockActiveDoor();
       } else {
-        this.keypad.setDoorName(this.prisonStart ? 'Cell Door' : 'Bedroom Door');
+        this.keypad.setDoorName(this.prisonStart ? 'Pintu Sel' : 'Pintu Kamar');
         this.keypad.open();
       }
     };
@@ -332,24 +845,27 @@ export class Game {
 
         this.unregisterDoors.push(this.interaction.register({
           object: door,
-          get prompt() { return motion.has(door) ? door.name : 'E • ' + (door.userData.isOpen ? 'Close ' : 'Open ') + door.name; },
+          get prompt() { return motion.has(door) ? roomName(door.name) : 'E • ' + (door.userData.isOpen ? 'Tutup ' : 'Buka ') + roomName(door.name); },
           onInteract: () => {
             if (this.opening.has(door)) return;
             if (door.userData.isOpen) {
               this.opening.set(door, { time: 0, open: false });
+              this.ambience.playDoor(false);
+              this.alertHusbandToDoor(door);
               return;
             }
-            // Legacy saves may place players inside the archive without a key.
-            const inside = this.camera.position.x > 13 && this.camera.position.z > -1;
-            if (door.userData.requiresKey && !inside && !this.inventory.has('Master Key')) {
-              this.showMessage('Sealed archive', 'A brass tag reads “Spare key on the upstairs landing.”');
+            const key = door.userData.key;
+            const insideArchive = key === 'Master Key' && this.camera.position.x > 13 && this.camera.position.z > -1;
+            if (key && !insideArchive && !this.inventory.has(key) && !this.keys.has(key)) {
+              this.showMessage('Pintu Terkunci • ' + keyName(key), this.keyHint(key));
               this.ambience.knock();
               return;
             }
             this.opening.set(door, { time: 0, open: true });
-            this.ambience.playLatch();
-            if (door.userData.requiresKey) {
-              this.showMessage('A ledger lies open', 'Every name is crossed out. The last line is still wet.');
+            this.ambience.playDoor(true);
+            this.alertHusbandToDoor(door);
+            if (door.userData.key === 'Master Key') {
+              this.showMessage('Buku Catatan Terbuka', 'Semua nama telah dicoret. Baris terakhir tintanya masih basah.');
               this.scene.disturbLight();
               this.ambience.knock();
             }
@@ -360,8 +876,8 @@ export class Game {
       const unregister = this.interaction.register({
         object: door,
         prompt: door.name === 'Bedroom Door'
-          ? 'Press E to Use Keypad'
-          : 'Press E to Use Main Gate',
+          ? 'Tekan E untuk memakai panel kode'
+          : 'Tekan E untuk membuka gerbang utama',
         onInteract: () => {
           if (door.name === 'Bedroom Door') {
             openBedroomKeypad();
@@ -369,12 +885,14 @@ export class Game {
           }
           if (door.name === 'Main Exit Door') {
             const hasKey = this.inventory.has('Master Key');
-            if (!this.fuseInstalled || !hasKey) {
+            const secured = !!this.relay?.length && this.relayStep < relayOrder.length;
+            if (!this.fuseInstalled || !hasKey || secured) {
               const missing = [
-                !this.fuseInstalled ? 'install the Fuse at the panel' : '',
-                !hasKey ? 'find the Master Key' : '',
-              ].filter(Boolean).join(' and ');
-              this.showMessage('Main Exit Locked', `You must ${missing}.`);
+                !this.fuseInstalled ? 'memasang sekring di panel' : '',
+                !hasKey ? 'menemukan Kunci Utama' : '',
+                secured ? 'membuka pengaman di ruang santai lantai 1' : '',
+              ].filter(Boolean).join(' dan ');
+              this.showMessage('Gerbang Keluar Terkunci', `Kamu harus ${missing} terlebih dahulu.`);
               return;
             }
             door.visible = false;
@@ -392,19 +910,44 @@ export class Game {
     if (bedroomDoor && bedroomKeypad) {
       this.interaction.register({
         object: bedroomKeypad,
-        prompt: 'Press E to Use Keypad',
+        prompt: 'Tekan E untuk memakai panel kode',
         onInteract: openBedroomKeypad,
       });
     }
 
-    const ledger = this.findModelNode(/^Caretaker ledger$/);
-    if (ledger) this.interaction.register({
-      object: ledger, prompt: 'E • Read the caretaker’s log',
-      onInteract: () => this.showMessage('14 October', 'Fuse locked in the east archive upstairs. The key is on the red chair by the landing.'),
-    });
+    for (const doc of documents) {
+      const object = this.scene.mansionModel?.getObjectByName(doc.node);
+      if (object) this.interaction.register({
+        object, prompt: 'E • Baca ' + doc.title,
+        onInteract: () => {
+          this.foundDocuments.add(doc.id);
+          this.updateHud();
+          this.showMessage(doc.title, doc.body);
+        },
+      });
+    }
+
+    const pickupAllowed = (item: THREE.Object3D) => {
+      const unit = this.furniture.find(candidate => candidate.key === item);
+      return () => !unit || !!item.userData.dropped || unit.canTake(this.camera.position);
+    };
+    for (const key of KEY_IDS) {
+      const object = this.scene.mansionModel?.getObjectByName(key);
+      if (!object) continue;
+      this.interaction.register({object, canInteract: pickupAllowed(object), prompt: 'E • Ambil ' + keyName(key), onInteract: () => {
+        if (this.keys.has(key)) return;
+        this.keys.add(key);
+        this.ambience.pickupKey();
+        object.visible = false;
+        this.events.emit({ type: 'pickup', item: key, position: object.getWorldPosition(new THREE.Vector3()) });
+        this.showMessage(keyName(key), 'Kunci ditambahkan ke gantungan. Gunakan pada pintu yang sesuai.');
+        this.updateHud();
+      }});
+    }
+
 
     const clues: [RegExp, PuzzleClueId][] = [
-      [/note/i, 'note'],
+      [/^Note$/i, 'note'],
       [/photo|family.*picture|picture/i, 'photograph'],
       [/calendar/i, 'calendar'],
     ];
@@ -424,17 +967,29 @@ export class Game {
     for (const name of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
       const item = this.findModelNode(new RegExp(`^${name}$`, 'i'));
       if (!item) continue;
+      item.userData.home = item.position.clone();
       this.interaction.register({
         object: item,
-        prompt: 'E • Pick up ' + name,
+        canInteract: pickupAllowed(item),
+        prompt: 'E • Ambil ' + itemName(name),
         onInteract: () => {
-          if (this.inventory.has(name) || this.inventory.size >= SLOT_COUNT) return;
+          if (this.inventory.has(name) || (name === 'Fuse' && this.fuseInstalled)) return;
+          if (this.inventory.size >= SLOT_COUNT) {
+            this.showMessage('Inventaris Penuh', 'Jatuhkan satu barang untuk menyediakan tempat.');
+            return;
+          }
           item.visible = false;
           this.inventory.add(name);
+          if (name === 'Master Key') this.ambience.pickupKey();
+          delete item.userData.dropped;
+          this.events.emit({ type: 'pickup', item: name, position: item.getWorldPosition(new THREE.Vector3()) });
           this.activeSlot = this.inventory.size - 1;
           if (name === 'Flashlight') this.flashlight.setOwned(true);
-          if (name === 'Stun Device') this.stunCharges = 3;
-          this.showMessage('Item Collected', `${name} added to inventory.`);
+          if (name === 'Stun Device') {
+            this.stunCharges = typeof item.userData.stunCharges === 'number' ? item.userData.stunCharges : 3;
+            delete item.userData.stunCharges;
+          }
+          this.showMessage('Barang Diambil', `${itemName(name)} ditambahkan ke inventaris.`);
           this.updateHud();
         },
       });
@@ -444,71 +999,150 @@ export class Game {
     if (panel) {
       this.interaction.register({
         object: panel,
-        prompt: 'Press E to Install Fuse',
+        canInteract: () => !this.fuseInstalled,
+        prompt: 'Tekan E untuk memasang sekring',
         onInteract: () => {
+          if (this.fuseInstalled) return;
           if (!this.inventory.has('Fuse')) {
-            this.showMessage('Fuse Panel', this.prisonStart ? 'The upstairs east archive holds the Fuse.' : 'Find the Fuse in the Living Room first.');
+            this.showMessage('Panel Sekring', this.droppedItemHint('Fuse') ??
+              (this.prisonStart ? 'Sekring berada di arsip lantai atas, sayap timur.' : 'Temukan sekring di ruang keluarga terlebih dahulu.'));
             return;
           }
           this.setFuseInstalled(true);
-          this.showMessage('Objective Updated', this.prisonStart ? 'Fuse installed.' : 'Fuse installed. Find the Master Key in Storage.');
+          this.showMessage('Tujuan Diperbarui', this.prisonStart ? 'Sekring terpasang.' : 'Sekring terpasang. Temukan Kunci Utama di ruang penyimpanan.');
           this.updateHud();
         },
       });
     }
 
-    for (const name of ['Bedroom Wardrobe', 'Hallway Cabinet', 'Storage Cover']) {
+    for (const name of ['Bedroom Wardrobe', 'Hallway Cabinet', 'Storage Cover', 'Supply Locker']) {
       const spot = this.findModelNode(new RegExp(`^${name}$`, 'i'));
       if (!spot) continue;
       this.interaction.register({
         object: spot,
-        prompt: 'Press E to Hide',
+        prompt: 'Tekan E untuk bersembunyi',
+        canInteract: () => !this.prisonStart ||
+          (spot.worldToLocal(this.camera.position.clone()).z > 0 && !!this.safeHideExit(spot)),
         onInteract: () => {
           const position = spot.userData.hidePosition as THREE.Vector3 | undefined;
-          if (position) this.camera.position.copy(position);
-          this.hiddenSpot = spot;
-          this.showMessage('Hidden', 'Stay quiet. Press E to leave.');
+          if (position && !this.hideMotion) {
+            this.hideReturnView = { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
+            this.hiddenSpot = spot;
+            this.beginHideMotion(position, spot.userData.hideYaw ?? Math.PI, 0, true);
+            this.showMessage('Bersembunyi', this.pad.active ? 'Jangan bergerak. Tekan A untuk keluar.' : 'Jangan bergerak. Tekan E untuk keluar.');
+          }
         },
       });
     }
   }
 
   private updateStorageCheckpoint(): void {
-    if (this.checkpointName !== 'Bedroom') return;
+    if (this.checkpointName !== 'Bedroom' || this.ended || this.lives <= 0 || this.hiddenSpot ||
+        !this.puzzle.isSolved || (this.prisonStart && !this.keys.has('Basement Key'))) return;
     const bounds = this.scene.mansionModel?.userData.roomBounds as
       | Record<string, { minX: number; maxX: number; minZ: number; maxZ: number; minY?: number; maxY?: number }>
       | undefined;
     const storage = bounds?.['Storage Room'];
-    if (!storage || (storage.minY !== undefined && this.camera.position.y < storage.minY + 1.1) ||
-      (storage.maxY !== undefined && this.camera.position.y > storage.maxY + 1.65) ||
+    const feet = this.camera.position.y - this.eyeHeight;
+    if (!storage || (storage.minY !== undefined && feet < storage.minY - 0.12) ||
+      (storage.maxY !== undefined && feet > storage.maxY) ||
       this.camera.position.x < storage.minX || this.camera.position.x > storage.maxX ||
       this.camera.position.z < storage.minZ || this.camera.position.z > storage.maxZ) return;
     const checkpoints = this.scene.mansionModel?.userData.checkpoints as
       | { storage?: THREE.Vector3 }
       | undefined;
-    if (!checkpoints?.storage) return;
-    this.checkpoint.copy(checkpoints.storage);
+    if (!checkpoints?.storage || Math.abs(feet + 1.65 - checkpoints.storage.y) > 0.45) return;
+    const landing = this.safeCheckpoint(checkpoints.storage);
+    if (!landing) return;
+    this.checkpoint.copy(landing);
     this.checkpointName = 'Storage Room';
     if (this.prisonStart) {
       this.ambience.knock();
       this.scene.disturbLight();
     }
-    this.showMessage('Checkpoint Reached', this.prisonStart ? 'L2 landing checkpoint activated.' : 'Storage Room checkpoint activated.');
+    const data = this.createSaveData();
+    const saved = data.ending === 'none' && this.saveStore.save(data);
+    this.events.emit({ type: 'checkpoint', checkpoint: data.checkpoint, saved });
+    this.showMessage('Titik Simpan Dicapai', `${checkpointLabel(this.checkpointName, this.prisonStart)} aktif. ${saved ? 'Progres tersimpan otomatis.' : 'Simpan otomatis gagal. Coba simpan manual.'}`);
     this.updateHud();
+  }
+
+  private safeHideExit(spot: THREE.Object3D): THREE.Vector3 | undefined {
+    const exit = spot.userData.hideExitPosition as THREE.Vector3 | undefined;
+    if (!exit) return;
+    spot.updateWorldMatrix(true, false);
+    const side = new THREE.Vector3(1, 0, 0).transformDirection(spot.matrixWorld);
+    for (const offset of [0, 0.35, -0.35, 0.65, -0.65]) {
+      const point = exit.clone().addScaledVector(side, offset);
+      if (!this.isSafeSavePosition(point, 0.1) || !this.collision.isModelPositionClear(point)) continue;
+      if (!offset || !this.collision.blocksAim(new THREE.Ray(point, side.clone().multiplyScalar(-Math.sign(offset))), Math.abs(offset))) return point;
+    }
+  }
+
+  private beginHideMotion(target: THREE.Vector3, yaw: number, pitch: number, entering: boolean): void {
+    this.lastGrounded = undefined;
+    this.hideMotion = {
+      from: this.camera.position.clone(), to: target.clone(),
+      fromYaw: this.camera.rotation.y, toYaw: yaw,
+      fromPitch: this.camera.rotation.x, toPitch: pitch,
+      entering, elapsed: 0,
+    };
+  }
+
+  private advanceHideMotion(deltaTime: number): void {
+    const motion = this.hideMotion;
+    if (!motion) return;
+    motion.elapsed = Math.min(0.32, motion.elapsed + deltaTime);
+    const linear = motion.elapsed / 0.32;
+    const t = linear * linear * (3 - 2 * linear);
+    const yawDelta = THREE.MathUtils.euclideanModulo(motion.toYaw - motion.fromYaw + Math.PI, Math.PI * 2) - Math.PI;
+    // Blink at the threshold: neither half of the animation travels through wood.
+    const shade = Math.min(1, (1 - Math.abs(2 * linear - 1)) * 1.4);
+    this.renderer.instance.domElement.style.filter = 'brightness(' + (1 - shade) + ')';
+    this.camera.position.copy(linear < 0.5 ? motion.from : motion.to);
+    this.camera.position.y -= 0.035 * shade;
+    this.camera.rotation.set(
+      THREE.MathUtils.lerp(motion.fromPitch, motion.toPitch, t),
+      motion.fromYaw + yawDelta * t,
+      0,
+      'YXZ',
+    );
+    if (linear < 1) return;
+    this.renderer.instance.domElement.style.filter = '';
+    this.hideMotion = undefined;
+    this.player.resetMotion();
+    if (!motion.entering) {
+      if (this.hiddenSpot?.userData.hideExitPosition) {
+        const exit = this.safeHideExit(this.hiddenSpot);
+        if (!exit) {
+          this.returnToCheckpoint('blocked');
+          return;
+        }
+        this.camera.position.copy(exit);
+      }
+      this.hiddenSpot = undefined;
+      this.hideReturnView = undefined;
+      this.showMessage('Tempat Persembunyian', 'Kamu keluar dari tempat persembunyian.');
+    }
   }
 
   private updateFloorIndicator(): void {
     const levels = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
     if (!levels?.length) return;
-    const feetY = this.camera.position.y - (this.controls.crouching ? 1.05 : 1.65);
+    const feetY = this.camera.position.y - this.eyeHeight;
     let floor = 1;
     for (let index = 0; index < levels.length; index += 1) {
       if (feetY >= levels[index] - 0.1) floor = index + 1;
     }
+    const level = (['B1', 'courtyard', 'L1', 'L2'] as const)[floor - 1] ?? 'L2';
     const label = this.prisonStart
-      ? ['B1 · Prison', 'Courtyard', 'L1 · Mansion', 'L2 · Mansion'][floor - 1]
-      : `Floor ${floor}`;
+      ? ['B1 • Bawah Tanah', 'Halaman', 'Lantai 1', 'Lantai 2'][floor - 1]
+      : `Lantai ${floor}`;
+    if (this.prisonStart) {
+      this.roomMap.update(this.scene.mansionModel!, this.camera, level, this.mapTargets);
+    }
     if (label === this.currentFloorLabel) return;
+    this.currentLevel = level;
     this.currentFloorLabel = label;
     this.updateHud();
   }
@@ -517,38 +1151,352 @@ export class Game {
     return this.scene.mansionModel?.userData.authoredMansion === true;
   }
 
+  private droppedItemHint(name: 'Master Key' | 'Fuse'): string | undefined {
+    const model = this.scene.mansionModel;
+    const area = model && droppedItemArea(model, name);
+    if (!area) return;
+    const location = { B1: 'Bawah Tanah B1', courtyard: 'Halaman', L1: 'Lantai 1', L2: 'Lantai 2' };
+    if (name === 'Fuse') return `${location[area.level]} • Ambil kembali sekring di X ${area.x.toFixed(1)}, Z ${area.z.toFixed(1)}.`;
+    return `${location[area.level]} • Ambil kembali Kunci Utama di area yang ditandai pada peta.`;
+  }
+
+  private keyHint(key: string): string {
+    switch (key) {
+      case 'Basement Key': return 'Ikuti lorong ke timur. Cari meja penjaga dengan buku tugas di sisi utara.';
+      case 'Ivory Key': return 'Kunci kamar lantai 2: cari di ruang makan lantai bawah.';
+      case 'Cobalt Key': return 'Kunci kamar lantai 2: cari di ruang kerja lantai bawah.';
+      case 'Copper Key': return 'Kunci kamar lantai 2: cari di dapur lantai bawah.';
+      default: return this.droppedItemHint('Master Key') ?? 'Periksa laci nakas di kamar utama, sayap barat lantai 2.';
+    }
+  }
+
   private prisonObjective(): string {
-    if (!this.puzzle.isSolved) return 'Unlock the cell • Find three clues';
-    if (this.camera.position.y < 0) return 'Take the prison stairs to the courtyard';
-    if (!this.inventory.has('Master Key')) return 'Find the key on the red chair on the L2 landing.';
-    if (!this.inventory.has('Fuse') && !this.fuseInstalled) return 'L2 • Go through the east study. Search the archive crates.';
-    return this.fuseInstalled ? 'Reach the gate at the end of the front path' : 'Install the Fuse by the L1 front door';
+    const model = this.scene.mansionModel;
+    const floor = this.currentLevel;
+    return objectiveText({
+      solved: this.puzzle.isSolved, clues: this.puzzle.getState().cluesExamined,
+      basementKey: this.keys.has('Basement Key'), floor,
+      stunFound: this.inventory.has('Stun Device') || !!model?.getObjectByName('Stun Device')?.userData.dropped,
+      gateOpen: !!model?.getObjectByName('B1 Stair gate')?.userData.isOpen,
+      relay: this.relay?.length ? this.relayStep : undefined,
+      cobalt: this.keys.has('Cobalt Key'), sequenceKnown: this.foundDocuments?.has('archive'),
+      ivory: this.keys.has('Ivory Key'), copper: this.keys.has('Copper Key'),
+      master: this.inventory.has('Master Key'), fuse: this.inventory.has('Fuse'),
+      installed: this.fuseInstalled, escaped: this.endings.current === 'escape',
+      droppedKey: this.droppedItemHint('Master Key'), droppedFuse: this.droppedItemHint('Fuse'),
+      archiveOpen: this.roomDoors.some(d => d.userData.key === 'Master Key' && d.userData.isOpen),
+    });
+  }
+
+  private updateController(): void {
+    const pad = this.pad;
+    pad.poll();
+    if (pad.active !== this.padHints) {
+      this.padHints = pad.active;
+      if (this.padMenu.open) this.updateMenuHint();
+      if (pad.active) {
+        if (this.controls.pointerLock.isLocked) this.controls.pointerLock.unlock();
+        this.ambience.unlock();
+      }
+      this.updateHud();
+    }
+    if (!pad.active) return;
+    if (this.padMenu.open) {
+      if (this.editor) return this.editor.navigate(pad);
+      if (this.menuPage === 'help' && pad.dy) {
+        this.padMenu.scrollTop += pad.dy * 90;
+        return;
+      }
+      const buttons = this.menuButtons();
+      if (this.menuPage === 'inventory' && pad.pressed(3)) this.openPadMenu('journal');
+      else if (this.menuPage === 'inventory' && (pad.pressed(4) || pad.pressed(5))) {
+        const n = this.inventory.size;
+        if (n) buttons[(this.inspected + (pad.pressed(4) ? n - 1 : 1)) % n]?.focus();
+      } else if (this.menuPage === 'journal' && pad.pressed(3)) this.backFromMenu();
+      else if (pad.pressed(9)) this.backFromMenu();
+      else if (this.menuPage === 'inventory' && pad.pressed(8)) this.closePadMenu();
+      else if (pad.pressed(1)) this.backFromMenu();
+      else if (pad.pressed(0)) buttons[this.menuIndex]?.click();
+      else if (pad.dx || pad.dy) this.moveMenu(pad.dx, pad.dy);
+      return;
+    }
+    if (this.ended) {
+      if (pad.pressed(0)) this.openPadMenu('reset');
+      else if (pad.pressed(1)) window.location.reload();
+      return;
+    }
+    if (this.keypad.isOpen) {
+      this.keypad.navigate(pad);
+      return;
+    }
+    if (pad.pressed(9)) return this.openPadMenu();
+    if (pad.pressed(8)) return this.openPadMenu('inventory');
+    if (pad.pressed(3)) return this.openPadMenu('journal');
+    this.controls.useGamepad(pad, this.activeSlot, this.inventory.size);
+    if (pad.lookX || pad.lookY) {
+      const dt = this.currentDeltaTime * this.settings.controllerSensitivity / 100;
+      this.player.setView(this.camera.rotation.y - pad.lookX * 2.7 * dt,
+        this.camera.rotation.x - pad.lookY * (this.settings.invertController ? -2.1 : 2.1) * dt);
+    }
+  }
+
+  private readonly onMenuKey = (event: KeyboardEvent): void => {
+    if (this.capture || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+        !this.running || this.mainMenu || this.keypad.isOpen || !this.scene.mansionModel) return;
+    if (this.padMenu.open && (this.pad.active || this.padHints)) {
+      this.pad.active = false;
+      this.updateMenuHint();
+    }
+    if (this.editor) return this.editor.key(event);
+    if (this.padMenu.open && this.menuPage === 'help' && ['ArrowDown','ArrowUp'].includes(event.code)) {
+      event.preventDefault();
+      this.padMenu.scrollTop += event.code === 'ArrowDown' ? 90 : -90;
+      return;
+    }
+    if (this.padMenu.open && event.code === 'Tab' && this.menuPage !== 'inventory') {
+      event.preventDefault();
+      this.moveMenu(0, event.shiftKey ? -1 : 1);
+      return;
+    }
+    const toggle = event.code === 'KeyI' || event.code === 'Tab';
+    if (!this.padMenu.open) {
+      if (this.ended) return;
+      if (event.code === 'KeyM') {
+        if (!event.repeat) this.roomMap.toggleSize();
+        return;
+      }
+      if (!toggle && event.code !== 'KeyJ') return;
+      event.preventDefault();
+      if (!event.repeat) {
+        this.pad.active = false;
+        this.openPadMenu(toggle ? 'inventory' : 'journal');
+      }
+      return;
+    }
+    if (this.menuPage === 'inventory' && /^Digit[1-4]$/.test(event.code)) {
+      event.preventDefault();
+      const index = Number(event.code.slice(-1)) - 1;
+      if (!event.repeat && index < this.inventory.size) this.menuButtons()[index]?.focus();
+      return;
+    }
+    if (event.code === 'KeyJ' && this.menuPage === 'inventory') {
+      event.preventDefault();
+      if (!event.repeat) this.openPadMenu('journal');
+      return;
+    }
+    if (event.code === 'Escape' || (event.code === 'KeyJ' && this.menuPage === 'journal') ||
+        (toggle && this.menuPage === 'inventory')) {
+      event.preventDefault();
+      if (!event.repeat) this.backFromMenu();
+    } else if (event.code.startsWith('Arrow')) {
+      event.preventDefault();
+      this.moveMenu(Number(event.code === 'ArrowRight') - Number(event.code === 'ArrowLeft'),
+        Number(event.code === 'ArrowDown') - Number(event.code === 'ArrowUp'));
+    } else if (event.code === 'Enter' || event.code === 'Space') {
+      event.preventDefault();
+      if (!event.repeat) this.menuButtons()[this.menuIndex]?.click();
+    }
+  };
+
+  private menuButtons(): HTMLButtonElement[] {
+    return Array.from(this.padMenu.querySelectorAll('button')).filter(button => !button.hidden);
+  }
+
+  private moveMenu(dx: number, dy: number): void {
+    const buttons = this.menuButtons();
+    if (!buttons.length) return;
+    this.menuIndex = (this.menuIndex + (dy || dx) + buttons.length) % buttons.length;
+    buttons[this.menuIndex].focus();
+  }
+
+  private backFromMenu(): void {
+    if (this.editor) return this.editor.back();
+    if (this.menuPage === 'journal' && this.journalParent === 'inventory') return this.openPadMenu('inventory');
+    if (!this.ended && ['help', 'settings', 'return', 'reset', 'load', 'restart'].includes(this.menuPage)) this.openPadMenu();
+    else this.closePadMenu();
+  }
+
+  private closePadMenu(): void {
+    this.padMenu.close();
+    this.updateAmbience();
+    this.pad.requireNeutral();
+    this.puzzle.setPaused(this.ended);
+    this.previousFrameTime = 0;
+    this.controls.setGameplayInputLocked(this.ended);
+    if (!this.ended && !this.pad.active && !this.controls.isLocked) this.controls.pointerLock.lock();
+  }
+
+  private showInventory(menu: HTMLDialogElement): void {
+    const items = [...this.inventory];
+    const equip = () => {
+      this.activeSlot = this.inspected;
+      this.updateHud();
+      this.closePadMenu();
+    };
+    showInventory(menu, {
+      items, keys: this.keys, selected: this.inspected, active: this.activeSlot,
+      charges: this.stunCharges, cooldown: this.stunCooldown, lit: this.flashlight.light.visible,
+      installed: this.fuseInstalled, hidden: !!this.hiddenSpot,
+      select: index => { this.inspected = index; },
+      equip, close: () => this.closePadMenu(), journal: () => this.openPadMenu('journal'),
+      use: () => {
+        const id = items[this.inspected];
+        this.closePadMenu();
+        this.useItem(id);
+      },
+      drop: () => {
+        const previous = this.activeSlot;
+        this.activeSlot = this.inspected;
+        this.closePadMenu();
+        this.dropSelectedItem();
+        const held = [...this.inventory].indexOf(items[previous]);
+        if (held >= 0 && this.activeSlot !== held) {
+          this.activeSlot = held;
+          this.updateHud();
+        }
+      },
+    });
+  }
+
+  private openPadMenu(page: MenuPage = 'pause'): void {
+    if (this.capture) {
+      if (page === 'pause') this.capture.pauseAfter = true;
+      return;
+    }
+    if (page === 'journal') this.journalParent = this.padMenu.open && this.menuPage === 'inventory' ? 'inventory' : 'game';
+    if (page === 'inventory' && (!this.padMenu.open || this.menuPage !== 'journal')) this.inspected = this.activeSlot;
+    this.editor?.dispose();
+    this.editor = undefined;
+    this.menuPage = page;
+    const menu = this.padMenu;
+    if (!menu.isConnected) {
+      document.body.append(menu);
+
+      menu.oncancel = event => {
+        event.preventDefault();
+        this.backFromMenu();
+      };
+    }
+    menu.className = 'pad-menu panel-' + page;
+    menu.onpointerdown = () => {
+      this.pad.active = false;
+      this.updateMenuHint();
+    };
+    this.puzzle.setPaused(true);
+    this.controls.setGameplayInputLocked(true);
+    this.menuIndex = 0;
+    const title = document.createElement('h2');
+    title.textContent = {
+      return: 'Kembali ke menu utama? Progres yang belum disimpan akan hilang.',
+      load: 'Muat simpanan? Progres yang belum disimpan akan hilang.',
+      restart: 'Kembali ke ' + checkpointLabel(this.checkpointName, this.prisonStart) + ' tanpa kehilangan nyawa?',
+      reset: 'Hapus simpanan dan mulai dari awal?',
+      help: 'Cara Bermain', pause: 'Jeda', settings: 'Pengaturan', inventory: 'Inventaris', journal: 'Jurnal Petunjuk',
+    }[page];
+    menu.setAttribute('aria-label', title.textContent);
+    const action = (label: string, run?: () => void) => this.createHudButton(label, () => {
+      this.closePadMenu();
+      run?.();
+    });
+    menu.replaceChildren(title);
+    if (page === 'inventory') {
+      this.showInventory(menu);
+      this.menuIndex = this.inspected;
+    } else if (page === 'journal') {
+      this.menuIndex = showJournal(menu, journalEntries(this.puzzle.getClues(), this.foundDocuments), () => this.backFromMenu());
+    } else if (page === 'settings') {
+      if (!menu.open) menu.showModal();
+      this.editor = new SettingsMenu(menu, this.preferences, true, () => this.openPadMenu());
+      return;
+    } else if (page === 'help') {
+      const content = document.createElement('div');
+      content.innerHTML = guide;
+      menu.append(content, this.createHudButton('Kembali', () => this.backFromMenu()));
+    } else if (page === 'restart') {
+      menu.append(this.createHudButton('Batal', () => this.backFromMenu()),
+        this.createHudButton('Mulai Ulang', () => {
+          if (this.returnToCheckpoint('manual')) this.closePadMenu();
+          else this.openPadMenu();
+        }));
+    } else if (page === 'load') {
+      menu.append(this.createHudButton('Batal', () => this.backFromMenu()),
+        action('Muat simpanan', () => this.loadGame(true)));
+    } else if (page === 'return') {
+      menu.append(this.createHudButton('Batal', () => this.openPadMenu()),
+        this.createHudButton('Kembali ke Menu Utama', () => window.location.reload()));
+    } else if (page === 'reset') {
+      menu.append(this.createHudButton('Batal', () => this.backFromMenu()), action('Mulai ulang', () => this.resetGame()));
+    } else {
+      const info = document.createElement('small');
+      info.textContent = 'Kesulitan · ' + difficulties[this.settings.difficulty];
+      menu.append(info, action('Lanjutkan'),
+        action('Simpan', () => this.saveGame()), this.createHudButton('Muat', () => this.loadGame()),
+        this.createHudButton('Mulai Ulang dari Checkpoint', () => {
+          if (!this.restartBlocker()) this.openPadMenu('restart');
+        }),
+        this.createHudButton('Pengaturan', () => this.openPadMenu('settings')),
+        this.createHudButton('Cara Bermain', () => this.openPadMenu('help')),
+        this.createHudButton('Permainan Baru', () => this.openPadMenu('reset')),
+        this.createHudButton('Kembali ke Menu Utama', () => this.openPadMenu('return')));
+    }
+    menu.querySelectorAll('button').forEach(button => {
+      button.addEventListener('focus', () => { this.menuIndex = this.menuButtons().indexOf(button); });
+    });
+    this.updateMenuHint();
+    if (page === 'pause') {
+      const reason = this.restartBlocker();
+      if (reason) {
+        const message = document.createElement('p');
+        message.textContent = reason;
+        menu.append(message);
+      }
+    }
+    menu.append(this.menuHint);
+    const focus = this.menuButtons()[this.menuIndex];
+    if (!menu.open) menu.showModal();
+    focus?.focus();
+    if (page === 'help') menu.scrollTop = 0;
+    this.updateAmbience();
+  }
+
+  private updateMenuHint(): void {
+    this.menuHint.textContent = this.menuPage === 'inventory' ? (this.pad.active
+      ? 'LB/RB Detail · A Pilih / Pegang · B Kembali' : '1–4 Detail · Panah Navigasi · Enter Pilih / Pegang · Esc Tutup') :
+      this.menuPage === 'help' ? '↑ ↓ Gulir · Esc / B Kembali' :
+      this.pad.active ? 'D-pad Bergerak · A Pilih · B Kembali' : '↑ ↓ Pilih · Enter Buka · Esc Kembali';
   }
 
   private updateHud(): void {
     const clues = this.puzzle.getState().cluesExamined;
-    this.hotbar.render([...this.inventory], this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.fuseInstalled);
-    this.hud.innerHTML = '';
+    const items = [...this.inventory];
+    const held = items[this.activeSlot];
+    this.flashlight.model.visible = held === 'Flashlight';
+    for (const [name, prop] of this.handItems) {
+      prop.visible = name === held && !(name === 'Fuse' && this.fuseInstalled);
+    }
+    this.hotbar.render(items, this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.stunCooldown);
+    this.mapTargets.clear();
+    for (const key of KEY_IDS) {
+      if (key === 'Basement Key' && !this.puzzle.isSolved) continue;
+      if (!this.keys.has(key)) this.mapTargets.add(key);
+    }
+    if (!this.inventory.has('Master Key')) this.mapTargets.add('Master Key');
+    if (!this.inventory.has('Fuse') && !this.fuseInstalled) this.mapTargets.add('Fuse');
+    this.roomMap.invalidate();
+    const next = this.prisonStart ? this.prisonObjective() : 'Temukan Kunci Utama dan pulihkan listrik.';
+    if (this.lastObjective && this.lastObjective !== next && !this.ended && !this.mainMenu) {
+      this.clueFeedback.notify('Tujuan diperbarui', next, 0);
+    }
+    this.lastObjective = next;
     const title = document.createElement('strong');
-    title.textContent = 'THE LAST NIGHT';
+    title.textContent = 'Nyawa   ' + this.lives + ' / ' + startingLives[this.settings.difficulty];
     const objective = document.createElement('span');
-    objective.textContent = this.fuseInstalled
-      ? 'Objective: Find the Master Key, then leave.'
-      : 'Objective: Escape Bedroom • Find Fuse • Find Master Key';
-    if (this.prisonStart) objective.textContent = 'Objective: ' + this.prisonObjective();
-    const progress = document.createElement('span');
-    progress.textContent = `${this.currentFloorLabel} • Clues: ${clues}/3 • Lives: ${this.lives} • Checkpoint: ${this.checkpointName}`;
-    if (this.prisonStart) progress.textContent = progress.textContent.replace('Checkpoint: Bedroom', 'Checkpoint: Prison').replace('Checkpoint: Storage Room', 'Checkpoint: L2 landing');
-    const controls = document.createElement('span');
-    controls.textContent = '1–4 Select • E Interact • F Light • Q Stun • Shift Sprint • C Crouch';
-    const saveActions = document.createElement('div');
-    saveActions.className = 'game-save-actions';
-    saveActions.append(
-      this.createHudButton('Save', () => this.saveGame()),
-      this.createHudButton('Load', () => this.loadGame()),
-      this.createHudButton('New Game', () => this.startNewGame()),
-    );
-    this.hud.append(title, objective, progress, controls, saveActions);
+    objective.className = 'current-objective';
+    objective.textContent = next;
+    const progress = document.createElement('small');
+    progress.textContent = (this.puzzle.isSolved ? '' : 'Petunjuk ' + clues + '/3   ·   ') +
+      checkpointLabel(this.checkpointName, this.prisonStart);
+    this.hud.replaceChildren(title, objective, progress, this.effectLabel);
   }
 
   private createHudButton(label: string, action: () => void): HTMLButtonElement {
@@ -560,61 +1508,93 @@ export class Game {
   }
 
   private saveGame(): void {
+    if (this.ended || this.lives <= 0) return;
     if (!this.scene.mansionModel) {
-      this.showMessage('Save Unavailable', 'Wait for the mansion to finish loading.');
+      this.showMessage('Belum Bisa Menyimpan', 'Tunggu hingga rumah selesai dimuat.');
       return;
     }
     if (!this.saveStore.save(this.createSaveData())) {
-      this.showMessage('Save Failed', 'Browser storage is unavailable or the game state is invalid.');
+      this.showMessage('Gagal Menyimpan', 'Penyimpanan browser tidak tersedia atau kondisi permainan tidak valid.');
       return;
     }
-    this.showMessage('Game Saved', 'Progress saved in this browser.');
+    this.showMessage('Permainan Disimpan', 'Progres tersimpan di browser ini.');
   }
 
-  private loadGame(): void {
+  private loadGame(confirmed = false): void {
     const result = this.saveStore.load();
+    if (!confirmed && result.status === 'ok' && !this.ended) {
+      const current = validateGameSave({ ...this.createSaveData(), savedAt: result.data.savedAt });
+      if (JSON.stringify(current) !== JSON.stringify(result.data) || this.hiddenSpot || this.opening.size) {
+        this.openPadMenu('load');
+        return;
+      }
+    }
+    if (this.padMenu.open) this.closePadMenu();
     if (result.status === 'missing') {
-      this.showMessage('No Save Found', 'Save a game before loading.');
+      this.showMessage('Simpanan Tidak Ditemukan', 'Simpan permainan terlebih dahulu sebelum memuat.');
       return;
     }
     if (result.status === 'invalid') {
-      this.showMessage('Save Could Not Load', 'The save is damaged or uses an unsupported version.');
+      this.showMessage('Simpanan Tidak Dapat Dimuat', 'Data simpanan rusak atau menggunakan versi yang tidak didukung.');
       return;
     }
     if (result.status === 'unavailable') {
-      this.showMessage('Load Unavailable', 'Browser storage could not be accessed.');
+      this.showMessage('Belum Bisa Memuat', 'Data penyimpanan browser tidak dapat diakses.');
       return;
     }
     if (!this.restoreSaveData(result.data)) {
-      this.showMessage('Load Failed', 'The save does not match the loaded mansion state.');
+      this.showMessage('Gagal Memuat', 'Data simpanan tidak cocok dengan kondisi rumah yang dimuat.');
       return;
     }
-    this.showMessage('Game Loaded', 'Saved progress restored.');
+    this.showMessage('Permainan Dimuat', 'Progres tersimpan berhasil dipulihkan.');
   }
 
   private startNewGame(): void {
-    if (!window.confirm('Start a new game and delete the saved progress?')) return;
+    if (!window.confirm('Mulai permainan baru dan hapus progres tersimpan?')) return;
+    this.resetGame();
+  }
+
+  private resetGame(): void {
     if (!this.saveStore.clear()) {
-      this.showMessage('New Game Failed', 'Browser storage could not clear the old save.');
+      this.showMessage('Gagal Memulai Permainan Baru', 'Data simpanan lama tidak dapat dihapus dari browser.');
       return;
     }
     window.location.reload();
   }
 
   private createSaveData(): GameSaveData {
-    const position = !this.hiddenSpot && this.isSafeSavePosition(this.camera.position)
-      ? { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }
+    const eye = this.camera.position.clone();
+    if (this.player.crouching) eye.y += 0.6;
+    const position = !this.hiddenSpot && !this.player.falling && this.isSafeSavePosition(eye) &&
+      this.collision.isModelPositionClear(eye)
+      ? { x: eye.x, y: eye.y, z: eye.z }
       : null;
-    const progress = this.puzzle.exportProgress();
+    const doorMotions = Array.from(this.opening ?? [], ([door, motion]) => ({
+      name: door.name, time: motion.time, open: motion.open,
+    }));
+    const savedAt = Date.now();
+    const progress = this.puzzle.exportProgress(savedAt);
+    const stunDevice = this.scene.mansionModel?.getObjectByName('Stun Device');
+    const droppedItems: GameSaveData['droppedItems'] = {};
+    for (const id of INVENTORY_ITEMS) {
+      const item = this.scene.mansionModel?.getObjectByName(id);
+      if (item?.visible && item.userData.dropped) droppedItems[id] = item.getWorldPosition(new THREE.Vector3());
+    }
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
+      ...(this.relay?.length ? { relayStep: this.relayStep } : {}),
+      ...(this.foundDocuments?.size ? { documents: [...this.foundDocuments] } : {}),
+      ...(this.flashlight.light?.visible ? { flashlightOn: true } : {}),
+      ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
       activeSlot: this.activeSlot,
       ...(this.prisonStart ? {
         layout: 'prison' as const,
+        keys: [...this.keys],
+        ...(doorMotions.length ? { doorMotions } : {}),
         openedRooms: this.roomDoors.filter(d => d.userData.isOpen).map(d => d.name),
       } : {}),
-      savedAt: Date.now(),
+      savedAt,
       player: {
         position,
         pitch: this.camera.rotation.x,
@@ -623,15 +1603,13 @@ export class Game {
       inventory: [...this.inventory] as GameSaveData['inventory'],
       fuseInstalled: this.fuseInstalled,
       masterKeyOwned: this.inventory.has('Master Key'),
-      puzzle: {
-        difficulty: this.puzzle.getState().difficulty,
-        solved: progress.solved,
-        examinedClues: progress.examinedClues,
-        attemptsUsed: progress.attemptsUsed,
-      },
+      puzzle: progress,
       checkpoint,
       lives: this.lives,
       stunCharges: this.stunCharges,
+      stunDropped: stunDevice?.userData.stunCharges !== undefined,
+      stunCooldown: this.stunCooldown,
+      restartCooldown: this.restartCooldown,
       doors: {
         bedroomOpen: progress.solved,
         mainExitOpen: this.endings.current === 'escape',
@@ -653,34 +1631,78 @@ export class Game {
     const bedroomDoor = doors?.find((door) => door.name === 'Bedroom Door');
     const mainExitDoor = doors?.find((door) => door.name === 'Main Exit Door');
     if (!checkpointPosition || !bedroomDoor || !mainExitDoor) return false;
+    const safe = this.safeCheckpoint(checkpointPosition);
+    if (!safe) return false;
 
     this.keypad.close();
     this.controls.setGameplayInputLocked(false);
-    this.hiddenSpot = undefined;
+    this.cancelHideMotion();
     this.activeDoor = undefined;
     this.terminalOverlay?.remove();
     this.terminalOverlay = undefined;
     this.ended = false;
+    this.puzzle.setPaused(false);
+    this.hud.inert = false;
     this.inventory.clear();
-    this.activeSlot = data.activeSlot ?? 0;
+    this.keys.clear();
+    // Previous saves had no stair gate or room locks. Allow the return trip.
+    for (const key of data.keys ?? (data.puzzle.solved ? KEY_IDS : [])) this.keys.add(key);
+    for (const key of KEY_IDS) {
+      const object = model.getObjectByName(key);
+      if (object) object.visible = !this.keys.has(key);
+    }
+    // Old saves with power already restored keep their existing exit route.
+    this.relayStep = data.relayStep ?? (data.fuseInstalled ? relayOrder.length : 0);
+    if (this.relay?.length) showRelay(this.relay, this.relayStep);
+    this.clueFeedback?.clear();
+    if (this.effectLabel) this.setStatusEffect();
+    this.lastObjective = '';
+    this.foundDocuments?.clear();
+    for (const id of data.documents ?? []) this.foundDocuments.add(id);
+    this.activeSlot = Math.min(data.activeSlot ?? 0, Math.max(0, data.inventory.length - 1));
     data.inventory.forEach((item) => this.inventory.add(item));
     for (const name of ['Fuse', 'Master Key', 'Flashlight', 'Stun Device']) {
       const item = model.getObjectByName(name);
-      if (item) item.visible = !this.inventory.has(name);
+      if (item) {
+        item.visible = !this.inventory.has(name);
+        if (item.userData.home) item.position.copy(item.userData.home);
+        delete item.userData.dropped;
+        if (name === 'Stun Device') {
+          // Legacy v1 also used zero for a device that was never picked up.
+          const dropped = data.stunDropped ?? (data.stunCharges > 0);
+          if (item.visible && dropped) item.userData.stunCharges = data.stunCharges;
+          else delete item.userData.stunCharges;
+        }
+      }
     }
     this.flashlight.setOwned(this.inventory.has('Flashlight'));
+    if (data.flashlightOn && this.inventory.has('Flashlight')) this.flashlight.toggle();
     this.setFuseInstalled(data.fuseInstalled);
     this.lives = data.lives;
     this.stunCharges = data.stunCharges;
-    this.stunCooldown = 0;
+    this.stunCooldown = data.stunCooldown ?? 0;
+    this.restartCooldown = Math.max(this.restartCooldown, data.restartCooldown ?? 0);
+    const previous = this.settings.difficulty;
+    this.settings.difficulty = data.puzzle.difficulty;
+    this.enemies.forEach(enemy => enemy.setDifficulty(data.puzzle.difficulty));
     this.puzzle.setDifficulty(data.puzzle.difficulty);
-    this.puzzle.restoreProgress({
-      solved: data.puzzle.solved,
-      examinedClues: data.puzzle.examinedClues,
-      attemptsUsed: data.puzzle.attemptsUsed,
-    });
+    this.puzzle.restoreProgress(data.puzzle);
     for (const door of this.roomDoors) {
-      this.setRoomOpen(door, !!data.openedRooms?.includes(door.name));
+      const key = door.userData.key;
+      // Ring keys cannot be dropped. Master Key can be dropped after opening.
+      const unlocked = !key || key === 'Master Key' || this.keys.has(key);
+      const wasOpen = unlocked && !!data.openedRooms?.includes(door.name);
+      const motion = data.doorMotions?.find(entry => entry.name === door.name);
+      const canResume = unlocked && (key !== 'Master Key' || wasOpen ||
+        this.inventory.has('Master Key') || data.droppedItems?.['Master Key']);
+      if (motion && canResume) {
+        // Restore the hinge and its collision before validating the player's saved position.
+        door.userData.isOpen = wasOpen;
+        this.opening.set(door, { time: motion.time, open: motion.open });
+        this.collision.rotateDoor(door, doorAngle(door, motion));
+      } else {
+        this.setRoomOpen(door, wasOpen);
+      }
     }
     bedroomDoor.visible = !data.doors.bedroomOpen;
     const keypad = model.getObjectByName('Keypad');
@@ -691,26 +1713,74 @@ export class Game {
     mainExitDoor.userData.isOpen = data.doors.mainExitOpen;
     this.collision.setModelDoorBlocking(mainExitDoor, !data.doors.mainExitOpen);
     bedroomDoor.userData.locked = !data.doors.bedroomOpen;
-    this.checkpoint.copy(checkpointPosition);
+    // Check the two progression barriers on the authored layout, after
+    // restoring keys (including the v1 fallback for saves without keys).
+    const stairs = model.getObjectByName('B1 Stair gate');
+    const accessible = (point: Vector3Save) => {
+      if (!this.prisonStart || !stairs) return true;
+      // Walkable ground extends beyond the estate. Validate restored data
+      // against the playable side of the wall, before checking floor support.
+      if (Math.abs(point.x) >= 52 || Math.abs(point.z) >= 34) return false;
+      if (point.y > 5.9) {
+        // L2 partitions in MansionAccess. Both doors into each of these
+        // rooms require the same key. Preserve legitimate dropped keys.
+        if (point.x < -13 && point.z < 0 && !this.keys.has('Ivory Key')) return false;
+        if (point.x > -13 && point.x < -5.2 && point.z < -2.5 && !this.keys.has('Copper Key')) return false;
+        if (point.x > 5.2 && point.x < 13 && point.z < -1 && !this.keys.has('Cobalt Key')) return false;
+        if (point.x > 13 && point.z > -1 && !this.inventory.has('Master Key') &&
+            !data.droppedItems?.['Master Key'] && !this.roomDoors.some(door =>
+              door.userData.key === 'Master Key' && door.userData.isOpen)) return false;
+      }
+      if (!data.puzzle.solved) {
+        const spawn = checkpoints?.bedroom;
+        return !!spawn && Math.abs(point.x - spawn.x) < 1.95 && point.z < bedroomDoor.position.z &&
+          Math.abs(point.y - spawn.y) < 0.35;
+      }
+      return this.keys.has('Basement Key') ||
+        (point.z < stairs.position.z && Math.abs(point.y - stairs.position.y - 1.65) < 0.35);
+    };
+    if ((data.layout === 'prison') === this.prisonStart) {
+      for (const id of INVENTORY_ITEMS) {
+        const point = data.droppedItems?.[id];
+        const item = model.getObjectByName(id);
+        if (!point || !item?.visible || !item.parent || locksKeyInsideArchive(id, point)) continue;
+        const eye = new THREE.Vector3(point.x, point.y - dropHeight(id) + 1.65, point.z);
+        if (!accessible(eye) || !this.isSafeSavePosition(eye, 0.025) || !this.collision.isModelPositionClear(eye)) continue;
+        const restored = new THREE.Vector3().copy(point);
+        const occupied = this.droppedPositions();
+        if (overlapsDrop(restored, occupied)) {
+          // A legacy stack must not cost an item if all nearby positions are blocked.
+          const alternative = this.findDropPoint(id, restored, eye, model.userData.walkableSurfaces, occupied, eye);
+          if (alternative && accessible(alternative.clone().setY(alternative.y - dropHeight(id) + 1.65))) {
+            restored.copy(alternative);
+          }
+        }
+        item.position.copy(item.parent.worldToLocal(restored));
+        item.updateWorldMatrix(false, true);
+        item.userData.dropped = true;
+      }
+    }
+    for (const unit of this.furniture) unit.reset();
+    this.checkpoint.copy(safe);
     this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
     this.camera.position.copy(
       data.player.position && (data.layout === 'prison') === this.prisonStart &&
-        this.isSafeSavePosition(data.player.position) &&
+        accessible(data.player.position) && this.isSafeSavePosition(data.player.position) &&
         this.collision.isModelPositionClear(new THREE.Vector3().copy(data.player.position))
         ? data.player.position
-        : checkpointPosition,
+        : safe,
     );
     this.player.setView(data.player.yaw, data.player.pitch);
-    this.updateFloorIndicator();
     this.player.resetMotion();
+    this.updateFloorIndicator();
     this.endings.restore(data.ending);
 
+    this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
+    if (previous !== this.settings.difficulty) this.events.emit({ type: 'difficulty', difficulty: this.settings.difficulty });
     if (this.puzzle.isSolved) {
-      this.safeRespawnTime = 2.5;
-      this.ghost?.activate();
-      this.ghost?.resetNear(this.checkpoint);
+      this.enemies.forEach(enemy => enemy.restartPatrol(this.camera.position));
     } else {
-      this.ghost?.deactivate();
+      this.enemies.forEach((enemy) => enemy.deactivate());
     }
 
     this.updateHud();
@@ -719,13 +1789,14 @@ export class Game {
     return true;
   }
 
-  private isSafeSavePosition(position: THREE.Vector3 | Vector3Save): boolean {
+  private isSafeSavePosition(position: THREE.Vector3 | Vector3Save, tolerance = 0.35): boolean {
     const model = this.scene.mansionModel;
     const floors = model?.userData.floorHeights as number[] | undefined;
     const walkable = model?.userData.walkableSurfaces as THREE.Mesh[] | undefined;
     const maxX = this.prisonStart ? 55 : 4.7;
     const maxZ = this.prisonStart ? 35 : 5.7;
     if (!floors?.length || !walkable?.length ||
+        this.collision.insidePlayerObstacle?.(new THREE.Vector3().copy(position)) ||
         Math.abs(position.x) > maxX ||
         Math.abs(position.z) > maxZ ||
         position.y < floors[0] + 1.0 || position.y > floors[floors.length - 1] + 2.5) {
@@ -740,45 +1811,149 @@ export class Game {
     );
     return this.saveGroundRay.intersectObjects(walkable, false).some((hit) =>
       hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.65 &&
-      Math.abs(hit.point.y - (position.y - 1.65)) <= 0.35,
+      Math.abs(hit.point.y - (position.y - 1.65)) <= tolerance,
     );
   }
 
+  private beginCapture(enemy: GhostAI): void {
+    this.ambience.enemyCaught(enemy.modelKind);
+    const face = enemy.root.getWorldPosition(new THREE.Vector3());
+    enemy.root.rotation.y = Math.atan2(this.camera.position.x - face.x, this.camera.position.z - face.z);
+    face.y += enemy.modelKind === 'child' ? .62 : 1.72;
+    this.capture = { elapsed: 0, start: this.camera.quaternion.clone(), face };
+    this.interactionPrompt.setAiming(false, false);
+    this.interactionPrompt.update(undefined);
+  }
+
+  private animateCapture(dt: number): void {
+    const shot = this.capture!;
+    const t = shot.elapsed += dt;
+    this.camera.lookAt(shot.face);
+    this.camera.quaternion.slerp(shot.start, 1 - THREE.MathUtils.smoothstep(t, 0, .32));
+    const impact = THREE.MathUtils.smoothstep(t, .32, .54);
+    if (!this.settings.reducedMotion) this.camera.rotateZ(.045 * impact * Math.sin(42 * t));
+    this.camera.zoom = 1 + .46 * impact;
+    const canvas = this.renderer.instance.domElement;
+    canvas.style.filter = 'brightness(' + (1 - THREE.MathUtils.smoothstep(t, .66, .94)) + ')';
+    if (t >= .95) {
+      this.capture = undefined;
+      canvas.style.filter = '';
+      this.camera.zoom = 1;
+      this.handlePlayerCaught();
+      if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+    }
+    this.camera.updateProjectionMatrix();
+  }
+
   private handlePlayerCaught(): void {
-    this.lives -= 1;
-    this.hiddenSpot = undefined;
+    if (this.ended || this.safeRespawnTime > 0 || this.lives <= 0) return;
+    this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
+    this.lives = Math.max(0, this.lives - 1);
+    this.events.emit({ type: 'caught', lives: this.lives });
+    this.cancelHideMotion();
     if (this.lives <= 0) {
       this.showGameOver();
       return;
     }
-    this.returnToCheckpoint();
-    this.showMessage('Caught', `You lost a life. ${this.lives} remaining.`);
-    this.updateHud();
+    if (this.returnToCheckpoint('caught')) {
+      this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
+    }
   }
 
-  private returnToCheckpoint(): void {
-    this.camera.position.copy(this.checkpoint);
-    this.player.setView(this.prisonStart && this.checkpointName === 'Bedroom' ? Math.PI : 0);
+  private cancelHideMotion(): void {
+    this.lastGrounded = undefined;
+    if (this.hideMotion) this.renderer.instance.domElement.style.filter = '';
+    this.hideMotion = undefined;
+    this.hideReturnView = undefined;
+    this.hiddenSpot = undefined;
+  }
+
+  private safeCheckpoint(origin: THREE.Vector3): THREE.Vector3 | undefined {
+    // Keep alternatives close to the authored spawn and on the same floor.
+    for (const radius of [0, 0.35, 0.7]) {
+      for (let i = 0; i < (radius ? 8 : 1); i++) {
+        const angle = i * Math.PI / 4;
+        const point = origin.clone();
+        point.x += radius * Math.cos(angle);
+        point.z += radius * Math.sin(angle);
+        if (this.isSafeSavePosition(point, 0.12) && this.collision.isModelPositionClear(point)) return point;
+      }
+    }
+  }
+
+  private restartBlocker(): string | undefined {
+    if (this.enemies.some(enemy => enemy.currentState === 'CHASE')) {
+      return 'Tidak bisa mulai ulang saat dikejar. Lepaskan diri terlebih dahulu.';
+    }
+    if (this.restartCooldown > 0) return `Mulai ulang tersedia setelah ${Math.ceil(this.restartCooldown)} detik bermain.`;
+    if (!this.safeCheckpoint(this.checkpoint)) return 'Titik simpan terhalang. Mulai ulang belum tersedia.';
+  }
+
+  private returnToCheckpoint(reason: 'manual' | 'fall' | 'caught' | 'blocked'): boolean {
+    if (this.ended || (reason === 'manual' && this.restartBlocker())) return false;
+    const point = this.safeCheckpoint(this.checkpoint);
+    const initial = this.scene.mansionModel?.userData.checkpoints?.bedroom;
+    const target = point ?? (initial ? this.safeCheckpoint(initial) : undefined);
+    if (!target) {
+      this.openPadMenu();
+      return false;
+    }
+    this.cancelHideMotion();
+    this.controls.setGameplayInputLocked(this.padMenu.open);
+    this.camera.position.copy(target);
+    this.player.setView(this.prisonStart && (!point || this.checkpointName === 'Bedroom') ? Math.PI : 0);
     this.player.resetMotion();
-    this.safeRespawnTime = 2.5;
-    if (this.puzzle.isSolved) this.ghost?.resetNear(this.checkpoint);
+    this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
+    if (reason === 'manual') this.restartCooldown = RESTART_SECONDS;
+    if (reason === 'blocked') this.showMessage('Kembali ke Titik Simpan', 'Jalan keluar terhalang.');
+    if (reason === 'fall') this.showMessage('Kembali ke Titik Simpan', 'Kamu terjatuh dari area permainan.');
+    if (reason === 'caught' && this.puzzle.isSolved) {
+      this.enemies.forEach(enemy => enemy.restartPatrol(this.camera.position));
+    }
     this.updateFloorIndicator();
+    this.updateHud();
+    return true;
   }
 
   private showGameOver(): void {
     if (this.ended) return;
     this.ended = true;
+    this.puzzle.setPaused(true);
+    this.currentDeltaTime = 0;
+    this.controls.setGameplayInputLocked(true);
+    this.interactionPrompt.setAiming(false, false);
+    this.interactionPrompt.update(undefined);
+    this.hud.inert = true;
+    this.updateHud();
+    this.updateAmbience();
+    this.events.emit({ type: 'ending', ending: 'gameOver' });
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
-    overlay.innerHTML = '<section><h1>GAME OVER</h1><p>The house took its last chance.</p><button type="button">RETRY</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    const section = document.createElement('section');
+    section.innerHTML = '<h1>PERMAINAN BERAKHIR</h1><p>Rumah itu telah merenggut kesempatan terakhirmu.</p>';
+    const retry = this.createHudButton('COBA LAGI', () => this.openPadMenu('reset'));
+    section.append(retry, this.createHudButton('MENU UTAMA', () => window.location.reload()));
+    const hint = document.createElement('p');
+    hint.textContent = 'A Coba lagi · B Menu utama';
+    section.append(hint);
+    overlay.append(section);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
-    this.controls.setGameplayInputLocked(true);
+    retry.focus();
   }
 
   private showMessage(title: string, information: string): void {
-    this.clueFeedback.show({ id: 'note', title, information, examined: true });
+    const important = /Gagal|Terhalang|Tertangkap|Titik Simpan|Tidak Bisa|Slendrina|Gerbang|Terkunci|Dimuat|Disimpan/.test(title);
+    this.clueFeedback.notify(title, information, important ? 2 : 1);
+  }
+
+  private addEndingActions(overlay: HTMLDivElement): void {
+    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    const section = overlay.querySelector('section');
+    section?.append(this.createHudButton('MENU UTAMA', () => window.location.reload()));
+    const hint = document.createElement('p');
+    hint.textContent = 'Kontroler • A Main lagi · B Menu utama';
+    section?.append(hint);
   }
 
   private showVictory(): void {
@@ -787,10 +1962,11 @@ export class Game {
         !this.endings.completeEscape(this.fuseInstalled, this.inventory.has('Master Key'))) return;
     if (this.endings.current !== 'escape') return;
     this.ended = true;
+    this.events.emit({ type: 'ending', ending: 'escape' });
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
-    overlay.innerHTML = '<section><h1>YOU ESCAPED</h1><p>You survived the last night.</p><button type="button">PLAY AGAIN</button></section>';
-    overlay.querySelector('button')?.addEventListener('click', () => this.startNewGame());
+    overlay.innerHTML = '<section><h1>KAMU BERHASIL KELUAR</h1><p>Kamu selamat melewati malam terakhir.</p><button type="button">MAIN LAGI</button></section>';
+    this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
     this.controls.setGameplayInputLocked(true);
