@@ -1,5 +1,5 @@
 import { SearchFurniture } from "./SearchFurniture";
-import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, relocateFridge } from './MansionAccess';
+import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, clearStorageFixtures, relocateFridge } from './MansionAccess';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
@@ -198,6 +198,7 @@ export class MansionModelLoader {
         if (!(object instanceof THREE.Mesh)) return;
         const mat = object.material.name;
         const zone = section.name;
+        if (zone === 'B1_Prison') clearStorageFixtures(object);
         if (zone === 'L1_West') relocateFridge(object);
         if (zone === 'L2_West') clearBathroom(object);
         const structure = (/^L[12]_Architecture$/.test(zone) && !['planks', 'tile', 'TLN | Antique brass'].includes(mat)) ||
@@ -234,16 +235,6 @@ export class MansionModelLoader {
         architecture.add(divider);
       }
     }
-    // L1_Hall treads are walkable ray targets, not solid risers. Back the
-    // flight below the step edges so a player cannot walk through from below.
-    const run = 3.75;
-    const rise = run * (.183 / .211);
-    const underside = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(run, rise), .1, 2.04), walnut);
-    underside.name = 'Main stair underside';
-    underside.rotation.z = Math.atan2(rise, run);
-    underside.position.set(0, 2.62, -2.844);
-    underside.userData.collisionEligible = true;
-    root.add(underside);
     this.addPorchRailColliders(root);
     slab.userData.collisionEligible = true;
     return walkable;
@@ -275,6 +266,8 @@ export class MansionModelLoader {
         cheek.userData.collisionEligible = true;
         root.add(cheek);
       }
+      // Continuous core closes the seams between the four stair cheeks.
+      barrier(side * 1.81, 11.72, .2, 1.68, .79);
       // Front foundation ends at the stair edges, not the balustrade ends.
       barrier(side * 4.2, 11.25, 5, 0.1, 0.7);
     }
@@ -843,7 +836,7 @@ function placeSupplies(root: THREE.Group): void {
   const oak = new THREE.MeshStandardMaterial({ color: 0x48332a, roughness: 0.93 });
   const locations: [string, number, number, number, number, string?, number?][] = [
     ['Basement Key', 16.62, -4.5, -3.35, 0xffba55, 'Laci Meja Penjaga', Math.PI / 2],
-    ['Stun Device', -21, -4.5, -3.6, 0x70cfff],
+    ['Stun Device', 2, -4.5, 4.78, 0x70cfff, 'Laci Meja Gudang'],
     ['Ivory Key', -7.42, 1.269, 5.18, 0xffedcb, 'Lemari'],
     ['Copper Key', -11.85, 1.269, -2.32, 0xd27740, 'Kulkas'],
     ['Cobalt Key', 7.2, 1.269, 4.42, 0x62aeff, 'Laci Meja'],
@@ -856,7 +849,7 @@ function placeSupplies(root: THREE.Group): void {
       ? new THREE.Mesh(new THREE.BoxGeometry(0.34,0.012,0.23),new THREE.MeshStandardMaterial({color,emissive:0x583f26}))
       : root.getObjectByName(name) ?? master.clone();
     item.name = name;
-    item.position.set(x,y+0.84+(name === 'Stun Device' ? 0.082 : name.endsWith('note') ? 0.006 : 0.018),z);
+    item.position.set(x,y+0.84+(name.endsWith('note') ? 0.006 : 0.018),z);
     if (name.endsWith('Key')) item.traverse(o => {
       if (o instanceof THREE.Mesh) o.material = new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0.55});
     });

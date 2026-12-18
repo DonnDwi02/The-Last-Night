@@ -223,6 +223,12 @@ export class CollisionSystem {
     return true;
   }
 
+  // Moving panels must not leave a static obstacle at their closed position.
+  syncFurniturePanel(panel: THREE.Group): void {
+    const meshes = panel.children.filter((part): part is THREE.Mesh => part instanceof THREE.Mesh);
+    this.doorCollisionTrees.set(panel, { octree: this.buildOctree(meshes), blocking: true });
+  }
+
   private rebuildModelOctree(): void {
     if (!this.modelRoot) return;
     this.modelRoot.updateWorldMatrix(true, true);

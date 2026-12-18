@@ -24,6 +24,7 @@ export interface DoorMotionSave {
 }
 
 export interface GameSaveData {
+  readonly openFurniture?: readonly string[];
   readonly doorMotions?: readonly DoorMotionSave[];
   readonly droppedItems?: Partial<Record<InventoryItemId, Vector3Save>>;
   readonly keys?: readonly RingKey[];
@@ -103,6 +104,9 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       (value.activeSlot as number) < 0 || (value.activeSlot as number) > 3)) return undefined;
   if (value.openedRooms !== undefined && (!Array.isArray(value.openedRooms) ||
       value.openedRooms.length > 32 || value.openedRooms.some(n => typeof n !== 'string' || n.length > 64))) return undefined;
+  if (value.openFurniture !== undefined && (!Array.isArray(value.openFurniture) ||
+      value.openFurniture.length > 6 || new Set(value.openFurniture).size !== value.openFurniture.length ||
+      value.openFurniture.some(id => ![...KEY_IDS, 'Master Key', 'Stun Device'].includes(id)))) return undefined;
   const doorMotions: DoorMotionSave[] = [];
   if (value.doorMotions !== undefined) {
     if (!Array.isArray(value.doorMotions) || value.doorMotions.length > 32) return undefined;
@@ -198,6 +202,7 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
     ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
     ...(value.keys ? { keys: [...value.keys] } : {}),
     ...(value.relayStep !== undefined ? { relayStep: value.relayStep as number } : {}),
+    ...(value.openFurniture ? { openFurniture: [...value.openFurniture] } : {}),
     ...(value.documents ? { documents: [...value.documents] } : {}),
     ...(typeof value.flashlightOn === 'boolean' ? { flashlightOn: value.flashlightOn } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),

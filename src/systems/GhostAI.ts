@@ -467,7 +467,7 @@ export class GhostAI {
       path.unshift(current);
       current = previous.get(current);
     }
-    return path;
+      return path;
   }
 
   private nearestWaypoint(position: THREE.Vector3, eyePosition = true): Waypoint {

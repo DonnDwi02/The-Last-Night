@@ -581,7 +581,7 @@ export class Game {
       if (!this.inventory.has('Stun Device')) {
         const dropped = this.scene.mansionModel?.getObjectByName('Stun Device')?.userData.dropped;
         this.showMessage('Alat Kejut', dropped ? 'Ambil kembali alat kejut yang kamu jatuhkan.' :
-          'Di tengah lorong B1, periksa gudang di sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
+          'Di tengah lorong B1, buka laci meja di gudang sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
       } else if (this.stunCooldown > 0) {
         this.showMessage('Alat Kejut Mendingin', `${Math.ceil(this.stunCooldown)} detik lagi hingga siap.`);
       } else if (this.stunCharges > 0) {
@@ -815,6 +815,8 @@ export class Game {
     for (const unit of this.scene.mansionModel?.children ?? []) {
       if (!(unit instanceof SearchFurniture)) continue;
       this.furniture.push(unit);
+      unit.onPanelMoved = panel => this.collision.syncFurniturePanel(panel);
+      unit.updateMotion(0, false);
       this.interaction.register({
         object: unit,
         canInteract: () => unit.facesPlayer(this.camera.position),
@@ -1572,6 +1574,7 @@ export class Game {
     const doorMotions = Array.from(this.opening ?? [], ([door, motion]) => ({
       name: door.name, time: motion.time, open: motion.open,
     }));
+    const openFurniture = this.furniture?.filter(unit => unit.open).map(unit => unit.key.name);
     const savedAt = Date.now();
     const progress = this.puzzle.exportProgress(savedAt);
     const stunDevice = this.scene.mansionModel?.getObjectByName('Stun Device');
@@ -1583,6 +1586,7 @@ export class Game {
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
+      ...(openFurniture?.length ? { openFurniture } : {}),
       ...(this.relay?.length ? { relayStep: this.relayStep } : {}),
       ...(this.foundDocuments?.size ? { documents: [...this.foundDocuments] } : {}),
       ...(this.flashlight.light?.visible ? { flashlightOn: true } : {}),
@@ -1760,7 +1764,13 @@ export class Game {
         item.userData.dropped = true;
       }
     }
-    for (const unit of this.furniture) unit.reset();
+    for (const unit of this.furniture) {
+      unit.reset();
+      if (data.openFurniture?.includes(unit.key.name)) {
+        unit.open = true;
+        unit.updateMotion(.4, this.keys.has(unit.key.name as RingKey) || this.inventory.has(unit.key.name));
+      }
+    }
     this.checkpoint.copy(safe);
     this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
     this.camera.position.copy(
