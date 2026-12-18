@@ -33,6 +33,47 @@ async function loadMansion(t) {
   return {game,root,collision,loads};
 }
 
+test('GLB • penanda kunci opsional mengikuti laci penjaga B1 sampai kunci diambil', async t => {
+  const {game, root} = await loadMansion(t);
+  const map = game.roomMap;
+  delete map.update; // Restore the real canvas renderer disabled by menuSession.
+  const ctx = new Proxy({measureText: text=>({width:text.length*8})},{
+    get: (target, key) => target[key] ?? (()=>{}),
+  });
+  map.ctx = ctx;
+  map.element.getAttribute = () => '';
+  for (const floor of ['B1','L1','L2']) map.plans.set(floor,{});
+  const remaining = new Set(KEY_SEARCH_AREAS.map(area=>area.id));
+  for (const floor of ['B1','L1','L2']) {
+    map.update(root,game.camera,floor,remaining);
+    assert.deepEqual(map.hints,[]);
+    map.update(root,game.camera,floor,remaining,true);
+    assert.ok(map.hints.length > 0);
+  }
+  const unit = game.furniture.find(f=>f.key.name==='Basement Key');
+  game.updateFloorIndicator();
+  assert.equal(game.puzzle.submitCode('8714'), 'correct');
+  game.settings.keyMarkers = true;
+  game.updateHud();
+  game.updateFloorIndicator();
+  const verify = () => {
+    const p = unit.key.getWorldPosition(vec());
+    assert.deepEqual(map.hints.map(h=>[h.id,h.x,h.z]),[['Basement Key',p.x,p.z]]);
+  };
+  verify();
+  const closed = unit.key.position.clone();
+  unit.open = true;
+  for (let i=0;i<6;i++) {
+    game.renderFrame(1000+i*100);
+    verify();
+  }
+  assert.ok(unit.key.position.distanceTo(closed)>.4);
+  game.keys.add('Basement Key');
+  game.updateHud();
+  game.updateFloorIndicator();
+  assert.deepEqual(map.hints,[]);
+});
+
 test('GLB • sekat barat L1 dan L2 memblokir jalan pintas dan memulihkan posisi save lama', async t => {
   const {game,collision} = await loadMansion(t);
   const save = game.createSaveData();

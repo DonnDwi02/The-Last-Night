@@ -285,7 +285,9 @@ test('Kontroler mengatur sensitivitas tanpa mengubah kesulitan, kembali ke jeda 
   step(4);
   step(4);
   for (let i = 0; i < 25; i++) step(null, -1);
-  for (let i = 0; i < 6; i++) step(null, 0, 1);
+  for (let i = 0; i < game.editor.actions.length && document.activeElement.textContent !== 'Terapkan'; i++) {
+    step(null, 0, 1);
+  }
   assert.equal(document.activeElement.textContent, 'Terapkan');
   step(0);
   assert.equal(game.settings.difficulty, 'normal');

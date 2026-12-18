@@ -100,7 +100,7 @@ test('Controls delivers a single F press and clears it while gameplay input is l
   dispatch(true);
   assert.equal(controls.consumeFlashlightPressed(), false);
   dispatch();
-  windowHandlers.get('keydown')({code:'Digit4'});
+  windowHandlers.get('keydown')({code:'Digit4', preventDefault() {}});
   assert.equal(controls.consumeSlot(), 3);
   assert.equal(controls.consumeSlot(), undefined);
   controls.setGameplayInputLocked(true);

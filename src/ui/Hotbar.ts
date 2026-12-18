@@ -33,10 +33,10 @@ export class Hotbar {
 
   constructor(private readonly select: (index: number) => void) {
     this.element.className = 'hotbar';
-    this.element.setAttribute('aria-label', 'Inventaris, pilih dengan tombol 1 sampai 4');
+    this.element.setAttribute('aria-label', 'Inventaris');
   }
 
-  render(items: readonly string[], active: number, charges: number, lit: boolean, cooldown: number): void {
+  render(items: readonly string[], active: number, charges: number, lit: boolean, cooldown: number, keys?: string[]): void {
     this.badge = this.caption = undefined;
     this.lastStatus = '';
     this.element.replaceChildren();
@@ -51,18 +51,22 @@ export class Hotbar {
       const name = items[i];
       slot.className = 'slot';
       slot.setAttribute('aria-current', String(i === active));
-      slot.setAttribute('aria-label', `${i + 1} ${name ? itemName(name) : 'Kosong'}`);
-      slot.innerHTML = '<small>' + (i + 1) + '</small>';
+      const shortcut = keys?.[i] ?? String(i + 1);
+      slot.setAttribute('aria-label', `${shortcut} ${name ? itemName(name) : 'Kosong'}`);
+      const key = document.createElement('small');
+      key.textContent = shortcut;
+      key.title = shortcut;
       slot.disabled = !name;
       if (name) {
         slot.title = itemName(name);
         slot.addEventListener('click', () => this.select(i));
-        slot.innerHTML += '<svg viewBox="0 0 32 32" aria-hidden="true">' + icons[name] + '</svg>';
+        slot.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true">' + icons[name] + '</svg>';
         const badge = document.createElement('b');
         if (name === 'Stun Device') this.badge = badge;
         if (name === 'Flashlight') badge.textContent = lit ? 'NYALA' : 'MATI';
         slot.append(badge);
       }
+      slot.append(key);
       this.element.append(slot);
     }
     this.updateStun(charges, cooldown);
