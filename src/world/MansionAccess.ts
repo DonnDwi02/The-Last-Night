@@ -177,7 +177,7 @@ export function addPickup(root: THREE.Group, name: 'Flashlight' | 'Stun Device',
     part(new THREE.CapsuleGeometry(0.074,0.155,6,16),rubber,0,0,0).rotation.x = Math.PI/2;
     for (let i=0; i<3; i++) {
       part(new THREE.TorusGeometry(0.074,0.008,6,24),i===1?blue:alloy,0,0,0.035+i*0.024);
-      part(new THREE.BoxGeometry(0.012,0.052,0.012),amber,-0.074,0,-0.068+i*0.021);
+      part(new THREE.BoxGeometry(0.012,0.052,0.012),amber,-0.074,0,-0.068+i*0.021).userData.charge = i+1;
     }
     part(new THREE.SphereGeometry(0.039,16,12),blue,0,0,0.14);
     item.rotation.y = 0.24;

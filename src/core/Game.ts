@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
 import { GamepadInput } from '../game/GamepadInput';
+import { StunPulse } from '../game/StunPulse';
 import { Player } from '../game/Player';
 import { FlashlightRig } from '../game/FlashlightRig';
 import { CollisionSystem } from '../systems/Collision';
@@ -118,7 +119,7 @@ export class Game {
   private readonly roomMap = new RoomMap();
   private readonly handItems = new Map<string, THREE.Object3D>();
   private readonly hotbar = new Hotbar(index => {
-    if (this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen || index >= this.inventory.size) return;
+    if (this.capture || this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen || index >= this.inventory.size) return;
     this.activeSlot = index;
     this.updateHud();
     if (!this.controls.isLocked) this.controls.pointerLock.lock();
@@ -144,11 +145,15 @@ export class Game {
   private ended = false;
   private readonly endings = new EndingSystem();
   private readonly furniture: SearchFurniture[] = [];
-  private capture?: { elapsed: number; start: THREE.Quaternion; face: THREE.Vector3; pauseAfter?: boolean };
+  private capture?: {
+    elapsed: number; enemy: GhostAI; start: THREE.Quaternion; eye: THREE.Vector3;
+    yaw: number; turn: number; zoom: number; filter: string; eyeHeight: number; pauseAfter?: boolean;
+  };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
   private stunCooldown = 0;
+  private stunPulse?: StunPulse;
   private restartCooldown = 0;
   private lastGrounded?: THREE.Vector3;
   private hiddenSpot: THREE.Object3D | undefined;
@@ -319,6 +324,7 @@ export class Game {
         });
         this.camera.add(prop);
         this.handItems.set(name, prop);
+        if (name === 'Stun Device') this.stunPulse = new StunPulse(prop, this.scene.instance);
       }
       this.updateFloorIndicator();
       this.updateHud();
@@ -417,6 +423,7 @@ export class Game {
     window.removeEventListener('click', this.ambience.unlock);
     window.removeEventListener('keydown', this.ambience.unlock, true);
     this.ambience.dispose();
+    this.stunPulse?.dispose();
     this.events.clear();
     this.renderer.dispose();
   }
@@ -461,6 +468,8 @@ export class Game {
     this.previousFrameTime = time;
 
     if (this.capture) {
+      this.pad.poll();
+      if (this.pad.pressed(9)) this.capture.pauseAfter = true;
       this.animateCapture(this.currentDeltaTime);
       this.renderer.render(this.scene.instance, this.camera, time);
       this.frameId = requestAnimationFrame(this.renderFrame);
@@ -555,6 +564,7 @@ export class Game {
       }
     }
     this.stunCooldown = Math.max(0, this.stunCooldown - this.currentDeltaTime);
+    this.stunPulse?.update(this.currentDeltaTime);
     this.hotbar.updateStun(this.stunCharges, this.stunCooldown);
     const interactionTarget = this.hiddenSpot || this.keypad.isOpen ? undefined : this.interaction.update();
     this.interactionPrompt.setAiming(!this.hiddenSpot && !this.keypad.isOpen, !!interactionTarget);
@@ -593,6 +603,8 @@ export class Game {
       this.updateHud();
     }
     if (id === 'Stun Device') {
+      if (this.capture || this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen ||
+          this.hiddenSpot || this.hideMotion || this.stunPulse?.active) return;
       if (!this.inventory.has('Stun Device')) {
         const dropped = this.scene.mansionModel?.getObjectByName('Stun Device')?.userData.dropped;
         this.showMessage('Alat Kejut', dropped ? 'Ambil kembali alat kejut yang kamu jatuhkan.' :
@@ -600,17 +612,26 @@ export class Game {
       } else if (this.stunCooldown > 0) {
         this.showMessage('Alat Kejut Mendingin', `${Math.ceil(this.stunCooldown)} detik lagi hingga siap.`);
       } else if (this.stunCharges > 0) {
-        const distance = (enemy: GhostAI) => enemy.distanceToPlayer(this.camera.position, this.controls.crouching);
-        const nearestEnemy = [...this.enemies].sort((a,b) => distance(a) - distance(b))[0];
-        if (!this.hiddenSpot && nearestEnemy?.stun(this.camera.position, this.controls.crouching)) {
+        const ray = new THREE.Ray(this.camera.getWorldPosition(new THREE.Vector3()),
+          this.camera.getWorldDirection(new THREE.Vector3()));
+        const crouching = this.player.crouching;
+        let hit: { enemy: GhostAI; point: THREE.Vector3; distance: number } | undefined;
+        for (const enemy of this.enemies) {
+          const point = enemy.stunTarget(ray, crouching);
+          if (!point) continue;
+          const distance = ray.origin.distanceTo(point);
+          if (!hit || distance < hit.distance) hit = { enemy, point, distance };
+        }
+        if (hit && !this.blocksInteraction(ray, hit.distance) && hit.enemy.stun(ray.origin, crouching)) {
           this.activeSlot = [...this.inventory].indexOf('Stun Device');
           this.stunCharges -= 1;
-          this.ambience.stun();
           this.stunCooldown = 8;
-          this.showMessage('Hantu Tersengat', 'Hantu di dekatmu tertahan sesaat. Terus bergerak.');
           this.updateHud();
+          this.stunPulse?.fire(hit.point, this.settings.reducedMotion);
+          this.ambience.stun();
+          this.showMessage('Hantu Tersengat', `Sisa daya ${this.stunCharges}/3. Segera menjauh!`);
         } else {
-          this.showMessage('Alat Kejut', 'Dekati hantu hingga 2,2 m dan pastikan pandanganmu tidak terhalang.');
+          this.showMessage('Alat Kejut', 'Bidik tubuh hantu dari jarak maksimal 2,2 m tanpa penghalang.');
         }
       } else {
         this.showMessage('Alat Kejut Habis', 'Tidak ada daya tersisa.');
@@ -1500,6 +1521,12 @@ export class Game {
     this.flashlight.model.visible = held === 'Flashlight';
     for (const [name, prop] of this.handItems) {
       prop.visible = name === held && !(name === 'Fuse' && this.fuseInstalled);
+      if (name === 'Stun Device') {
+        if (!prop.visible) this.stunPulse?.cancel();
+        for (const part of prop.children) {
+          if (part.userData.charge) part.visible = part.userData.charge <= this.stunCharges;
+        }
+      }
     }
     this.hotbar.render(items, this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.stunCooldown,
       this.pad.active ? undefined : slotLabels(this.settings));
@@ -1709,6 +1736,7 @@ export class Game {
     if (data.flashlightOn && this.inventory.has('Flashlight')) this.flashlight.toggle();
     this.setFuseInstalled(data.fuseInstalled);
     this.lives = data.lives;
+    this.stunPulse?.cancel();
     this.stunCharges = data.stunCharges;
     this.stunCooldown = data.stunCooldown ?? 0;
     this.restartCooldown = Math.max(this.restartCooldown, data.restartCooldown ?? 0);
@@ -1852,29 +1880,67 @@ export class Game {
   }
 
   private beginCapture(enemy: GhostAI): void {
+    if (this.capture || this.ended || this.lives <= 0 || this.safeRespawnTime > 0) return;
+    this.stunPulse?.cancel();
     this.ambience.enemyCaught(enemy.modelKind);
-    const face = enemy.root.getWorldPosition(new THREE.Vector3());
-    enemy.root.rotation.y = Math.atan2(this.camera.position.x - face.x, this.camera.position.z - face.z);
-    face.y += enemy.modelKind === 'child' ? .62 : 1.72;
-    this.capture = { elapsed: 0, start: this.camera.quaternion.clone(), face };
+    const eye = this.camera.position.clone();
+    const toward = eye.clone().sub(enemy.root.getWorldPosition(new THREE.Vector3()));
+    const yaw = enemy.root.rotation.y;
+    const turn = Math.atan2(toward.x, toward.z) - yaw;
+    this.capture = {
+      elapsed: 0, enemy, eye, yaw, eyeHeight: this.eyeHeight, turn: Math.atan2(Math.sin(turn), Math.cos(turn)),
+      start: this.camera.quaternion.clone(), zoom: this.camera.zoom,
+      filter: this.renderer.instance.domElement.style.filter || '',
+    };
+    enemy.motion?.beginAttack();
+    this.controls.pointerLock.enabled = false;
     this.interactionPrompt.setAiming(false, false);
     this.interactionPrompt.update(undefined);
   }
 
   private animateCapture(dt: number): void {
-    const shot = this.capture!;
-    const t = shot.elapsed += dt;
-    this.camera.lookAt(shot.face);
-    this.camera.quaternion.slerp(shot.start, 1 - THREE.MathUtils.smoothstep(t, 0, .32));
-    const impact = THREE.MathUtils.smoothstep(t, .32, .54);
-    if (!this.settings.reducedMotion) this.camera.rotateZ(.045 * impact * Math.sin(42 * t));
-    this.camera.zoom = 1 + .46 * impact;
+    const shot = this.capture;
+    if (!shot) return;
+    const { enemy, eye } = shot;
+    const child = enemy.modelKind === 'child';
+    const reduced = this.settings.reducedMotion;
+    const t = shot.elapsed += Math.max(0, dt);
+    const { smoothstep } = THREE.MathUtils;
+    enemy.root.rotation.y = shot.yaw + shot.turn * smoothstep(t,0,.21);
+    const face = enemy.motion?.attack(t,eye) ??
+      enemy.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,child ? .62 : 1.72,0));
+    this.camera.position.copy(eye);
+    if (child && enemy.motion) {
+      // Keep yaw stable when a crawling head passes directly under the camera.
+      const toward = enemy.root.position.clone().sub(eye).setY(0).normalize();
+      const depth = face.clone().sub(eye).dot(toward);
+      if (depth < .11) face.addScaledVector(toward, .11 - depth);
+    }
+    this.camera.lookAt(face);
+    this.camera.quaternion.slerp(shot.start, 1 - smoothstep(t,0,.32));
+    const impact = smoothstep(t,.41,.49);
+    if (!reduced && !child && t > .41) {
+      // A short sideways blow followed by a heavier fall, always above the player's floor.
+      const time = t - .41;
+      const shock = Math.sin(time*67) * Math.exp(-time*11);
+      const fall = Math.min(1, time/.45) ** 2;
+      this.camera.position.y -= Math.max(0, shot.eyeHeight - .26) * fall;
+      this.camera.rotateY(-.32*impact + .075*shock);
+      this.camera.rotateX(.11*impact - .45*fall + .06*shock);
+      this.camera.rotateZ(.19*impact + .72*fall + .09*shock);
+    }
+    this.camera.zoom = shot.zoom * (1 + (reduced ? .04 : child ? .46 : .13) * smoothstep(t,.26,.55));
     const canvas = this.renderer.instance.domElement;
-    canvas.style.filter = 'brightness(' + (1 - THREE.MathUtils.smoothstep(t, .66, .94)) + ')';
+    canvas.style.filter = 'brightness(' + (1 - smoothstep(t,.68,.94)) + ')';
     if (t >= .95) {
       this.capture = undefined;
-      canvas.style.filter = '';
-      this.camera.zoom = 1;
+      enemy.motion?.reset();
+      canvas.style.filter = shot.filter;
+      this.camera.position.copy(eye);
+      this.camera.quaternion.copy(shot.start);
+      this.camera.zoom = shot.zoom;
+      this.controls.setGameplayInputLocked(false);
+      this.pad.requireNeutral();
       this.handlePlayerCaught();
       if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
     }
@@ -1936,6 +2002,7 @@ export class Game {
     }
     this.cancelHideMotion();
     this.controls.setGameplayInputLocked(this.padMenu.open);
+    this.stunPulse?.cancel();
     this.camera.position.copy(target);
     this.player.setView(this.prisonStart && (!point || this.checkpointName === 'Bedroom') ? Math.PI : 0);
     this.player.resetMotion();

@@ -33,6 +33,214 @@ async function loadMansion(t) {
   return {game,root,collision,loads};
 }
 
+test('GLB • alat kejut hanya mengenai sasaran yang dibidik dan pulih setelah Muat', async t => {
+  const {game,root,collision,loads} = await loadMansion(t);
+  const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const {StunPulse} = await server.ssrLoadModule('/src/game/StunPulse.ts');
+  const husband = new GhostAI(root,undefined,'husband',collision);
+  const child = new GhostAI(root,undefined,'child',collision);
+  await Promise.all(loads);
+  husband.activate();
+  child.activate();
+  game.enemies.push(child,husband);
+  const id = 'Stun Device';
+  const item = root.getObjectByName(id);
+  const prop = item.clone();
+  prop.position.set(.079,-.066,-.15);
+  prop.rotation.set(-.78,Math.PI+.4,.12,'YXZ');
+  prop.scale.setScalar(.26);
+  game.camera.add(prop);
+  game.handItems.set(id,prop);
+  const rest = prop.position.clone(), rotation = prop.quaternion.clone();
+  const pulse = game.stunPulse = new StunPulse(prop,game.scene.instance);
+  const shots = t.mock.method(game.ambience,'stun');
+  game.interaction.interactables.get(item).onInteract();
+  assert.equal(game.puzzle.submitCode('8714'),'correct');
+  const fire = () => game.useItem(id);
+  game.camera.position.set(4.1,6.39,1.47);
+  husband.root.position.set(5.9,4.74,1.47);
+  game.camera.lookAt(5.9,6.1,1.47);
+  assert.ok(husband.stunTarget(new THREE.Ray(game.camera.position,game.camera.getWorldDirection(vec())),false));
+  fire(); // closed study door
+  husband.root.position.set(4.1,4.74,1.47);
+  game.camera.position.set(4.1,6.39,3.7);
+  game.camera.lookAt(4.1,6.09,1.47);
+  fire(); // outside 2.2 m
+  game.camera.position.z = 3.2;
+  game.camera.lookAt(4.1,6.09,5);
+  fire(); // behind MC
+  game.camera.lookAt(4.1,8.5,1.47);
+  fire(); // above head
+  game.camera.lookAt(4.1,6.09,1.47);
+  game.hiddenSpot = root.getObjectByName('Storage Cover');
+  fire();
+  game.hiddenSpot = undefined;
+  assert.equal(game.stunCharges,3);
+  assert.equal(shots.mock.callCount(),0);
+  assert.ok(!pulse.active);
+
+  // A closer guard behind MC must not steal the shot.
+  child.root.position.set(4.1,4.74,4.3);
+  const torso = husband.motion.chest.quaternion.clone();
+  fire();
+  fire();
+  assert.equal(child.currentState,'PATROL');
+  assert.equal(husband.currentState,'STUN');
+  assert.ok(torso.angleTo(husband.motion.chest.quaternion)>.2);
+  assert.equal(shots.mock.callCount(),1);
+  assert.equal(game.stunCharges,2);
+  assert.equal(game.stunCooldown,8);
+  assert.match(game.hotbar.caption.textContent,/2\/3 daya/);
+  assert.equal(prop.children.filter(o=>o.userData.charge && o.visible).length,2);
+  assert.ok(pulse.active && pulse.burst.visible && !prop.position.equals(rest));
+  assert.ok(pulse.positions.array.every(Number.isFinite));
+  const before = husband.root.position.clone();
+  for (let frame=0;frame<39;frame++) {
+    assert.equal(husband.update(.1,game.camera.position,false,false,false).caught,false);
+    assert.ok(husband.root.position.equals(before));
+  }
+  husband.update(.11,game.camera.position,false,false,false);
+  assert.notEqual(husband.currentState,'STUN');
+  for (let frame=0;frame<25;frame++) husband.update(.05,game.camera.position,false,false,true);
+  assert.ok(husband.root.position.distanceTo(before)>.1);
+
+  // Load during the visual burst must not replay it or refund a charge.
+  game.camera.position.copy(game.checkpoint);
+  game.saveGame();
+  assert.equal(game.saveStore.load().status,'ok');
+  game.loadGame(true);
+  assert.ok(!pulse.active && !pulse.burst.visible);
+  assert.ok(prop.position.equals(rest) && prop.quaternion.equals(rotation));
+  assert.equal(game.stunCharges,2);
+  assert.equal(game.stunCooldown,8);
+  child.root.position.set(1,-4.48,2.25);
+  game.camera.position.set(2,-2.85,2.25);
+  game.camera.lookAt(1,-4.08,2.85);
+  fire();
+  assert.equal(shots.mock.callCount(),1);
+  game.enemies.length = 0;
+  for (let frame=0;frame<83;frame++) game.renderFrame(1000+100*frame);
+  assert.equal(game.stunCooldown,0);
+  game.enemies.push(child);
+  const head = child.motion.head.quaternion.clone();
+  game.settings.reducedMotion = true;
+  fire();
+  assert.equal(child.currentState,'STUN');
+  assert.equal(game.stunCharges,1);
+  assert.equal(shots.mock.callCount(),2);
+  child.update(.05,game.camera.position,false,false,false);
+  assert.ok(head.angleTo(child.motion.head.quaternion)>.05);
+  pulse.update(.31);
+  assert.ok(pulse.active && !pulse.burst.visible);
+  pulse.update(.14);
+  assert.ok(!pulse.active && prop.position.equals(rest));
+  child.update(4,game.camera.position,false,false,true);
+  assert.notEqual(child.currentState,'STUN');
+});
+
+test('GLB • Husband menapak tangga dua arah dan membaurkan gerak saat mulai mengejar', async t => {
+  const {root,collision,loads} = await loadMansion(t);
+  const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root,undefined,'husband',collision);
+  await Promise.all(loads);
+  guard.activate();
+  const motion = guard.motion;
+  const world = o => o.getWorldPosition(vec());
+  assert.equal(motion.feet.length,2);
+  const dt = .02;
+  for (const sign of [1,-1]) for (const speed of [1.15,2.75]) {
+    guard.navigation.reset();
+    motion.reset();
+    guard.root.position.set(-sign*2.5,sign>0?1.269:4.739,-2.8);
+    guard.root.rotation.y = sign*Math.PI/2;
+    guard.transition(speed>2?'CHASE':'PATROL');
+    const goal = vec(sign*2.5,sign>0?4.739:1.269,-2.8);
+    let previous, risers = 0;
+    const support = [0,0];
+    for (let i=0; i<300 && guard.root.position.distanceTo(goal)>.05; i++) {
+      const at = guard.root.position;
+      guard.navigation.advance(at,goal,speed*dt,dt);
+      const rootPosition = at.clone();
+      guard.animate(dt,true);
+      assert.ok(at.equals(rootPosition));
+      if (i===0 && speed>2) assert.ok(guard.walk.timeScale>1 && guard.walk.timeScale<1.65);
+      const body = world(motion.pivot), feet = motion.feet.map(f=>world(f.leg.end));
+      if (previous) {
+        if (Math.abs(at.y-previous.floor)>.1) risers++;
+        assert.ok(Math.abs(body.y-previous.body.y)<.1);
+        feet.forEach((foot,j)=>{
+          assert.ok(foot.distanceTo(previous.feet[j])<.24);
+          const floor = motion.floor(foot);
+          const toe = world(motion.feet[j].leg.end.children[0]);
+          const tread = motion.floor(toe);
+          if (tread !== undefined) assert.ok(toe.y >= tread, 'ujung kaki tidak menembus anak tangga');
+          if (floor !== undefined && motion.blend>.9) {
+            assert.ok(foot.y >= floor-.02);
+            if (foot.y-floor<.18) support[j]++;
+          }
+        });
+      }
+      previous = {body,feet,floor:at.y};
+    }
+    assert.ok(guard.root.position.distanceTo(goal)<.06);
+    assert.ok(risers>=18 && support.every(n=>n>2));
+    for (let i=0;i<25;i++) guard.animate(dt,false);
+    assert.ok(Math.abs(motion.pivot.position.y)<.01 && guard.idle.weight>.99);
+  }
+});
+
+test('GLB • tatapan Child, tamparan Husband, jatuh, pengurangan gerak dan akhir penangkapan', async t => {
+  const {game,root,collision,loads} = await loadMansion(t);
+  const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const child = new GhostAI(root,undefined,'child',collision);
+  const husband = new GhostAI(root,undefined,'husband',collision);
+  await Promise.all(loads);
+  game.renderer.instance.domElement.style = {};
+  game.lives = 3;
+  for (const [enemy, reduced] of [[child,false],[husband,false],[husband,true]]) {
+    game.settings.reducedMotion = reduced;
+    game.safeRespawnTime = 0;
+    enemy.activate();
+    enemy.root.position.set(0,0,0);
+    enemy.root.rotation.y = -.4;
+    const eye = vec(0,1.65,.74);
+    game.camera.position.copy(eye);
+    const lives = game.lives;
+    const rig = enemy.motion;
+    const hand = () => rig.arm.end.getWorldPosition(vec());
+    const neck = rig.neck.quaternion.clone();
+    game.beginCapture(enemy);
+    game.animateCapture(.3);
+    const before = hand();
+    game.beginCapture(enemy);
+    game.animateCapture(.12);
+    if (enemy === child) {
+      const gaze = vec(0,1,0).applyQuaternion(rig.head.getWorldQuaternion(new THREE.Quaternion()));
+      const target = eye.clone().sub(rig.head.getWorldPosition(vec())).normalize();
+      assert.ok(gaze.dot(target)>.98);
+      assert.ok(neck.angleTo(rig.neck.quaternion)>.15);
+    } else {
+      assert.ok(before.x<-.5 && hand().distanceTo(eye)<.32);
+    }
+    game.animateCapture(.33);
+    if (enemy === husband && !reduced) {
+      assert.ok(hand().x>.25);
+      assert.ok(game.camera.position.y<1 && game.camera.position.y>.25);
+      assert.ok(Math.abs(game.camera.rotation.z)>.2);
+    } else assert.ok(game.camera.position.equals(eye));
+    assert.equal(game.lives,lives);
+    game.animateCapture(.25);
+    game.animateCapture(.25);
+    assert.ok(!game.capture);
+    assert.equal(game.camera.zoom,1);
+    assert.equal(game.renderer.instance.domElement.style.filter,'');
+    assert.ok(neck.angleTo(rig.neck.quaternion)<.001);
+    assert.equal(game.lives,lives-1);
+    if (game.lives) assert.ok(game.camera.position.equals(game.checkpoint));
+    else assert.ok(game.ended && game.terminalOverlay);
+  }
+});
+
 test('GLB • penanda kunci opsional mengikuti laci penjaga B1 sampai kunci diambil', async t => {
   const {game, root} = await loadMansion(t);
   const map = game.roomMap;
@@ -72,6 +280,8 @@ test('GLB • penanda kunci opsional mengikuti laci penjaga B1 sampai kunci diam
   game.updateHud();
   game.updateFloorIndicator();
   assert.deepEqual(map.hints,[]);
+});
+
 test('GLB • gerakan Player pada sekat timur, teras, pagar dan tangga utama', async t => {
   const {game,collision} = await loadMansion(t);
   const {player,camera} = game;

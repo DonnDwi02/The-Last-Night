@@ -38,6 +38,19 @@
 
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
+## Gerak tangga dan animasi penangkapan · 18 Desember 2026
+
+- Basis pengujian lokal `mekanik/game` pada `bf97e35`. `origin/mekanik/game` setempat menunjuk `c80309f`, 16 commit lebih maju. Belum ada sinkronisasi. Berikutnya integrasikan dengan hati-hati di GhostAI.ts dan Game.ts agar patroli, arah kepala saat mengawasi lemari dan pemanggilan audio tangkapan di versi remote tetap ada. Uji ulang setelah integrasi.
+- `src/systems/GhostMotion.ts` menyesuaikan tubuh, lutut, pergelangan dan arah telapak Husband dengan permukaan tangga yang dilalui. `src/systems/GhostAI.ts` membaurkan animasi diam, jalan dan kejar. Posisi logis hantu tetap dikelola navigasi. Child tetap merangkak di B1.
+- `src/core/Game.ts` mengarahkan kamera ke kepala saat tertangkap selama 0,95 detik. Child menengadah mengikuti MC melalui tulang badan, leher dan kepala. Husband mengayunkan tangan kanan, disusul guncangan dan gerak jatuh kamera. Pengurangan gerak meniadakan guncangan dan jatuh. Setelahnya, kamera dan kontrol dipulihkan sebelum handler nyawa, checkpoint atau Game Over berjalan sekali.
+- `tests/MechanicsExploration.test.mjs` menguji GLB dua arah di tangga utama pada kecepatan jalan dan kejar, tinggi ujung kaki, tatapan, tangan, kamera dan pemulihan. Build lulus dengan peringatan bundel Vite. Seluruh 151 tes lulus. Pemeriksaan frame Chrome headless memakai model asli, cahaya inspeksi dan visualisasi samping tangga sederhana. Kesan gerak dalam pencahayaan permainan dan perangkat fisik belum dinilai secara manual.
+
+## Peta dan kontrol · 18 Desember 2026
+
+- Penanda kunci bawaan nonaktif, dapat diubah lewat Pengaturan → Permainan. Titik B1 mengikuti posisi kunci pada laci meja penjaga. Penanda sekring jatuh tetap tersedia. Preferensi terpisah dari save permainan.
+- Pengaturan → Kontrol mendukung keyboard, tombol mouse, 16 tombol gamepad standar dan pertukaran stik. Tombol yang bentrok ditukar. Esc tetap tersedia. Pemetaan berlaku setelah Terapkan dan ditampilkan pada panduan serta petunjuk terkait. Perubahan ada di Bindings, Controls, GamepadInput, Game, RoomMap, Settings, SettingsMenu, ControlGuide, MainMenu, KeypadUI, InteractionPrompt, Hotbar dan CSS terkait.
+- Pengujian Chrome lokal mencakup pengaturan menu utama dan jeda, pemetaan tombol, pemuatan ulang, panduan dan inventaris. Tes GLB memeriksa laci B1 sampai kunci diambil. Kontroler diuji melalui simulasi. Berikutnya cek gamepad fisik.
+
 ## Audit hambatan permainan · 18 Desember 2026
 
 Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
