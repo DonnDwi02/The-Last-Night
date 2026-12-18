@@ -1,5 +1,5 @@
 import type { GamepadInput } from '../game/GamepadInput';
-import { controlTable } from './ControlGuide';
+import { defaultButtons, keyActions, keyLabel, keyList, padActions, padLabel, supportedKey, type KeyAction } from '../game/Bindings';
 import { defaults, controlsDefault, difficulties, qualities, ranges, type RangeKey, type Settings } from './Settings';
 import './SettingsMenu.css';
 
@@ -23,6 +23,9 @@ export class SettingsMenu {
   private confirm?: 'discard' | 'reset' | 'controls';
   private fullscreenButton?: HTMLButtonElement;
   private pending = false;
+  private device?: 'keyboard' | 'pad';
+  private binding?: KeyAction | number;
+  private returnIndex = 0;
 
   constructor(parent: HTMLElement, private host: SettingsHost, private playing: boolean, private leave: () => void) {
     this.draft = { ...host.values };
@@ -40,7 +43,8 @@ export class SettingsMenu {
   }
 
   private get dirty(): boolean {
-    return (Object.keys(defaults) as (keyof Settings)[]).some(key => this.host.values[key] !== this.draft[key]);
+    return (Object.keys(defaults) as (keyof Settings)[]).some(key =>
+      this.host.values[key] !== this.draft[key] && JSON.stringify(this.host.values[key]) !== JSON.stringify(this.draft[key]));
   }
 
   private change(): void {
@@ -51,6 +55,20 @@ export class SettingsMenu {
   private focus(index: number): void {
     this.index = (index + this.actions.length) % this.actions.length;
     this.actions[this.index].element.focus();
+  }
+
+  private move(dx: number, dy: number): void {
+    if (this.device && this.binding === undefined && window.matchMedia?.('(min-width: 621px)').matches) {
+      // Two columns followed by one full-width Back button.
+      const end = this.actions.length - 1;
+      if (dx) this.focus(this.index + dx);
+      else if (this.index === end) this.focus(dy > 0 ? 0 : end - 1);
+      else {
+        const next = this.index + dy * 2;
+        this.focus(next < 0 ? end : Math.min(end, next));
+      }
+    } else if (dy || this.device) this.focus(this.index + (dy || dx));
+    else this.actions[this.index].adjust?.(dx);
   }
 
   private register(element: Action['element'], adjust?: Action['adjust']): void {
@@ -142,6 +160,7 @@ export class SettingsMenu {
         this.info(body, 'Easy · 5 nyawa, percobaan tanpa batas. Musuh lebih mudah dihindari.\nNormal · 3 nyawa, 5 percobaan. Direkomendasikan.\nHard · 2 nyawa, 3 percobaan. Musuh lebih agresif.');
         this.info(body, 'Setelah batas tercapai, keypad terkunci 10 detik. Kesulitan hanya berlaku untuk Mulai Baru. Lanjutkan mengikuti simpanan.');
         this.toggle(body, 'minimap', 'Peta mini');
+        this.toggle(body, 'keyMarkers', 'Penanda kunci di peta');
         this.toggle(body, 'objective', 'Tujuan');
         this.toggle(body, 'crosshair', 'Titik bidik');
         this.toggle(body, 'hints', 'Petunjuk kontrol');
@@ -170,10 +189,11 @@ export class SettingsMenu {
         this.toggle(body, 'invertMouse', 'Balik sumbu Y mouse');
         this.toggle(body, 'invertController', 'Balik sumbu Y kontroler');
         this.slider(body, 'deadzone', 'Zona mati stik');
+        this.toggle(body, 'swapSticks', 'Tukar stik gerak dan kamera');
+        this.button(body, 'Atur keyboard dan mouse', () => this.bindings('keyboard'));
+        this.button(body, 'Atur tombol kontroler', () => this.bindings('pad'));
         this.button(body, 'Reset kontrol', () => this.draw('controls'));
-        const table = document.createElement('div');
-        table.innerHTML = controlTable;
-        body.append(table);
+        this.info(body, 'Pilih perangkat untuk mengubah tombol. Tekan Terapkan untuk menyimpan.');
         break;
       case 4:
         this.slider(body, 'textSize', 'Ukuran teks');
@@ -185,7 +205,92 @@ export class SettingsMenu {
     }
   }
 
-  private draw(confirm?: SettingsMenu['confirm']): void {
+  private bindings(device: 'keyboard' | 'pad', message = ''): void {
+    this.device = device;
+    this.binding = undefined;
+    this.actions = [];
+    const heading = document.createElement('h2');
+    heading.textContent = device === 'pad' ? 'Tombol kontroler' : 'Keyboard dan mouse';
+    this.root.replaceChildren(heading);
+    this.info(this.root, device === 'pad'
+      ? 'Pilih aksi lalu tekan tombol kontroler. Pemetaan juga berlaku di menu dan keypad.'
+      : 'Pilih aksi lalu tekan tombol keyboard atau gunakan area klik mouse. Esc selalu bisa menjeda permainan.');
+    this.info(this.root, 'Tombol yang sudah dipakai akan ditukar. Kembali ke Kontrol untuk menerapkan perubahan.');
+    this.status.textContent = message;
+    this.root.append(this.status);
+    const list = document.createElement('div');
+    list.className = 'binding-list';
+    const row = (id: KeyAction | number, name: string, label: string) => {
+      this.button(list, name + ' · ' + label, () => this.listen(id, name));
+    };
+    if (device === 'pad') padActions.forEach((name, i) => row(i, name, padLabel(this.draft.buttons, i)));
+    else for (const id of keyList) row(id, keyActions[id], keyLabel(this.draft.keyboard[id]));
+    this.root.append(list);
+    this.button(this.root, 'Kembali ke Kontrol', () => this.back());
+    this.focus(this.returnIndex);
+  }
+
+  private listen(id: KeyAction | number, name: string): void {
+    this.binding = id;
+    this.returnIndex = this.index;
+    this.actions = [];
+    const heading = document.createElement('h2');
+    heading.textContent = name;
+    this.root.replaceChildren(heading);
+    if (typeof id === 'number') {
+      this.info(this.root, 'Tekan tombol kontroler atau pilih di bawah. Tekan tombol yang sama untuk mempertahankannya.');
+      const choices = document.createElement('div');
+      choices.className = 'binding-choices';
+      defaultButtons.forEach(i => {
+        const button = this.button(choices, padLabel(defaultButtons, i), () => this.assignButton(id, i));
+        button.setAttribute('aria-pressed', String(this.draft.buttons[id] === i));
+      });
+      this.root.append(choices);
+    } else {
+      this.info(this.root, 'Tekan tombol keyboard atau klik kotak di bawah dengan tombol mouse yang diinginkan. Esc untuk membatalkan.');
+      const area = document.createElement('div');
+      area.className = 'binding-mouse';
+      area.textContent = 'Klik di sini untuk memakai tombol mouse';
+      area.addEventListener('contextmenu', e => e.preventDefault());
+      area.addEventListener('mousedown', e => {
+        e.preventDefault();
+        this.assignKey(id, 'Mouse' + e.button);
+      });
+      this.root.append(area);
+    }
+    this.status.textContent = 'Menunggu tombol…';
+    this.root.append(this.status);
+    this.button(this.root, 'Batal', () => this.back());
+    this.focus(typeof id === 'number' ? this.draft.buttons[id] : 0);
+  }
+
+  private assignKey(id: KeyAction, code: string): void {
+    if (!supportedKey(code) || code === 'Escape') {
+      this.status.textContent = 'Tombol tidak didukung. Coba tombol lain.';
+      return;
+    }
+    const layout = { ...this.draft.keyboard };
+    const other = keyList.find(key => layout[key] === code && key !== id);
+    if (other && layout[id] === 'Escape') {
+      this.status.textContent = 'Esc dicadangkan. Pilih tombol jeda yang belum dipakai.';
+      return;
+    }
+    if (other) layout[other] = layout[id];
+    layout[id] = code;
+    this.draft.keyboard = layout;
+    this.bindings('keyboard', other ? 'Ditukar dengan ' + keyActions[other] + '.' : 'Tombol dipilih.');
+  }
+
+  private assignButton(id: number, button: number): void {
+    const layout = [...this.draft.buttons];
+    const other = layout.indexOf(button);
+    layout[other] = layout[id];
+    layout[id] = button;
+    this.draft.buttons = layout;
+    this.bindings('pad', other !== id ? 'Ditukar dengan ' + padActions[other] + '.' : 'Tombol tetap.');
+  }
+
+  private draw(confirm?: SettingsMenu['confirm'], focusApply = false): void {
     this.actions = [];
     this.fullscreenButton = undefined;
     this.confirm = confirm;
@@ -221,6 +326,7 @@ export class SettingsMenu {
     this.content(body);
     const actions = document.createElement('div');
     actions.className = 'settings-actions';
+    const applyIndex = this.actions.length;
     this.button(actions, 'Terapkan', () => {
       const saved = this.host.apply(this.draft);
       this.status.textContent = saved ? 'Pengaturan diterapkan.' : 'Pengaturan berlaku selama sesi ini. Penyimpanan browser tidak tersedia.';
@@ -228,7 +334,7 @@ export class SettingsMenu {
     this.button(actions, 'Reset Default', () => this.draw('reset'));
     this.button(actions, 'Kembali', () => this.back());
     this.root.append(tabs, body, this.status, actions);
-    this.focus(categories.length);
+    this.focus(focusApply ? applyIndex : categories.length);
   }
 
   private switchTab(i: number): void {
@@ -237,7 +343,13 @@ export class SettingsMenu {
   }
 
   back(): void {
-    if (this.confirm) this.draw();
+    if (this.binding !== undefined && this.device) this.bindings(this.device);
+    else if (this.device) {
+      this.device = undefined;
+      this.returnIndex = 0;
+      this.draw(undefined, true);
+      this.change();
+    } else if (this.confirm) this.draw();
     else if (this.dirty) this.draw('discard');
     else this.leave();
   }
@@ -245,22 +357,41 @@ export class SettingsMenu {
   key(event: KeyboardEvent): void {
     const key = event.key || event.code;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.binding !== undefined) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (key === 'Escape') this.back();
+      else if (typeof this.binding === 'string') this.assignKey(this.binding, event.code);
+      else if (key === 'Enter' || key === ' ' || key === 'Space') this.actions[this.index].element.click();
+      else if (key === 'Tab') this.focus(this.index + (event.shiftKey ? -1 : 1));
+      else if (key === 'ArrowLeft' || key === 'ArrowRight') this.focus(this.index + (key === 'ArrowLeft' ? -1 : 1));
+      else if (key === 'ArrowUp' || key === 'ArrowDown') this.focus(this.index + (key === 'ArrowUp' ? -4 : 4));
+      return;
+    }
     if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter',' ','Space','Escape','Tab'].includes(key)) return;
     event.preventDefault();
     if (event.repeat) return;
     if (key === 'Escape') this.back();
     else if (key === 'Tab') this.focus(this.index + (event.shiftKey ? -1 : 1));
-    else if (key === 'ArrowUp' || key === 'ArrowDown') this.focus(this.index + (key === 'ArrowUp' ? -1 : 1));
-    else if (key === 'ArrowLeft' || key === 'ArrowRight') this.actions[this.index].adjust?.(key === 'ArrowLeft' ? -1 : 1);
+    else if (key === 'ArrowUp' || key === 'ArrowDown') this.move(0, key === 'ArrowUp' ? -1 : 1);
+    else if (key === 'ArrowLeft' || key === 'ArrowRight') this.move(key === 'ArrowLeft' ? -1 : 1, 0);
     else this.actions[this.index].element.click();
   }
 
   navigate(pad: GamepadInput): void {
     if (!pad.active) return;
+    if (typeof this.binding === 'number') {
+      const physical = defaultButtons.find(i => pad.physicalPressed(i));
+      if (physical !== undefined) this.assignButton(this.binding, physical);
+      return;
+    }
+    if (this.binding !== undefined) {
+      if (pad.pressed(1) || pad.pressed(9)) this.back();
+      return;
+    }
     if (pad.pressed(1) || pad.pressed(9)) this.back();
     else if (pad.pressed(0)) this.actions[this.index].element.click();
-    else if (!this.confirm && (pad.pressed(4) || pad.pressed(5))) this.switchTab(this.category + (pad.pressed(4) ? -1 : 1));
-    else if (pad.dy) this.focus(this.index + pad.dy);
-    else if (pad.dx) this.actions[this.index].adjust?.(pad.dx);
+    else if (!this.device && !this.confirm && (pad.pressed(4) || pad.pressed(5))) this.switchTab(this.category + (pad.pressed(4) ? -1 : 1));
+    else if (pad.dy || pad.dx) this.move(pad.dx, pad.dy);
   }
 }

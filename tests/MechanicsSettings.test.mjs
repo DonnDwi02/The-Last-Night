@@ -156,3 +156,162 @@ test('A5 • sumbu vertikal dan zona mati terpisah', t => {
   game.updateController();
   assert.ok(Math.abs(game.camera.rotation.x-.165)<1e-6);
 });
+
+test('Pemetaan keyboard, mouse dan peta diterapkan, dimuat ulang dan bisa direset saat jeda', t => {
+  const game = menuSession(t);
+  const ui = show(game);
+  assert.equal(ui.draft.keyMarkers, false);
+  select(ui, 'Penanda kunci di peta · Nonaktif');
+  select(ui, 'Kontrol');
+  select(ui, 'Atur keyboard dan mouse');
+  select(ui, 'Interaksi / sembunyi · E');
+  press('KeyF');
+  assert.equal(ui.draft.keyboard.KeyF, 'KeyE');
+  assert.equal(game.settings.keyboard.KeyE, 'KeyE');
+  select(ui, 'Maju · W');
+  press('ArrowUp');
+  select(ui, 'Alat kejut · Q');
+  const area = ui.root.children.find(el => el.className === 'binding-mouse');
+  area.dispatchEvent(Object.assign(new Event('mousedown'), {button:2}));
+  select(ui, 'Ukuran peta · M');
+  press('KeyP');
+  select(ui, 'Jurnal · J');
+  press('KeyK');
+  select(ui, 'Inventaris · I');
+  press('KeyV');
+  select(ui, 'Slot 3 · 3');
+  press('Digit8');
+  select(ui, 'Jeda · Esc');
+  press('Escape');
+  select(ui, 'Kembali ke Kontrol');
+  select(ui, 'Terapkan');
+  assert.ok(readSettings().keyMarkers);
+  assert.deepEqual(readSettings().keyboard, game.settings.keyboard);
+  press('Escape');
+  game.mainMenu.buttons[0].click();
+  press('KeyE');
+  assert.equal(game.controls.consumeInteractPressed(), false);
+  assert.equal(game.controls.consumeFlashlightPressed(), true);
+  press('KeyF');
+  assert.equal(game.controls.consumeInteractPressed(), true);
+  press('KeyW');
+  assert.equal(game.controls.forwardAxis, 0);
+  press('ArrowUp');
+  assert.equal(game.controls.forwardAxis, 1);
+  window.dispatchEvent(Object.assign(new Event('keyup'), {code:'ArrowUp'}));
+  assert.equal(game.controls.forwardAxis, 0);
+  game.renderer.instance.domElement.dispatchEvent(Object.assign(new Event('mousedown'), {button:2}));
+  assert.equal(game.controls.consumeStunPressed(), true);
+  press('Digit8');
+  assert.equal(game.controls.consumeSlot(), 2);
+  press('KeyM');
+  assert.equal(game.roomMap.element.className, 'room-map');
+  press('KeyP');
+  assert.match(game.roomMap.element.className, /map-large/);
+  press('KeyV');
+  assert.equal(game.menuPage, 'inventory');
+  press('KeyK');
+  assert.equal(game.menuPage, 'journal');
+  press('KeyK');
+  press('KeyV');
+  assert.equal(game.padMenu.open, false);
+  press('Escape');
+  game.menuButtons().find(b=>b.textContent==='Pengaturan').click();
+  select(game.editor, 'Kontrol');
+  select(game.editor, 'Reset kontrol');
+  select(game.editor, 'Reset');
+  select(game.editor, 'Terapkan');
+  assert.deepEqual(readSettings().keyboard, defaults.keyboard);
+  assert.equal(readSettings().keyMarkers, true);
+});
+
+test('Kontroler standar memakai tombol fisik yang dipilih di permainan, menu dan keypad', t => {
+  const game = menuSession(t);
+  const ui = show(game);
+  document.hasFocus = () => true;
+  const state = {index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
+    buttons:Array.from({length:16},()=>({pressed:false}))};
+  const original = Object.getOwnPropertyDescriptor(navigator,'getGamepads');
+  Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[state]});
+  t.after(()=>{ if (original) Object.defineProperty(navigator,'getGamepads',original); else delete navigator.getGamepads; });
+  const tap = (id, update = () => game.updateController()) => {
+    state.buttons[id].pressed = true;
+    update();
+    state.buttons[id].pressed = false;
+    update();
+  };
+  select(ui,'Kontrol');
+  select(ui,'Tukar stik gerak dan kamera · Nonaktif');
+  select(ui,'Atur tombol kontroler');
+  for (const [label, id] of [['Interaksi / pilih · A',2], ['Jeda / kembali · Menu',8], ['Ukuran peta / menu atas · D-pad ↑',7]]) {
+    select(ui,label);
+    tap(id, () => { game.pad.poll(); ui.navigate(game.pad); });
+  }
+  assert.deepEqual(game.settings.buttons,defaults.buttons);
+  select(ui,'Kembali ke Kontrol');
+  select(ui,'Terapkan');
+  assert.deepEqual(readSettings().buttons, [2,1,0,3,4,5,6,12,9,8,10,11,7,13,14,15]);
+  press('Escape');
+  tap(7, () => game.renderFrame(1000)); // mapped menu up, from Pengaturan to Mulai Baru
+  tap(2, () => game.renderFrame(1000));
+  assert.ok(!game.mainMenu);
+  tap(2);
+  assert.equal(game.controls.consumeInteractPressed(),true);
+  tap(0);
+  assert.equal(game.controls.consumeFlashlightPressed(),true);
+  tap(7);
+  assert.match(game.roomMap.element.className,/map-large/);
+  tap(12);
+  assert.equal(game.controls.consumeStunPressed(),true);
+  state.axes=[.8,0,0,-1];
+  game.updateController();
+  assert.equal(game.controls.forwardAxis,1);
+  assert.ok(game.pad.lookX>.5);
+  state.axes=[0,0,0,0];
+  tap(8);
+  assert.equal(game.menuPage,'pause');
+  tap(2);
+  assert.equal(game.padMenu.open,false);
+  tap(9);
+  assert.equal(game.menuPage,'inventory');
+  tap(1);
+  game.keypad.open();
+  for (const button of [...game.keypad.digitButtons, game.keypad.clearButton, game.keypad.enterButton]) {
+    button.blur = () => {};
+    button.scrollIntoView = () => {};
+    button.classList = { toggle() {} };
+  }
+  tap(2);
+  assert.equal(game.keypad.entry.value,'1');
+  tap(0);
+  assert.equal(game.keypad.entry.value,'');
+  tap(1);
+  assert.equal(game.keypad.isOpen,false);
+});
+
+test('Kontrol rusak atau duplikat kembali ke bawaan tanpa membuang pengaturan lain', t => {
+  menuSession(t);
+  for (const code of ['KeyW','Escape','<img>','Mouse9',null]) {
+    window.localStorage.setItem(key,JSON.stringify({volume:45,keyboard:{...defaults.keyboard,KeyE:code},buttons:Array(16).fill(1)}));
+    assert.deepEqual(readSettings(),{...defaults,volume:45});
+  }
+});
+
+test('Pilihan tombol di layar bisa dibatalkan tanpa mengubah kontrol aktif atau save', t => {
+  const game = menuSession(t);
+  assert.ok(game.saveStore.save(game.createSaveData()));
+  const save = window.localStorage.getItem('the-last-night.save');
+  const ui = show(game);
+  select(ui, 'Kontrol');
+  select(ui, 'Atur tombol kontroler');
+  select(ui, 'Jeda / kembali · Menu');
+  select(ui, 'R3');
+  assert.equal(ui.draft.buttons[9],11);
+  assert.equal(ui.draft.buttons[11],9);
+  select(ui, 'Kembali ke Kontrol');
+  press('Escape');
+  select(ui, 'Buang perubahan');
+  assert.deepEqual(game.pad.buttons, defaults.buttons);
+  assert.deepEqual(readSettings().buttons, defaults.buttons);
+  assert.equal(window.localStorage.getItem('the-last-night.save'), save);
+});

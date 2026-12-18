@@ -1,5 +1,7 @@
 // Standard browser mapping. Button positions match Xbox and PlayStation pads.
 export class GamepadInput {
+  buttons: readonly number[] = [];
+  swapSticks = false;
   deadzone = 0.18;
   active = false;
   x = 0;
@@ -24,8 +26,9 @@ export class GamepadInput {
     this.x = this.y = this.lookX = this.lookY = 0;
   }
 
-  pressed(button: number): boolean { return !!(this.edges & (1 << button)); }
-  down(button: number): boolean { return !!(this.held & ~this.ignored & (1 << button)); }
+  physicalPressed(button: number): boolean { return !!(this.edges & (1 << button)); }
+  pressed(button: number): boolean { return this.physicalPressed(this.buttons[button] ?? button); }
+  down(button: number): boolean { return !!(this.held & ~this.ignored & (1 << (this.buttons[button] ?? button))); }
 
   poll(): void {
     this.edges = this.dx = this.dy = 0;
@@ -55,7 +58,8 @@ export class GamepadInput {
     this.edges = buttons & ~this.held;
     this.held = buttons;
     this.ignored &= buttons;
-    const [x = 0, y = 0, rx = 0, ry = 0] = pad.axes;
+    const [lx = 0, ly = 0, rightX = 0, rightY = 0] = pad.axes;
+    const [x, y, rx, ry] = this.swapSticks ? [rightX, rightY, lx, ly] : [lx, ly, rightX, rightY];
     const move = gain(x, y, this.deadzone);
     const look = gain(rx, ry, this.deadzone);
     this.waitMove &&= !!move;

@@ -1,23 +1,33 @@
-const controls = [
-  ['Bergerak / melihat', 'WASD / mouse', 'Stik kiri / kanan'],
-  ['Lari / merunduk', 'Shift / C', 'LT atau L3 / B'],
-  ['Interaksi / sembunyi', 'E', 'A'],
-  ['Pilih barang', '1–4', 'LB / RB'],
-  ['Jatuhkan barang', 'G', 'R3'],
-  ['Senter / alat kejut', 'F / Q', 'X / RT'],
-  ['Inventaris', 'I atau Tab', 'View / Select'],
-  ['Jurnal', 'J', 'Y di luar keypad'],
-  ['Ukuran peta', 'M', '—'],
-  ['Jeda', 'Esc', 'Menu'],
-  ['Pilih / kembali', 'Enter atau Spasi / Esc', 'A / B'],
-];
+import { keyLabel, padLabel, type KeyAction } from '../game/Bindings';
+import type { Settings } from './Settings';
 
-export const controlTable = `<table class="control-guide">
+export function slotLabels({ keyboard }: Settings): string[] {
+  return [keyboard.Digit1, keyboard.Digit2, keyboard.Digit3, keyboard.Digit4].map(keyLabel);
+}
+
+export function guide(settings: Settings): string {
+  const k = (action: KeyAction) => keyLabel(settings.keyboard[action]);
+  const p = (button: number) => padLabel(settings.buttons, button);
+  const controls = [
+    ['Maju / kiri / mundur / kanan', [k('KeyW'), k('KeyA'), k('KeyS'), k('KeyD')].join(' / '), settings.swapSticks ? 'Stik kanan' : 'Stik kiri'],
+    ['Melihat', 'Mouse', settings.swapSticks ? 'Stik kiri' : 'Stik kanan'],
+    ['Lari', k('ShiftLeft') + ' atau ' + k('ShiftRight'), p(6) + ' atau ' + p(10)],
+    ['Merunduk', k('KeyC'), p(1)],
+    ['Interaksi / sembunyi', k('KeyE'), p(0)],
+    ['Pilih barang', slotLabels(settings).join(' / '), p(4) + ' / ' + p(5)],
+    ['Jatuhkan barang', k('KeyG'), p(11)],
+    ['Senter / alat kejut', k('KeyF') + ' / ' + k('KeyQ'), p(2) + ' / ' + p(7)],
+    ['Inventaris', k('KeyI') + ' atau ' + k('Tab'), p(8)],
+    ['Jurnal', k('KeyJ'), p(3) + ' di luar keypad'],
+    ['Ukuran peta', k('KeyM'), p(12)],
+    ['Jeda', k('Escape') === 'Esc' ? 'Esc' : k('Escape') + ' atau Esc', p(9)],
+    ['Pilih / kembali', 'Enter atau Spasi / Esc', p(0) + ' / ' + p(1)],
+  ];
+  return `<p>Periksa catatan, foto, dan kalender untuk membuka sel. Merunduk agar lebih sulit terlihat. Periksa lemari dan laci dari depan, lalu bidik barang di dalamnya. Baca kembali catatan lewat jurnal untuk memecahkan pengaman gerbang.</p>
+  <table class="control-guide">
   <thead><tr><th>Aksi</th><th>Keyboard dan mouse</th><th>Kontroler</th></tr></thead>
   <tbody>${controls.map(([action, key, pad]) =>
     `<tr><th>${action}</th><td>${key}</td><td>${pad}</td></tr>`).join('')}</tbody>
-</table>`;
-
-export const guide = `<p>Periksa catatan, foto, dan kalender untuk membuka sel. Merunduk agar lebih sulit terlihat. Periksa lemari dan laci dari depan, lalu bidik barang di dalamnya. Baca kembali catatan lewat jurnal untuk memecahkan pengaman gerbang.</p>
-  ${controlTable}
+  </table>
   <p>Klik area permainan untuk mengendalikan kamera. Di Inventaris, pilih barang untuk memegangnya atau gunakan tombol aksi. Pilih Simpan di menu Jeda sebelum keluar.</p>`;
+}

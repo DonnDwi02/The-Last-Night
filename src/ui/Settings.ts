@@ -1,15 +1,17 @@
 import type { Difficulty } from '../systems/Puzzle';
+import { defaultKeys, defaultButtons, readKeys, readButtons } from '../game/Bindings';
 
 const storageKey = 'the-last-night.settings';
 export const difficulties = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 export const qualities = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi' };
 export const controlsDefault = {
+  keyboard: defaultKeys, buttons: defaultButtons, swapSticks: false,
   sensitivity: 100, controllerSensitivity: 100, invertMouse: false, invertController: false, deadzone: 18,
 };
 export const defaults = {
   difficulty: 'normal' as Difficulty, ...controlsDefault, volume: 100,
   quality: 'medium' as keyof typeof qualities, brightness: 100, renderScale: 100, fps: 0,
-  minimap: true, objective: true, crosshair: true, hints: true, hud: true,
+  minimap: true, keyMarkers: false, objective: true, crosshair: true, hints: true, hud: true,
   textSize: 100, hudSize: 100, crosshairSize: 100, reducedMotion: false, contrast: false,
 };
 export type Settings = typeof defaults;
@@ -24,6 +26,8 @@ export function readSettings(): Settings {
   try {
     const data = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
     if (!data || typeof data !== 'object' || Array.isArray(data)) return settings;
+    settings.keyboard = readKeys(data.keyboard);
+    settings.buttons = readButtons(data.buttons);
     if (typeof data.difficulty === 'string' && Object.hasOwn(difficulties, data.difficulty)) settings.difficulty = data.difficulty;
     if (typeof data.quality === 'string' && Object.hasOwn(qualities, data.quality)) settings.quality = data.quality;
     if ([0, 30, 60].includes(data.fps)) settings.fps = data.fps;
