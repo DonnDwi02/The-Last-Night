@@ -235,6 +235,14 @@ export class MansionModelLoader {
         architecture.add(divider);
       }
     }
+    const run = 3.75;
+    const rise = run * (.183 / .211);
+    const underside = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(run, rise), .1, 2.04), walnut);
+    underside.name = 'Main stair underside';
+    underside.rotation.z = Math.atan2(rise, run);
+    underside.position.set(0, 2.62, -2.844);
+    underside.userData.collisionEligible = true;
+    root.add(underside);
     this.addPorchRailColliders(root);
     slab.userData.collisionEligible = true;
     return walkable;

@@ -280,6 +280,8 @@ test('GLB • penanda kunci opsional mengikuti laci penjaga B1 sampai kunci diam
   game.updateHud();
   game.updateFloorIndicator();
   assert.deepEqual(map.hints,[]);
+});
+
 test('GLB • gerakan Player pada sekat timur, teras, pagar dan tangga utama', async t => {
   const {game,collision} = await loadMansion(t);
   const {player,camera} = game;

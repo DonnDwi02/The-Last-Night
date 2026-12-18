@@ -421,6 +421,7 @@ export class GhostAI {
   }
 
   private animate(dt: number, moving: boolean): void {
+    this.motion?.restore();
     if (this.walk && this.idle) {
       const weight = THREE.MathUtils.damp(this.walk.weight, moving ? 1 : 0, 12, dt);
       this.walk.setEffectiveWeight(weight);
@@ -430,9 +431,6 @@ export class GhostAI {
     }
     this.mixer?.update(dt);
     this.motion?.walk(dt);
-      this.walk.timeScale = this.state === 'CHASE' ? 1.65 : 1;
-    }
-    this.mixer?.update(dt);
   }
 
   private turnToward(point: THREE.Vector3, dt: number): boolean {
