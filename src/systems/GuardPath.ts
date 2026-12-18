@@ -8,7 +8,7 @@ type Node = { point: THREE.Vector3; cost: number; score: number; parent?: Node }
 export class GuardPath {
   private readonly down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0),0,0.68);
   private detour: THREE.Vector3[] = [];
-  private goal = new THREE.Vector3();
+  private readonly goal = new THREE.Vector3();
   private retry = 0;
   private pending?: Generator<void, THREE.Vector3[]>;
 
@@ -46,9 +46,12 @@ export class GuardPath {
   }
 
   private *search(start: THREE.Vector3, goal: THREE.Vector3, budget: number): Generator<void, THREE.Vector3[]> {
-    let expanded = 0;
+    // Reserve the first four expansions for checking the initial edges.
+    // A grid point can be clear on the other side of a curved furniture corner.
+    let expanded = 4;
     const open: Node[] = [{point:start,cost:0,score:0}];
-    const visited = new Set<string>();
+    const cell = (x: number, y: number, z: number) => [Math.round(x*4), Math.round(z*4), Math.round(y*4)].join(",");
+    const visited = new Set([cell(start.x, start.y, start.z)]);
     while (open.length && budget-- > 0) {
       if (expanded === 48) {
         expanded = 0;
@@ -66,8 +69,9 @@ export class GuardPath {
       }
       for (const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
         const x = p.x+dx*0.25, z=p.z+dz*0.25;
-        const key = [Math.round(x*4), Math.round(z*4), Math.round(p.y*4)].join(",");
+        const key = cell(x, p.y, z);
         if (visited.has(key)) continue;
+        if (!node.parent && !this.clearFirstStep(p, dx, dz)) continue;
         visited.add(key);
         const point = this.sample(p,x,z);
         if (!point) continue;
@@ -78,38 +82,51 @@ export class GuardPath {
     return [];
   }
 
+  private clearFirstStep(start: THREE.Vector3, dx: number, dz: number): boolean {
+    let from = start;
+    for (const step of [0.0625, 0.125, 0.1875]) {
+      const point = this.sample(from, start.x + dx * step, start.z + dz * step);
+      if (!point) return false;
+      from = point;
+    }
+    return true;
+  }
+
   advance(at: THREE.Vector3, goal: THREE.Vector3, distance: number, dt: number): boolean {
     this.retry -= dt;
-    if (this.goal.distanceToSquared(goal)>0.49) {
-      this.pending = undefined;
-      this.goal.copy(goal);
-      this.detour = [];
-    }
+    // Finish a bounded search even when the player moves during planning.
     if (this.pending) {
       const batch = this.pending.next();
       if (!batch.done) return false;
       this.pending = undefined;
       this.detour = batch.value;
+      if (this.goal.distanceToSquared(goal) > 0.49) this.detour.splice(4);
       this.retry = 0.65;
     }
-    if (this.detour[0]?.distanceTo(at)<0.04) this.detour.shift();
-    const next = (this.detour[0] ?? goal).clone().sub(at).setY(0);
-    if (next.lengthSq()<0.00001) return at.distanceTo(goal)<0.25;
-    next.clampLength(0,distance);
-    // Sample substeps even on a slow frame, never snap to a path node.
-    const steps = Math.ceil(next.length()/0.075);
-    for (let i=0;i<steps;i++) {
-      const p = this.sample(at,at.x+next.x/steps,at.z+next.z/steps);
+    // Carry unused travel across grid nodes, validating every short step.
+    while (distance > 0.00001) {
+      if (this.detour[0]?.distanceTo(at) < 0.001) {
+        this.detour.shift();
+        if (this.goal.distanceToSquared(goal) > 0.49) this.detour.splice(3);
+      }
+      const next = this.detour[0] ?? goal;
+      const dx = next.x - at.x, dz = next.z - at.z;
+      const length = Math.hypot(dx,dz);
+      if (length < 0.00001) return at.distanceTo(goal) < 0.25;
+      const step = Math.min(length, distance, 0.075);
+      const p = this.sample(at,at.x+dx*step/length,at.z+dz*step/length);
       if (!p) {
         // A moving leaf can invalidate a cached path before its next node.
         this.detour = [];
         if (this.retry<=0) {
+          this.goal.copy(goal);
           this.pending = this.search(at.clone(), goal.clone(), 850);
           this.retry = 0.65;
         }
         return false;
       }
       at.copy(p);
+      distance -= step;
     }
     return true;
   }
