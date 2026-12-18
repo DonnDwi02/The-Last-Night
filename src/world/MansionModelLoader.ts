@@ -221,15 +221,18 @@ export class MansionModelLoader {
         if (surface) walkable.push(object);
       });
     });
-    // The eastern partition ends at z=5, short of the bay window at z=6.6.
-    // Close the bypass on both floors with visible, solid wood up to the facade.
+    // Both partitions stop 1.6 m short of their respective bay windows.
     const walnut = new THREE.MeshStandardMaterial({ color: 0x4d3327, roughness: 0.88 });
     for (const [floor, ceiling] of [[1.25, 4.50], [4.72, 7.75]]) {
-      const divider = new THREE.Mesh(new THREE.BoxGeometry(.14, ceiling - floor, 1.61), walnut);
-      divider.name = 'East study divider';
-      divider.position.set(13, (floor + ceiling) / 2, 5.8);
-      divider.userData.collisionEligible = true;
-      root.getObjectByName(floor < 2 ? 'L1_Architecture' : 'L2_Architecture')!.add(divider);
+      const architecture = root.getObjectByName(floor < 2 ? 'L1_Architecture' : 'L2_Architecture')!;
+      const geometry = new THREE.BoxGeometry(.14, ceiling - floor, 1.61);
+      for (const [name,x,z] of [['East study divider',13,5.8], ['West bay divider',-13,6.8]] as const) {
+        const divider = new THREE.Mesh(geometry, walnut);
+        divider.name = name;
+        divider.position.set(x, (floor + ceiling) / 2, z);
+        divider.userData.collisionEligible = true;
+        architecture.add(divider);
+      }
     }
     this.addPorchRailColliders(root);
     slab.userData.collisionEligible = true;

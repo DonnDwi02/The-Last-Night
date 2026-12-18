@@ -112,6 +112,25 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     assert.ok(p.distanceTo(exit)<0.01);
     assert.ok(game.collision.isModelPositionClear(p));
   };
+  const search = (unitName,keyName) => {
+    const unit = root.getObjectByName(unitName);
+    const reload = () => {
+      const before = p.clone();
+      assert.ok(game.saveStore.save(game.createSaveData()));
+      game.loadGame(true);
+      assert.ok(p.distanceTo(before)<.05,unitName+' posisi setelah Muat');
+      assert.ok(!unit.open && !unit.key.visible,unitName+' tertutup kembali');
+    };
+    use(unitName);
+    assert.ok(unit.key.visible);
+    reload();
+    use(unitName);
+    use(keyName);
+    reload();
+    assert.ok(game.keys.has(keyName) || game.inventory.has(keyName),keyName);
+    use(unitName);
+    assert.ok(!unit.key.visible,keyName+' tidak muncul ganda');
+  };
   const initial = game.createSaveData();
   initial.player.position = {x:0,y:6.39,z:4.1};
   initial.openedRooms = ['B1 Stair gate','L2 Bathroom'];
@@ -127,7 +146,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   press('Enter');
   assert.ok(game.puzzle.isSolved);
   assert.ok(game.mapTargets.has('Basement Key'));
-  game.controls.pointerLock.lock();
+  assert.ok(game.controls.isLocked, 'kontrol langsung kembali setelah kode benar');
   route([-17.61,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
   const gate = root.getObjectByName('B1 Stair gate');
   camera.lookAt(-18,-3.3,5.55);
@@ -184,8 +203,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   route([3.6,2.25],[3.6,3.1]);
   hide('Supply Locker');
   route([3.6,2.25],[1,2.25],[1,0],[18,0],[18,-3.35]);
-  use('Laci Meja Penjaga');
-  use('Basement Key');
+  search('Laci Meja Penjaga','Basement Key');
   assert.ok(!game.mapTargets.has('Basement Key'));
   route([18,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
   use('B1 Stair gate');
@@ -202,18 +220,15 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   approach(-4,1.42);
   use('L1 Dining');
   approach(-7.42,3.96);
-  use('Lemari');
-  use('Ivory Key');
+  search('Lemari','Ivory Key');
   approach(-9.07,-0.4);
   use('L1 Kitchen passage');
   approach(-11.85,-3.55);
-  use('Kulkas');
-  use('Copper Key');
+  search('Kulkas','Copper Key');
   approach(4.1,1.47);
   use('L1 Study');
   approach(7.2,3.22);
-  use('Laci Meja');
-  use('Cobalt Key');
+  search('Laci Meja','Cobalt Key');
   approach(0,2.5);
   route([0,2],[-2.45,1],[-2.45,-2.8],[2.45,-2.8,'sprint'],[2.45,2.47],[-1,2.47],[-1,4.1]);
   assert.equal(game.checkpointName,'Storage Room');
@@ -236,8 +251,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   approach(-11.8,-4.02);
   use('L2 Primary bedroom');
   approach(-16.7,-2.45);
-  use('Laci Nakas');
-  use('Master Key');
+  search('Laci Nakas','Master Key');
   approach(4.1,1.47);
   use('L2 Upper study');
   approach(8.92,.2);

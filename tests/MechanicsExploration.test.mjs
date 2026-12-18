@@ -33,6 +33,115 @@ async function loadMansion(t) {
   return {game,root,collision,loads};
 }
 
+test('GLB • sekat barat L1 dan L2 memblokir jalan pintas dan memulihkan posisi save lama', async t => {
+  const {game,collision} = await loadMansion(t);
+  const save = game.createSaveData();
+  save.puzzle.solved = save.doors.bedroomOpen = true;
+  save.keys = ['Basement Key'];
+  for (const floor of [1.269,4.739]) {
+    for (const h of [1.05,1.65]) for (const side of [-1,1]) {
+      for (const z of [6.4,6.6,6.8,7]) {
+        const p = vec(-13+side*.52,floor+h,z);
+        assert.ok(collision.isModelPositionClear(p,h), 'titik uji '+p.toArray());
+        for (const drift of [-.12,0,.12]) {
+          const end = collision.movePlayerInModel(p,vec(-side*1.1,0,drift),h);
+          assert.ok((end.x+13)*side>.22, 'sekat '+p.toArray());
+        }
+      }
+    }
+    for (const x of [-13,-12.48]) {
+      const eye = vec(x,floor+1.65,6.6);
+      save.player.position = eye;
+      assert.ok(game.saveStore.save(save));
+      game.loadGame(true);
+      assert.ok(game.camera.position.distanceTo(x === -13 ? game.checkpoint : eye)<.01);
+      assert.ok(collision.isModelPositionClear(game.camera.position));
+    }
+  }
+});
+
+test('GLB • bidik dan lewati tiap pintu berengsel dari kedua sisi', async t => {
+  const {game,collision} = await loadMansion(t);
+  assert.equal(game.roomDoors.length,26);
+  for (const door of game.roomDoors) {
+    const local = (x,y,z) => door.localToWorld(vec(x,y,z));
+    for (const open of [false,true]) {
+      game.setRoomOpen(door,open);
+      const target = new THREE.Box3().setFromObject(door.children[0].children[0]).getCenter(vec());
+      for (const side of [-1,1]) for (const h of [1.05,1.65]) {
+        let aimed = false, crossed = false;
+        for (const x of [-.29,0,.29]) for (const d of [.58,1,1.48]) {
+          const p = local(x,h,side*d);
+          if (!collision.isModelPositionClear(p,h)) continue;
+          game.camera.position.copy(p);
+          game.camera.lookAt(target);
+          aimed ||= game.interaction.update()?.interactable.object === door;
+          const end = collision.movePlayerInModel(p,local(x,h,-side*.52).sub(p),h);
+          crossed ||= door.worldToLocal(end).z*side < -.29;
+        }
+        const label = [door.name,side,h,open].join(' ');
+        assert.ok(aimed,'bidik '+label);
+        assert.equal(crossed,open,'lintas '+label);
+      }
+    }
+    game.setRoomOpen(door,false);
+  }
+});
+
+test('GLB • Muat di titik patroli, tertangkap, simpan dan muat kembali', async t => {
+  const {game,root,collision,loads} = await loadMansion(t);
+  const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const child = new GhostAI(root,undefined,'child',collision);
+  const husband = new GhostAI(root,undefined,'husband',collision);
+  await Promise.all(loads);
+  game.enemies.push(child,husband);
+  const save = game.createSaveData();
+  save.puzzle.solved = save.doors.bedroomOpen = true;
+  save.keys = ['Basement Key','Cobalt Key'];
+  save.inventory = ['Stun Device','Master Key'];
+  save.masterKeyOwned = true;
+  save.stunCharges = 1;
+  save.stunCooldown = 4;
+  save.documents = ['archive'];
+  save.relayStep = 2;
+  save.fuseInstalled = true;
+  for (const guard of [husband,child]) {
+    guard.deactivate();
+    guard.restartPatrol();
+    const eye = guard.root.position.clone().add(vec(0,1.65,0));
+    guard.deactivate();
+    save.player.position = eye;
+    assert.ok(game.saveStore.save(save));
+    game.loadGame(true);
+    assert.ok(game.camera.position.distanceTo(eye)<.05, 'posisi '+eye.toArray());
+    assert.ok(guard.root.visible && guard.root.position.distanceTo(game.camera.position)>6,
+      'jarak patroli saat Muat '+guard.modelKind);
+  }
+  game.safeRespawnTime = 0;
+  game.renderer.instance.domElement.style = {};
+  game.controls.pointerLock.lock();
+  game.beginCapture(child);
+  game.animateCapture(.5);
+  document.exitPointerLock();
+  assert.equal(game.padMenu.open,false);
+  game.animateCapture(.5);
+  assert.ok(game.camera.position.equals(game.checkpoint));
+  assert.ok(game.padMenu.open,'Esc saat tertangkap harus menyediakan jalan kembali setelah respawn');
+  game.padMenu.querySelector('button').click();
+  assert.ok(game.controls.isLocked);
+  assert.ok(child.root.position.distanceTo(game.camera.position)>6,'jarak patroli saat respawn');
+  game.saveGame();
+  assert.equal(game.saveStore.load().data.lives,save.lives-1);
+  game.loadGame(true);
+  assert.equal(game.lives,save.lives-1);
+  assert.ok(game.keys.has('Basement Key') && game.keys.has('Cobalt Key'));
+  assert.ok(game.inventory.has('Master Key') && game.inventory.has('Stun Device'));
+  assert.ok(game.puzzle.isSolved && game.fuseInstalled && game.foundDocuments.has('archive'));
+  assert.equal(game.relayStep,2);
+  assert.equal(game.stunCharges,1);
+  assert.equal(game.stunCooldown,4);
+});
+
 test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', async t => {
   const {game,root,collision} = await loadMansion(t);
   const clear = (p,h) => collision.isModelPositionClear(p,h);

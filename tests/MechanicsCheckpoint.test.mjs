@@ -191,7 +191,9 @@ test('Game Over hanya sekali, simulasi berhenti dan Batal menjaga save', t => {
   game.stunCooldown = 5;
   game.renderer.instance.domElement.style = {};
   game.renderFrame(1000);
+  document.exitPointerLock();
   for (let i=1; i<=10; i++) game.renderFrame(1000+i*100);
+  assert.equal(game.padMenu.open, false, 'Game Over lebih utama daripada jeda tertunda');
   game.handlePlayerCaught();
   game.showGameOver();
   const motion = { time: 0.1 };
