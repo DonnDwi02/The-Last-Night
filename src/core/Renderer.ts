@@ -3,6 +3,13 @@ import { GAME_CONFIG } from '../config/GameConfig';
 
 import { defaults, type Settings } from '../ui/Settings';
 
+export class WebGLInitializationError extends Error {
+  constructor(cause: unknown) {
+    super('WebGL could not be initialized.', { cause });
+    this.name = 'WebGLInitializationError';
+  }
+}
+
 export function graphicsProfile(s: Settings, dpr: number) {
   const cap = GAME_CONFIG.renderer.maxPixelRatio;
   const ratio = s.quality === 'low' ? Math.min(dpr, 1) * 0.8 :
@@ -41,10 +48,14 @@ export class Renderer {
   constructor(container: HTMLElement, camera: THREE.PerspectiveCamera) {
     this.container = container;
     this.camera = camera;
-    this.instance = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'low-power',
-    });
+    try {
+      this.instance = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'low-power',
+      });
+    } catch (error) {
+      throw new WebGLInitializationError(error);
+    }
     this.instance.outputColorSpace = THREE.SRGBColorSpace;
     this.instance.toneMapping = THREE.ACESFilmicToneMapping;
     this.instance.toneMappingExposure = 1.01;
