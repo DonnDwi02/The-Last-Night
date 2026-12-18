@@ -1,5 +1,12 @@
 # Mekanik · 18 Desember 2026
 
+## Audit hambatan permainan
+
+- [Prioritas, lokasi, reproduksi dan verifikasi](GAMEPLAY_BLOCKER_AUDIT.md) pada cabang `mekanik/game` dari `e68248e`. Status `DEVELOPMENT_STATUS.md` di root tidak diketahui karena file tidak tersedia. Acuan yang tersedia ada di `docs/ai/DEVELOPMENT_STATUS.md`.
+- `src/core/Game.ts` memulihkan kontrol setelah keypad sesuai perangkat, menunda jeda saat tertangkap sampai respawn dan memberikan posisi hasil pemulihan ke API patroli. `src/world/MansionModelLoader.ts` menutup celah barat kedua lantai tanpa mengubah GLB. Format save v1, perilaku laci saat Muat dan modul partner tetap.
+- Regresi berada di `tests/GameplayPause.test.mjs`, `tests/MechanicsCheckpoint.test.mjs`, `tests/MechanicsExploration.test.mjs` dan `tests/MechanicsTraversal.test.mjs`. Build berhasil dengan peringatan bundel JS 806,08 kB. Tes awal 140/140 dan akhir 144/144. Rute simulasi mencapai gerbang setelah Muat sebelum dan sesudah mengambil kelima kunci.
+- Berikutnya verifikasi izin kursor, penyimpanan setelah membuka ulang tab dan pengejaran penuh di browser. Belum ada verifikasi perangkat fisik.
+
 ## Laci dan Kunci Basement
 
 - Revisi di mekanik/game ce2009e menggantikan penempatan peti B1 sebelumnya. Kunci Basement berada di laci meja penjaga di sisi utara sayap timur, ditandai buku tugas. Kelima kunci sudah ditata oleh loader. Laci membawa isi sesuai orientasinya. Hanya kunci pada perabot terbuka penuh yang dapat diambil dari depan. Kunci Utama yang dijatuhkan tetap bisa diambil secara terpisah.

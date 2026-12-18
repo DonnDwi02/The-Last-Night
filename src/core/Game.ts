@@ -122,7 +122,7 @@ export class Game {
   private ended = false;
   private readonly endings = new EndingSystem();
   private readonly furniture: SearchFurniture[] = [];
-  private capture?: { elapsed: number; start: THREE.Quaternion; face: THREE.Vector3 };
+  private capture?: { elapsed: number; start: THREE.Quaternion; face: THREE.Vector3; pauseAfter?: boolean };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
@@ -203,6 +203,7 @@ export class Game {
     this.applySettings();
     this.interactionPrompt = new InteractionPrompt();
     this.clueFeedback = new ClueFeedback();
+    let restorePointerAfterKeypad = false;
     this.keypad = new KeypadUI(
       this.puzzle,
       (code) => {
@@ -216,7 +217,14 @@ export class Game {
         }
         return result;
       },
-      (locked) => this.controls.setGameplayInputLocked(locked),
+      (locked) => {
+        if (locked) restorePointerAfterKeypad = this.controls.pointerLock.isLocked;
+        this.controls.setGameplayInputLocked(locked);
+        if (!locked && restorePointerAfterKeypad && this.running && !this.ended &&
+            !this.mainMenu && !this.padMenu.open && !this.pad.active && !this.controls.isLocked) {
+          this.controls.pointerLock.lock();
+        }
+      },
     );
     void this.scene.modelReady.then((loaded) => {
       if (!this.running) return;
@@ -1325,7 +1333,10 @@ export class Game {
   }
 
   private openPadMenu(page: MenuPage = 'pause'): void {
-    if (this.capture) return;
+    if (this.capture) {
+      if (page === 'pause') this.capture.pauseAfter = true;
+      return;
+    }
     if (page === 'journal') this.journalParent = this.padMenu.open && this.menuPage === 'inventory' ? 'inventory' : 'game';
     if (page === 'inventory' && (!this.padMenu.open || this.menuPage !== 'journal')) this.inspected = this.activeSlot;
     this.editor?.dispose();
@@ -1741,7 +1752,7 @@ export class Game {
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     if (previous !== this.settings.difficulty) this.events.emit({ type: 'difficulty', difficulty: this.settings.difficulty });
     if (this.puzzle.isSolved) {
-      this.enemies.forEach(enemy => enemy.restartPatrol());
+      this.enemies.forEach(enemy => enemy.restartPatrol(this.camera.position));
     } else {
       this.enemies.forEach((enemy) => enemy.deactivate());
     }
@@ -1802,6 +1813,7 @@ export class Game {
       canvas.style.filter = '';
       this.camera.zoom = 1;
       this.handlePlayerCaught();
+      if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
     }
     this.camera.updateProjectionMatrix();
   }
@@ -1868,7 +1880,9 @@ export class Game {
     if (reason === 'manual') this.restartCooldown = RESTART_SECONDS;
     if (reason === 'blocked') this.showMessage('Kembali ke Titik Simpan', 'Jalan keluar terhalang.');
     if (reason === 'fall') this.showMessage('Kembali ke Titik Simpan', 'Kamu terjatuh dari area permainan.');
-    if (reason === 'caught' && this.puzzle.isSolved) this.enemies.forEach(enemy => enemy.restartPatrol());
+    if (reason === 'caught' && this.puzzle.isSolved) {
+      this.enemies.forEach(enemy => enemy.restartPatrol(this.camera.position));
+    }
     this.updateFloorIndicator();
     this.updateHud();
     return true;

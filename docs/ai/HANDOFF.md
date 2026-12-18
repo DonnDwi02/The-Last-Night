@@ -1,6 +1,10 @@
 # AI Project Handoff
 
-Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
+Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
+
+## Audit hambatan permainan · 18 Desember 2026
+
+Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
 
 ## Penangkapan dan pencarian kunci · 17 Desember 2026
 
