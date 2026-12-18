@@ -503,6 +503,10 @@ export class Game {
           this.controls.crouching,
           this.hiddenSpot !== undefined,
         );
+        if (result.alerted && enemy.currentState === 'CHASE' && !result.caught) {
+          const offset = this.camera.worldToLocal(enemy.root.getWorldPosition(new THREE.Vector3()));
+          this.ambience.enemySpotted(enemy.modelKind, offset.x / (Math.hypot(offset.x, offset.z) || 1));
+        }
         if (result.alerted && enemy.currentState === 'INVESTIGATE') {
           this.showMessage('Suara Terdengar', `${enemy.modelKind === 'child' ? 'Child Slendrina' : 'Slendrinas Husband'} menyelidiki langkah kakimu.`);
         }
@@ -1790,6 +1794,7 @@ export class Game {
   }
 
   private beginCapture(enemy: GhostAI): void {
+    this.ambience.enemyCaught(enemy.modelKind);
     const face = enemy.root.getWorldPosition(new THREE.Vector3());
     enemy.root.rotation.y = Math.atan2(this.camera.position.x - face.x, this.camera.position.z - face.z);
     face.y += enemy.modelKind === 'child' ? .62 : 1.72;
