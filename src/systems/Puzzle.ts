@@ -48,7 +48,7 @@ const CLUE_CONTENT: ReadonlyArray<
     id: 'note',
     title: 'Catatan',
     information:
-      'Gabungkan dua angka terakhir tahun pada foto dengan tanggal yang ditandai di kalender.',
+      'Gabungkan dua angka terakhir tahun pada foto dengan tanggal yang ditandai di kalender. Kunci tangga disimpan di laci meja penjaga di sayap timur B1. Cari buku tugas di atas meja.',
   },
   {
     id: 'photograph',

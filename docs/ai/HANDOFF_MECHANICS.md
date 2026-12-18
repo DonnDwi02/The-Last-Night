@@ -1,4 +1,19 @@
-# Mekanik · 17 Desember 2026
+# Mekanik · 18 Desember 2026
+
+## Laci dan Kunci Basement
+
+- Revisi di mekanik/game ce2009e menggantikan penempatan peti B1 sebelumnya. Kunci Basement berada di laci meja penjaga di sisi utara sayap timur, ditandai buku tugas. Kelima kunci sudah ditata oleh loader. Laci membawa isi sesuai orientasinya. Hanya kunci pada perabot terbuka penuh yang dapat diambil dari depan. Kunci Utama yang dijatuhkan tetap bisa diambil secara terpisah.
+- Perubahan sesi ini mencakup src/core/Game.ts, src/systems/Puzzle.ts, src/ui/{ObjectiveTracker,RoomMap}.ts dan src/world/{MansionModelLoader,MansionInteriorBuilder,SearchFurniture,Exploration}.ts. Catatan sel dan jurnal berbagi petunjuk baru lewat data puzzle. Save v1 tetap memakai ID lama. Uji MechanicsExploration, MechanicsTraversal dan MechanicsUISave diperbarui. Lihat [GDD](../gdd.md), [integrasi](MECHANICS_INTEGRATION.md), [audit eksplorasi](EXPLORATION_AUDIT.md) dan [render perbandingan](laci-kunci-2026-12-18.png).
+- npm.cmd run build berhasil dengan peringatan ukuran JS 805,66 kB. npm.cmd test lulus 140/140. Termasuk posisi kunci terhadap alas laci, interaksi dari berbagai sisi, buka ulang, Muat, respawn, Child aktif di tiga kesulitan dan perjalanan hingga gerbang. Simulasi patroli saat mengambil kunci terpisah dari uji rute penuh.
+- Verifikasi visual memakai render geometri CPU. Akses browser dan aplikasi Windows tidak tersedia. Berikutnya periksa keterbacaan laci dalam pencahayaan asli saat berdiri dan merunduk, serta pengejaran sepanjang rute B1. Tidak ada perubahan modul partner, GLB, commit atau push.
+
+## A5 dan revisi eksplorasi
+
+- Basis uji mekanik/game ce2009e mencakup A5 dari 784dff1. Lihat [audit pengaturan](SETTINGS_UI_AUDIT.md), [audit eksplorasi](EXPLORATION_AUDIT.md), [integrasi](MECHANICS_INTEGRATION.md) dan revisi aktif [GDD](../gdd.md). Catatan ini menggantikan status QA lama di bawah untuk bagian yang diuji ulang.
+- Game menyiapkan posisi barang sebelum collision. Tambahan sekat dan sisi tangga solid, empat perabot pencarian, empat persembunyian, alat kejut di gudang B1 dan kunci di ujung timur. Kobalt dan Catatan Arsip kini diperlukan untuk kontak ruang santai. Save v1 menyimpan relayStep opsional, save lama yang sudah mendapat listrik tetap bisa keluar. Pengurangan gerakan juga berlaku pada goyangan kamera ketika tertangkap.
+- Berkas kerja di src/core/Game.ts, src/systems/GameSave.ts, src/ui/{ControlGuide,Journal,ObjectiveTracker,RoomMap,SettingsMenu}.ts, src/world/{Exploration,MansionInteriorBuilder,MansionModelLoader,SearchFurniture}.ts, tests/Mechanics{Exploration,Graphics,Settings,Traversal}.test.mjs serta dokumentasi yang ditautkan. Exploration dan tiga berkas tes pertama baru. Tidak mengubah modul partner, GLB atau tes Prison.
+- Build lulus dengan peringatan chunk JS 804,69 kB. Suite lulus 138/138 dari basis 129. Chrome mengonfirmasi menu, Sel B1, Jeda, Simpan dengan mouse dan Lanjutkan via Enter setelah reload. Pemeriksaan ulang visual terakhir dihentikan pengguna. Cakupan dan kekurangan QA dicatat di kedua audit.
+- Berikutnya uji lintasan B1 dengan pengejaran nyata, identifikasi lemari luar dari sudut pemain, verifikasi navigasi Jeda dengan keyboard dan ukur performa A6. Sinkronkan Game, loader, jurnal dan API volume dengan partner sebelum integrasi. Tidak ada commit oleh agen.
 
 ## A4.1 · Tindak lanjut A3-11, A3-12 dan integrasi drop
 

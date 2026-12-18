@@ -1,6 +1,15 @@
-# Integrasi mekanik sesudah A4
+# Integrasi mekanik sesudah A5 dan revisi eksplorasi
 
-Acuan lokal mekanik/game di aae54b0. Kontrak GameplayEvents A1 tetap. Gunakan listener sekali per Game dan lepaskan saat modul dilepas. Jangan mengandalkan HUD sudah diperbarui ketika event sinkron diterima.
+Acuan lokal mekanik/game di ce2009e beserta perubahan eksplorasi 17 Desember 2026. Kontrak GameplayEvents A1 tetap. Gunakan listener sekali per Game dan lepaskan saat modul dilepas. Jangan mengandalkan HUD sudah diperbarui ketika event sinkron diterima.
+
+## Titik integrasi yang perlu diuji bersama
+
+- **B1/B2** — Panggil prepareExploration(root) sekali sesudah loader dan sebelum membangun collision di simulasi tata letak aktif. Game sudah memanggilnya. Loader dasar memuat meja penjaga beserta Kunci Basement. Alat kejut berpindah ke gudang saat prepareExploration. Ulangi patroli dengan loker gudang, rute timur sampai gerbang barat, akses Kamar 3 serta sekat baru. Periksa pengejaran saat pemain memakai kontak dari sisi ruang santai.
+- **B3** — Pengaturan memakai Ambience.setVolume dalam persen untuk pratinjau, pembatalan dan penerapan. AudioSettings menyediakan bentuk kanal opsional. Sebelum menambah slider per kategori, sediakan getter nilai dan setter untuk musik, efek, ambience, UI dan dialog yang didukung. Sepakati penyimpanan tiap nilai dan uji agar pengali umum diterapkan sekali.
+- **B4** — Pertahankan ID archive dan node Archive note di Kamar 3. Isi jurnal harus selalu memuat urutan kontak yang sama dengan relayOrder. Jangan menggandakan dokumen atau menghitungnya sebagai petunjuk sel. Simpan relayStep di save permainan.
+- **B5** — Hubungkan dialog dan suara cutscene ke volume umum serta kanal dialog ketika tersedia. Pulihkan fokus, pointer lock dan jeda ketika film selesai atau dilewati. Jangan memutar efek kedua untuk event yang sama.
+- **B6** — Kurangi gerakan berlaku pada animasi UI dan goyangan kamera saat tertangkap. Koordinasikan kilatan, efek pengejaran dan gerakan lain dengan pemilik efek. Hindari menimpa eksposur pemain saat efek berakhir.
+- **A6** — Ukur waktu frame median dan persentil 95, penggunaan memori dan alokasi bayangan saat berulang kali mengganti preset di B1, teras dan L2. Uji 30/60/tanpa batas bersama AI aktif dan bandingkan waktu gameplay. Lihat [audit pengaturan](SETTINGS_UI_AUDIT.md).
 
 ## B2 · Ancaman dan Shadow Trap
 
