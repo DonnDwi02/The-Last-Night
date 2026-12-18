@@ -1,5 +1,12 @@
 # AI Project Handoff
 
+## Patroli dan persembunyian · 18 Desember 2026
+
+- Di branch Develop, src/core/Game.ts mengirim kejadian saat MC berpindah ke dalam tempat sembunyi. src/systems/GhostAI.ts memeriksa arah pandang, jarak dan halangan. Bila terlihat, penjaga mendekat ke depan lemari, menghadap lemari dan menoleh dengan tulang kepala selama sekitar tiga detik. Bila tidak terlihat, penjaga hanya punya ingatan lokasi terakhir. MC yang terlihat kembali langsung dikejar.
+- Husband bergantian menempuh rute halaman dan menyisir sayap L1/L2. Pintu terbuka yang terlihat diperiksa sekali sampai tertutup kembali atau sesi penjaga diatur ulang. Suara pintu tetap ditangani lewat hearDoor. Child tetap menjaga B1. src/systems/GuardPath.ts mempertahankan pencarian saat target bergerak, memeriksa langkah awal di sudut furnitur dan memakai sisa jarak gerak antar titik.
+- tests/GuardNavigation.test.mjs dan tests/MechanicsExploration.test.mjs mencakup target bergerak, dua skenario lemari dan keluar lagi, respons pintu, sudut kamar tamu L1, serta 600 detik simulasi GLB dengan pintu ruangan terbuka. Kedua sayap di kedua lantai dan halaman terjangkau. Uji tambahan Child di sel B1 dengan pintu sel terbuka menunjukkan kembali patroli pada 15,2 detik.
+- npm.cmd run build lulus dengan peringatan ukuran bundel. npm.cmd test lulus 147/147. Belum ada penilaian visual di browser atau jaminan untuk setiap kombinasi pintu yang berubah saat pengejaran. Berikutnya periksa transisi jalan ke diam dari POV lemari dan uji tutup pintu saat dikejar. Perubahan lokal .gitignore yang sudah ada dibiarkan.
+
 - Branch kerja Prompt 2–3: Develop yang sudah ada, basis origin/Develop 11eccea (tree identik dengan 0d92de7; patch lokal c6333ac sudah ada di upstream menurut git cherry). Pemeriksaan 24 berkas termasuk screenshot lulus `git diff --cached --check`. Berikutnya cek pencahayaan laci pada build Develop.
 
 ## Collision dan wadah pencarian · 18 Desember 2026

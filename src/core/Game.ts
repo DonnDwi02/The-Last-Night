@@ -1094,6 +1094,15 @@ export class Game {
   private advanceHideMotion(deltaTime: number): void {
     const motion = this.hideMotion;
     if (!motion) return;
+    // Only the last visible instant can identify which hiding place was used.
+    if (motion.entering && motion.elapsed < 0.16 && motion.elapsed + deltaTime >= 0.16 &&
+        this.hiddenSpot && this.safeRespawnTime <= 0) {
+      const exit = this.safeHideExit(this.hiddenSpot);
+      if (exit) {
+        const center = this.hiddenSpot.getWorldPosition(new THREE.Vector3());
+        for (const enemy of this.enemies) enemy.witnessHide(motion.from, this.player.crouching, exit, center);
+      }
+    }
     motion.elapsed = Math.min(0.32, motion.elapsed + deltaTime);
     const linear = motion.elapsed / 0.32;
     const t = linear * linear * (3 - 2 * linear);

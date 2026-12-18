@@ -428,3 +428,148 @@ test('Pengaman • petunjuk per tahap dan prioritas barang jatuh', () => {
   assert.equal(objectiveText({...state,master:false,droppedKey:'Ambil kembali'}),'Ambil kembali');
   assert.match(objectiveText({...state,relay:3}),/gerbang/);
 });
+
+test('GLB • masuk lemari terlihat, tidak terlihat, dan keluar saat diawasi', async t => {
+  const { game, root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  game.enemies.push(guard);
+  game.renderer.instance.domElement.style = {};
+  const spot = root.getObjectByName('Hallway Cabinet');
+  const exit = spot.userData.hideExitPosition;
+  const tick = () => guard.update(.05, game.camera.position, false, false, !!game.hiddenSpot);
+  function enter(seen) {
+    game.hiddenSpot = undefined;
+    guard.deactivate();
+    guard.activate();
+    guard.root.position.set(3.48, 1.27, 2.2);
+    guard.root.rotation.y = 0;
+    game.camera.position.copy(exit).setZ(3.1);
+    assert.ok(tick().alerted);
+    if (!seen) guard.root.rotation.y = Math.PI;
+    game.camera.position.copy(exit);
+    game.hiddenSpot = spot;
+    game.beginHideMotion(spot.userData.hidePosition, 0, 0, true);
+    game.advanceHideMotion(.12);
+    assert.equal(guard.currentState, 'CHASE');
+    game.advanceHideMotion(.2);
+  }
+  enter(false);
+  for (let i = 0; i < 84; i++) {
+    tick();
+    assert.equal(guard.watch, undefined);
+    assert.equal(guard.lastKnownPosition.z, 3.1);
+    assert.ok(guard.root.position.z <= 3.11);
+  }
+  assert.equal(guard.currentState, 'SEARCH');
+  for (const leave of [false, true]) {
+    enter(true);
+    assert.equal(guard.currentState, 'INVESTIGATE');
+    for (let i = 0; i < 40 && guard.currentState !== 'SEARCH'; i++) tick();
+    assert.equal(guard.currentState, 'SEARCH');
+    const at = guard.root.position.clone(), yaw = guard.root.rotation.y;
+    assert.ok(at.distanceTo(exit.clone().setY(exit.y - 1.65)) < .32);
+    assert.ok(guard.withinVisionCone(spot.position));
+    const poses = [];
+    for (let i = 0; i < 49; i++) {
+      assert.equal(tick().caught, false);
+      assert.ok(guard.root.position.equals(at));
+      assert.equal(guard.root.rotation.y, yaw);
+      if (i === 13 || i === 43) poses.push(guard.head.quaternion.clone());
+    }
+    assert.ok(poses[0].angleTo(poses[1]) > .8);
+    if (leave) {
+      game.beginHideMotion(exit, 0, 0, false);
+      game.advanceHideMotion(.32);
+      assert.ok(tick().alerted);
+      assert.equal(guard.currentState, 'CHASE');
+    } else {
+      for (let i = 0; i < 100 && guard.currentState !== 'PATROL'; i++) tick();
+      assert.equal(guard.currentState, 'PATROL');
+    }
+  }
+});
+
+test('GLB • Husband memeriksa pintu terbuka sekali, mengejar MC dan tetap mendengar pintu', async t => {
+  const { root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  guard.activate();
+  const door = root.getObjectByName('L2 Upper study');
+  const tick = () => guard.update(.05, vec(0,-2.85,20), false, false, true);
+  const faceDoor = () => {
+    guard.root.position.set(4.1,4.74,1.47);
+    guard.root.rotation.y = Math.PI / 2;
+  };
+  faceDoor();
+  assert.ok(collision.rotateDoor(door, door.userData.swing));
+  door.userData.isOpen = true;
+  tick();
+  assert.equal(guard.currentState, 'INVESTIGATE');
+  let inside = false;
+  for (let i = 0; i < 300 && guard.currentState !== 'PATROL'; i++) {
+    tick();
+    const p = guard.root.position;
+    inside ||= p.x > 6.5;
+    assert.ok(collision.isModelPositionClear(p.clone().setY(p.y + 1.89),1.89,.24));
+  }
+  assert.ok(inside);
+  assert.equal(guard.currentState, 'PATROL');
+  for (let i = 0; i < 12; i++) {
+    faceDoor();
+    tick();
+    assert.equal(guard.currentState, 'PATROL');
+  }
+  collision.rotateDoor(door, 0);
+  door.userData.isOpen = false;
+  tick();
+  collision.rotateDoor(door, door.userData.swing);
+  door.userData.isOpen = true;
+  for (let i = 0; i < 7 && guard.currentState === 'PATROL'; i++) { faceDoor(); tick(); }
+  assert.equal(guard.currentState, 'INVESTIGATE');
+  const eye = vec(7.6,6.39,1.47);
+  assert.ok(guard.update(.05, eye, false, false, false).alerted);
+  assert.equal(guard.currentState, 'CHASE');
+  assert.equal(guard.hearDoor(door.position), false);
+  let caught = false;
+  for (let i = 0; i < 40; i++) caught ||= guard.update(.05, eye, false, false, false).caught;
+  assert.ok(caught);
+  guard.resetNear(eye);
+  assert.ok(guard.hearDoor(door.position));
+  assert.ok(guard.lastKnownPosition.equals(door.position));
+});
+
+test('GLB • jalur di sudut kamar tamu dan patroli panjang dengan pintu terbuka', async t => {
+  const { root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  for (const door of root.userData.modelDoors) {
+    if (!door.userData.roomDoor || door.position.y < 0) continue;
+    assert.ok(collision.rotateDoor(door, door.userData.swing), door.name);
+    door.userData.isOpen = true;
+  }
+  // At this corner the adjacent grid node is clear but the edge clips furniture.
+  const start = vec(14.4788048,1.269,-3.301748);
+  const target = vec(11.5,1.269,-4.04);
+  for (let i=0;i<80;i++) guard.navigation.advance(start,target,.1,.05);
+  assert.ok(start.distanceTo(target)<.1);
+  guard.deactivate();
+  guard.activate();
+  const wings = new Set();
+  const eye = vec(0,-2.85,20);
+  let still = 0, yard = false;
+  for (let frame=0; frame<6000; frame++) {
+    const p = guard.root.position, before = p.clone();
+    guard.update(.1, eye, false, false, true);
+    still = p.equals(before) ? still+1 : 0;
+    assert.ok(still < 90, 'macet di ' + p.toArray());
+    assert.ok(collision.isModelPositionClear(p.clone().setY(p.y+1.89),1.89,.24));
+    if (Math.abs(p.x)>13) wings.add(Math.sign(p.x) * (p.y>3 ? 2 : 1));
+    yard ||= p.z > 24;
+  }
+  assert.ok(yard);
+  assert.deepEqual(wings, new Set([-2,-1,1,2]));
+});
