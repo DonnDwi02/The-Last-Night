@@ -33,6 +33,14 @@ test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu beriku
   const close = [...audio.effects.keys()].at(-1);
   assert.match(close.src, /MenutupPintu/);
   assert.equal(close.volume, 0);
+  audio.enemyCaught('child');
+  const childCaught = [...audio.effects.keys()].at(-1);
+  assert.match(childCaught.src, /ChildSlendrina_Catch_SoundEffect/);
+  audio.enemyCaught('husband');
+  const husbandCaught = [...audio.effects.keys()].at(-1);
+  assert.match(husbandCaught.src, /SlendrinasHusband_Catch_SoundEffect/);
+  childCaught.dispatchEvent(new Event('ended'));
+  husbandCaught.dispatchEvent(new Event('ended'));
   open.dispatchEvent(new Event('ended'));
   audio.setVolume(100);
   assert.equal(audio.effects.size, 1);

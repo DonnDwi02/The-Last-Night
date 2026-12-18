@@ -1,10 +1,60 @@
 # AI Project Handoff
 
+<<<<<<< Updated upstream
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
 ## Audit hambatan permainan · 18 Desember 2026
 
 Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
+=======
+## Reaksi vokal ketika melihat MC
+
+- Ganti kedua MP3 Spotted instrumental dengan olahan rekaman vokal Female Scream Horror (NeoPhyTe, domain publik, SoundBible #1627). Child pendek dengan aksen patah, Husband diturunkan nadanya dan disaring. File Catch dan kode tidak diubah. Format MP3 dan tes GameplayPause lulus; uji dengar di game masih pending.
+
+## Motif saat MC terlihat
+
+- Kedua MP3 Spotted kini memakai motif instrumental orisinal tanpa napas/desis: denting logam fals Child (1,24 dtk) dan dawai rendah disonan Husband (1,38 dtk). Path, pemicu dan jumpscare tetap. Format MP3 dan tes GameplayPause lulus; keseimbangan dengan musik kejar belum diuji dengar.
+
+## Reaksi deteksi kedua penjaga
+
+- Kedua MP3 Spotted diganti sintesis orisinal: tarikan napas tajam Child (1,12 dtk) dan desis dengan getaran tenggorokan Husband (1,35 dtk). Path, stereo, kode deteksi dan MP3 Catch tidak berubah. Format MP3 terverifikasi, GameplayPause lulus. Berikutnya dengarkan bersama musik pengejaran di dalam game.
+
+## Child melihat MC: cekikikan berbisik
+
+- Ganti hanya ChildSlendrina_Spotted_SoundEffect.mp3 dengan dua ketukan vokal sintetis berembus dan gema pendek (1 detik). Path dan pemicu tetap. Format MP3 terverifikasi dan GameplayPause lulus; uji dengar bersama musik pengejaran masih pending.
+
+## MP3 reaksi terpisah
+
+- Ambience memakai dua MP3 sintetis orisinal Spotted khusus deteksi visual, dengan arah stereo. Kedua MP3 Catch tetap khusus tangkapan. Format kedua aset, build dan GameplayPause lulus; berikutnya cek keseimbangan suara di browser.
+
+## Reaksi melihat MC
+
+- Game.ts menghitung arah stereo musuh relatif terhadap kamera; Ambience.ts membentuk seruan vokal sintetis pendek bernada tinggi untuk Child dan rendah untuk Husband ketika melihat MC. Pemicu deteksi dan MP3 tangkapan tetap. Build dan tes GameplayPause lulus; karakter suara dan arah stereo belum diuji dengar langsung.
+
+## Peringatan visual musuh
+
+- Game.ts memicu efek Web Audio di Ambience.ts sekali saat masuk CHASE karena melihat pemain. Child melengking naik, Husband menggeram rendah. Tangkapan langsung memprioritaskan MP3 jumpscare. Build diuji; keseimbangan dengan musik kejar masih perlu didengarkan di browser.
+
+## Child — penggantian dengan vokal
+
+- MP3 tangkapan Child sekarang memakai [Female Scream Horror, NeoPhyTe (domain publik)](https://soundbible.com/1627-Female-Scream-Horror.html), dipotong menjadi 0,93 detik dengan lapisan vokal rendah tertunda. Husband dan kode tetap. Format MP3 dan tes GameplayPause lulus; berikutnya nilai kesan suara saat dimainkan.
+
+## Revisi kedua suara Child
+
+- Ganti MP3 tangkapan Child saja: sintesis 0,94 detik dengan benturan bass, jeritan bergeser turun dan lapisan parau. Path, volume game dan Husband tetap. Format MP3 terverifikasi dan tes GameplayPause lulus; kesan saat dimainkan belum diuji langsung.
+
+## Revisi jumpscare Child
+
+- Rekaman Child dari Pixabay pada catatan sebelumnya diganti dengan sintesis orisinal 0,88 detik (hentakan dan lengking). Path MP3 tetap; Husband dan kode tidak berubah. Format MP3 44,1 kHz diperiksa dengan `file`; tes GameplayPause lulus. Berikutnya dengarkan sinkronisasi saat tertangkap di browser, belum diuji langsung.
+
+## Sound tangkapan enemy · 18 Desember 2026
+
+- Menambahkan dua MP3 tanpa mengubah kode di folder audio yang sudah ada: `public/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3` memakai **062740_Creepy Ghost Scream** dari freesound_community/Pixabay (7 detik, Pixabay Content License), dan `public/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3` memakai **Monster Growl** dari DRAGON-STUDIO/Pixabay (2 detik, Pixabay Content License; penggunaan komersial/pribadi dinyatakan bebas oleh kreator).
+- [Ambience.ts](../../src/systems/Ambience.ts) kini memiliki `enemyCaught(modelKind)` untuk memilih file sesuai enemy. [Game.ts](../../src/core/Game.ts) memanggilnya saat animasi tangkapan dimulai; [GhostAI.ts](../../src/systems/GhostAI.ts) tidak diubah. Tes [GameplayPause.test.mjs](../../tests/GameplayPause.test.mjs) memeriksa kedua path dan lifecycle efek.
+- Verifikasi: unduhan dikenali sebagai MPEG Layer III/MP3; diagnostics tiga file tidak menemukan error; `node --test tests/GameplayPause.test.mjs` lulus; `npm test` lulus 23/23; `npm run build` lulus dengan advisory ukuran bundle yang sudah ada; dan `git diff --check` lulus. Browser/audio speaker fisik belum diuji. Lisensi sumber dicatat dari halaman Pixabay; atribusi distribusi tetap disarankan.
+
+Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
+>>>>>>> Stashed changes
 
 ## Penangkapan dan pencarian kunci · 17 Desember 2026
 
