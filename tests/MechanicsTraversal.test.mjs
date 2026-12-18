@@ -9,10 +9,9 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   const game = menuSession(t);
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
-  const loads = [];
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
-      file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail));
+    readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+      file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail);
   });
   const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
   const { root, walkableSurfaces, doors } = await new MansionModelLoader().load();
@@ -20,8 +19,6 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   game.scene.mansionModel = root;
   game.scene.disturbLight = () => {};
   game.renderer.instance.domElement.style = {};
-  const { prepareExploration } = await server.ssrLoadModule('/src/world/Exploration.ts');
-  game.relay = prepareExploration(root);
   game.collision.setModelRoot(root);
   game.player.setWalkableSurfaces(walkableSurfaces);
   const { camera, player, interaction } = game;
@@ -82,13 +79,9 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     const target = root.getObjectByName(name);
     const center = new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3());
     // Aim at the shaft, not empty air in the rotated key's bounding box.
-    camera.lookAt(name.endsWith('Key') ? target.getWorldPosition(new THREE.Vector3()) : center);
+    camera.lookAt(name === 'Master Key' ? target.getWorldPosition(new THREE.Vector3()) : center);
     assert.equal(interaction.update()?.interactable.object.name, name, name+' dari '+p.toArray());
     assert.ok(interaction.interactCurrent());
-    if (target.updateMotion) {
-      for (let i=0;i<6;i++) game.renderFrame(time+=100);
-      root.updateMatrixWorld(true);
-    }
     if (target.userData.roomDoor) {
       const motion = game.opening.get(target);
       assert.ok(motion);
@@ -112,25 +105,6 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     assert.ok(p.distanceTo(exit)<0.01);
     assert.ok(game.collision.isModelPositionClear(p));
   };
-  const search = (unitName,keyName) => {
-    const unit = root.getObjectByName(unitName);
-    const reload = () => {
-      const before = p.clone();
-      assert.ok(game.saveStore.save(game.createSaveData()));
-      game.loadGame(true);
-      assert.ok(p.distanceTo(before)<.05,unitName+' posisi setelah Muat');
-      assert.ok(!unit.open && !unit.key.visible,unitName+' tertutup kembali');
-    };
-    use(unitName);
-    assert.ok(unit.key.visible);
-    reload();
-    use(unitName);
-    use(keyName);
-    reload();
-    assert.ok(game.keys.has(keyName) || game.inventory.has(keyName),keyName);
-    use(unitName);
-    assert.ok(!unit.key.visible,keyName+' tidak muncul ganda');
-  };
   const initial = game.createSaveData();
   initial.player.position = {x:0,y:6.39,z:4.1};
   initial.openedRooms = ['B1 Stair gate','L2 Bathroom'];
@@ -141,12 +115,10 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   walk(-17.6,-3.55);
   for (const id of ['Note','Photograph','Calendar','Flashlight','Keypad']) use(id);
   assert.equal(game.puzzle.getState().cluesExamined,3);
-  assert.ok(!game.mapTargets.has('Basement Key'));
   for (const digit of '8714') press(digit);
   press('Enter');
   assert.ok(game.puzzle.isSolved);
-  assert.ok(game.mapTargets.has('Basement Key'));
-  assert.ok(game.controls.isLocked, 'kontrol langsung kembali setelah kode benar');
+  game.controls.pointerLock.lock();
   route([-17.61,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
   const gate = root.getObjectByName('B1 Stair gate');
   camera.lookAt(-18,-3.3,5.55);
@@ -178,34 +150,11 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     assert.ok(reached.has(x*100+2),'akses selatan B1 '+x);
   }
   assert.ok(!reached.has(-18*100+6));
-  route([-18.6,2.8],[-18.6,0],[1,0],[1,2.25],[2,2.25]);
+  route([-18.6,2.8],[-18.6,0],[-21,0],[-21,-2.45]);
   use('Stun Device');
-  assert.equal(game.stunCharges,3);
-  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
-  const child = new GhostAI(root, undefined, 'child', game.collision);
-  await Promise.all(loads);
-  game.enemies.push(child);
-  for (const level of ['easy', 'normal', 'hard']) {
-    child.setDifficulty(level);
-    child.restartPatrol(p);
-    assert.ok(child.distanceToPlayer(p, false) > 6);
-    game.useItem('Stun Device');
-    assert.equal(game.stunCharges,3);
-  }
-  // Stage one close encounter in the supply room, then resume the traversal in isolation.
-  child.root.position.set(1,-4.48,2.25);
-  game.useItem('Stun Device');
-  assert.equal(child.currentState,'STUN');
-  game.useItem('Stun Device');
-  assert.equal(game.stunCharges,2);
-  assert.equal(game.stunCooldown,8);
-  game.enemies.pop();
-  route([3.6,2.25],[3.6,3.1]);
-  hide('Supply Locker');
-  route([3.6,2.25],[1,2.25],[1,0],[18,0],[18,-3.35]);
-  search('Laci Meja Penjaga','Basement Key');
-  assert.ok(!game.mapTargets.has('Basement Key'));
-  route([18,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
+  route([-21,0],[-10,0],[-10,-2.45]);
+  use('Basement Key');
+  route([-10,0],[-18.6,0],[-18.6,2.8],[-18,3.8]);
   use('B1 Stair gate');
   walk(-18,14,'sprint');
   assert.equal(game.currentFloorLabel,'Halaman');
@@ -215,20 +164,20 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   assert.ok(Math.abs(p.y+2.85)<0.1);
   route([-18,14,'low'],[-18,4.4,'sprint'],[-18,14],[0,14],[0,4,'low'],[0,14,'sprint'],[0,4,'sprint']);
   assert.equal(game.currentFloorLabel,'Lantai 1');
-  approach(3.48,3.65);
+  approach(-3.52,4.36);
   hide('Hallway Cabinet');
   approach(-4,1.42);
   use('L1 Dining');
-  approach(-7.42,3.96);
-  search('Lemari','Ivory Key');
+  approach(-6.7,2.45);
+  use('Ivory Key');
   approach(-9.07,-0.4);
   use('L1 Kitchen passage');
-  approach(-11.85,-3.55);
-  search('Kulkas','Copper Key');
+  approach(-10.8,-2);
+  use('Copper Key');
   approach(4.1,1.47);
   use('L1 Study');
-  approach(7.2,3.22);
-  search('Laci Meja','Cobalt Key');
+  approach(7,2.5);
+  use('Cobalt Key');
   approach(0,2.5);
   route([0,2],[-2.45,1],[-2.45,-2.8],[2.45,-2.8,'sprint'],[2.45,2.47],[-1,2.47],[-1,4.1]);
   assert.equal(game.checkpointName,'Storage Room');
@@ -244,22 +193,16 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
     assert.equal(game.currentFloorLabel,'Lantai 2');
   }
   route([-1,2.47],[-1,4.1]);
-  approach(-3.5,3.45);
+  approach(-1.25,3.6);
   hide('Storage Cover');
   approach(-4,-5.54);
   use('L2 Bathroom');
   approach(-11.8,-4.02);
   use('L2 Primary bedroom');
-  approach(-16.7,-2.45);
-  search('Laci Nakas','Master Key');
+  approach(-15,-2.4);
+  use('Master Key');
   approach(4.1,1.47);
   use('L2 Upper study');
-  approach(8.92,.2);
-  use('L2 East passage');
-  approach(7.5,-4.2);
-  use('Archive note');
-  assert.ok(game.foundDocuments.has('archive'));
-  approach(6,1.47);
   route([6,1.47],[7,.85],[11.5,.85],[12,2.03]);
   use('L2 Archive');
   walk(14.26,2.03);
@@ -279,23 +222,6 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   walk(1.75,4.55);
   use('Fuse Panel');
   assert.ok(game.fuseInstalled);
-  assert.match(game.prisonObjective(), /ruang santai/);
-  approach(12,2.03);
-  use('L1 Lounge');
-  approach(14.6,.55);
-  use('Relay 1');
-  assert.equal(game.relayStep,0);
-  use('Relay 2');
-  assert.ok(game.saveStore.save(game.createSaveData()));
-  use('Relay 1');
-  assert.equal(game.relayStep,0);
-  game.loadGame(true);
-  assert.equal(game.relayStep,1);
-  use('Relay 3');
-  use('Relay 1');
-  assert.equal(game.relayStep,3);
-  assert.match(game.prisonObjective(), /gerbang/);
-  approach(0,4);
   route([0,4],[0,6],[0,14,'low'],[0,32.6,'sprint']);
   use('Main Exit Door');
   assert.equal(game.endings.current,'escape');

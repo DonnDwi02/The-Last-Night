@@ -17,7 +17,7 @@ export const documents = [
   { id: 'panel', node: 'Panel note', title: 'Catatan Panel', location: 'Lantai 2',
     body: 'Stopkontak listrik berada di lantai bawah, di samping pintu masuk depan.' },
   { id: 'archive', node: 'Archive note', title: 'Catatan Arsip', location: 'Lantai 2',
-    body: 'Lewati ruang kerja timur menuju arsip. Periksa peti-peti kayu. Pengaman gerbang di ruang santai lantai 1 memakai urutan kontak II → III → I.' },
+    body: 'Lewati ruang kerja timur menuju arsip. Periksa peti-peti kayu.' },
 ];
 
 export function journalEntries(clues: readonly PuzzleClue[], found: ReadonlySet<string>): JournalDocument[] {

@@ -167,7 +167,7 @@ export function addPickup(root: THREE.Group, name: 'Flashlight' | 'Stun Device',
   root.add(item);
 }
 
-// Flatten the baked refrigerator into the rear of the interactive shell in the south-west
+// Relocate the refrigerator, including both handles, to the clear south-west
 // corner facing into the kitchen. The source primitives share materials.
 export function relocateFridge(mesh: THREE.Mesh): void {
   if (Array.isArray(mesh.material) || !/Ivory|Enamel|Blackened steel/.test(mesh.material.name)) return;
@@ -176,7 +176,7 @@ export function relocateFridge(mesh: THREE.Mesh): void {
   for (let i=0;i<p.count;i++) {
     const x=p.getX(i), z=p.getZ(i);
     if (x < -6.82 || x > -5.90 || z < -6.81 || z > -5.65) continue;
-    p.setXYZ(i,-11.85-(x+6.361),p.getY(i),-2.07-(z+6.31)*0.025);
+    p.setXYZ(i,-11.85-(x+6.361),p.getY(i),-2.32-(z+6.31));
     if (n) n.setXYZ(i,-n.getX(i),n.getY(i),-n.getZ(i));
   }
   mesh.geometry.computeBoundingBox();
