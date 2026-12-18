@@ -122,11 +122,11 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
-  private effect(path: string, gain: number, rate = 1, pan?: number): void {
+  private effect(path: string, gain: number, rate = 1, pan?: number): HTMLAudioElement | undefined {
     if (document.hidden) return;
     const sound = new Audio(path);
     sound.volume = gain * this.level;
-    if (pan !== undefined && this.context?.state === 'running') {
+    if (pan !== undefined && this.context?.state === 'running' && this.context.createStereoPanner) {
       const source = this.context.createMediaElementSource(sound);
       const direction = this.context.createStereoPanner();
       direction.pan.value = pan;
@@ -135,10 +135,14 @@ export class Ambience {
     sound.playbackRate = rate;
     sound.preservesPitch = false;
     this.effects.set(sound, gain);
-    const release = () => { this.effects.delete(sound); };
+    const release = () => {
+      this.effects.delete(sound);
+      if (this.roomSound === sound) this.roomSound = undefined;
+    };
     sound.addEventListener('ended', release, { once: true });
     sound.addEventListener('error', release, { once: true });
     void sound.play().catch(release);
+    return sound;
   }
 
   playDoor(open: boolean): void {
@@ -184,9 +188,25 @@ export class Ambience {
       gain * (0.9 + Math.random() * 0.1), (sprint && !quiet ? 1.06 : 0.96) + Math.random() * 0.08);
   }
 
-  knock(): void {
+  private roomSound?: HTMLAudioElement;
+
+  distantSound(area: SoundArea, pan: number, distance: number): void {
+    if (area === 'courtyard' || document.hidden || !this.level) return;
+    const clip = area === 'B1' ? 'basement/TetesanAirPenjara' :
+      area === 'L1' ? 'mansion/DetakJamDinding' : 'mansion/GesekanKertasArsip';
+    this.roomSound = this.effect('/assets/audio/ambience/' + clip + '_SoundEffect.mp3',
+      .16 / (1 + distance * .09), .94 + Math.random() * .08, pan * .78);
+  }
+
+  knock(pan = 0, proximity = 1): void {
+    this.stopRoomSound();
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    const direction = ctx.createStereoPanner?.();
+    if (direction) {
+      direction.pan.value = pan * .8;
+      direction.connect(this.output!);
+    }
     for (const delay of [0.18, 0.47, 1.16]) {
       const start = ctx.currentTime + delay;
       const sound = ctx.createOscillator();
@@ -194,9 +214,9 @@ export class Ambience {
       sound.frequency.setValueAtTime(183, start);
       sound.frequency.exponentialRampToValueAtTime(63, start + 0.14);
       gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(0.115, start + 0.006);
+      gain.gain.linearRampToValueAtTime(0.075 + .04 * proximity, start + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
-      sound.connect(gain).connect(this.output!);
+      sound.connect(gain).connect(direction ?? this.output!);
       sound.start(start);
       sound.stop(start + 0.33);
     }
@@ -221,7 +241,15 @@ export class Ambience {
     }
   }
 
+  private stopRoomSound(): void {
+    if (!this.roomSound) return;
+    this.roomSound.pause();
+    this.effects.delete(this.roomSound);
+    this.roomSound = undefined;
+  }
+
   update(area: SoundArea, silent: boolean, proximity = 0, alert: Alert = 'calm'): void {
+    if (silent || alert !== 'calm' || proximity >= .12) this.stopRoomSound();
     if (this.started && !silent) this.setArea(area, alert);
     const threat = Math.round(proximity * 20) / 20;
     const next = silent ? 0 : (area === 'B1' ? 0.078 : 0.042) + threat * 0.055;

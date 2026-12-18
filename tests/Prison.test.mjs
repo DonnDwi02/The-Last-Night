@@ -306,6 +306,9 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   collision.removeDoorFromModelCollision(doors[0]);
   walk(-17.61,0,-4.48);
   walk(-18.6,0,-4.48);
+  // The walk helper advances Player alone, not the atmosphere clock.
+  atmosphere.warn(10, 0);
+  atmosphere.update(10, new THREE.Vector3(-17.61,-2.85,-2));
   atmosphere.update(0, camera.position);
   const crossing = lamps.map(l => l.intensity);
   atmosphere.update(0.8, camera.position);

@@ -1,5 +1,26 @@
 # AI Project Handoff
 
+<<<<<<< Updated upstream
+=======
+## Prompt 9 — Atmosfer dan prioritas ancaman · 18 Desember 2026
+
+- Branch asset. MansionAtmosphere.ts dan Scene.ts: redup lembut pada kunjungan pertama, jeda antarzona 9 detik. Peringatan selalu mengalahkan efek ruangan dan interaksi; kunjungan yang berbenturan tidak diputar ulang. Ambang 0,12 dan jeda 5,5 − 3,4 × ancaman tetap.
+- Game.ts, Ambience.ts dan style.css: tanda tepi layar khusus bahaya, termasuk saat bisu/gerak dikurangi. Tiga ketukan (0,18/0,47/1,16 detik) mengikuti arah dan kedekatan musuh terdekat. Tetesan B1, jam L1 dan kertas L2 memakai aset lokal dengan interval 28–52 detik setelah pemicu pertama; suara latar ini berhenti saat ada bahaya.
+- Build lulus (peringatan ukuran bundel), Atmosphere.test.mjs 5/5, GameplayPause.test.mjs 27/27 dan Prison.test.mjs 1/1 lulus. Tes GLB memajukan waktu suasana saat helper berjalan tanpa game loop. Browser terisolasi pada volume 0: indikator tersembunyi saat aman dan tampil saat bahaya, termasuk dengan gerak dikurangi. Belum diuji dengar fisik; berikutnya cek keseimbangan stereo lewat headphone.
+
+## Prompt 8 — Rekaman malam dan rangkaian gerbang · 18 Desember 2026
+
+- Branch asset. Status root DEVELOPMENT_STATUS.md tidak diketahui; acuan docs/ai/DEVELOPMENT_STATUS.md. Game.ts, NightWatch.ts, Journal.ts, ObjectiveTracker.ts dan style.css: tiga dokumen wajib (pintu depan L1, kamar mandi dan Kamar 3 L2), kronologi lintas tengah malam, sakelar lampu reversibel di panel depan. Kontak ruang santai baru aktif setelah listrik pulih. Sekring dikonsumsi hanya saat pola benar.
+- GameSave.ts menyimpan tahap dan lampu. Save lama yang sudah berlistrik tetap berlaku; jika belum berlistrik, kontak dimulai dari nol. Tests: GameSave, MechanicsInventory, MechanicsExploration dan MechanicsTraversal mencakup validasi, dokumen kurang, salah urutan, Esc, Muat, tujuh pola nonterminal dan perjalanan GLB sel–gerbang tanpa teleport.
+- Build lulus (peringatan ukuran bundel), npm test 23/23 berkas lulus. Browser 360×800 dan 1366×768: isi kedua panel terisolasi muat tanpa overflow. Belum ada playthrough browser penuh dengan musuh aktif; berikutnya periksa tempo membaca dan navigasi kontroler fisik.
+
+## Prompt 7 — Minimap · 18 Desember 2026
+
+- Workspace aktif asset (0a1b84a, sudah masuk origin/main melalui #65). src/ui/RoomMap.ts memisahkan nama dari denah statis, memakai R. dan K., menghindari posisi pemain, ambang dan ikon, serta menggambar garis penunjuk bila ruang sempit. Petunjuk item berwarna di legenda. src/style.css mengatur ukuran peta dan posisi HUD potret.
+- tests/MechanicsHUD.test.mjs mencakup 420 posisi dan dua barang jatuh di tepi. Uji HUD 9/9 dan RoomMap 2/2 lulus; build berhasil dengan peringatan ukuran bundel. Browser dengan model GLB: jumlah label lengkap pada 736 posisi; peta biasa/besar muat di 360×800, 390×844, 844×390, 768×1024, 1366×768 dan 1920×1080.
+- Batas: halaman uji mengisolasi minimap, belum menilai keseluruhan HUD di perangkat fisik. Berikutnya cek kombinasi skala HUD besar dan objektif panjang saat bermain.
+
+>>>>>>> Stashed changes
 ## Patroli dan persembunyian · 18 Desember 2026
 
 - Di branch Develop, src/core/Game.ts mengirim kejadian saat MC berpindah ke dalam tempat sembunyi. src/systems/GhostAI.ts memeriksa arah pandang, jarak dan halangan. Bila terlihat, penjaga mendekat ke depan lemari, menghadap lemari dan menoleh dengan tulang kepala selama sekitar tiga detik. Bila tidak terlihat, penjaga hanya punya ingatan lokasi terakhir. MC yang terlihat kembali langsung dikejar.
