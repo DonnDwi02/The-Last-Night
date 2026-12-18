@@ -5,6 +5,7 @@ import * as THREE from 'three';
 export class SearchFurniture extends THREE.Group {
   private readonly panel = new THREE.Group();
   private progress = 0;
+  onPanelMoved?: (panel: THREE.Group) => void;
   private readonly drawer: boolean;
   private requestedOpen = false;
   get open(): boolean { return this.requestedOpen; }
@@ -39,8 +40,8 @@ export class SearchFurniture extends THREE.Group {
       box(this, trim,.62,.66,.5,0,.33,0);
       box(this, trim,.62,.25,.04,0,.78,-.24);
       for (const x of [-.32,.32]) box(this, trim,.04,.245,.48,x,.7825,0);
-      // The tray top is at .7125 m, the key shaft is .035 m thick.
-      key.position.y = floor + .7125 + .035 / 2;
+      // Rest the coil or key shaft on the moving tray.
+      key.position.y = floor + .7125 + (key.name === 'Stun Device' ? .082 : .035 / 2);
       box(this.panel, finish,.62,.23,.05,0,.785,.26);
       box(this.panel, trim,.58,.035,.48,0,.695,0);
       for (const x of [-.28,.28]) box(this.panel, finish,.03,.14,.48,x,.77,0);
@@ -100,6 +101,7 @@ export class SearchFurniture extends THREE.Group {
       }
     } else this.panel.rotation.y = -t * 1.75;
     this.panel.updateWorldMatrix(true, true);
+    this.onPanelMoved?.(this.panel);
     this.key.updateWorldMatrix(true, true);
   }
 }

@@ -115,16 +115,16 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   const search = (unitName,keyName) => {
     const unit = root.getObjectByName(unitName);
     const reload = () => {
+      const visible = unit.key.visible;
       const before = p.clone();
       assert.ok(game.saveStore.save(game.createSaveData()));
       game.loadGame(true);
       assert.ok(p.distanceTo(before)<.05,unitName+' posisi setelah Muat');
-      assert.ok(!unit.open && !unit.key.visible,unitName+' tertutup kembali');
+      assert.ok(unit.open && unit.key.visible === visible,unitName+' status setelah Muat');
     };
     use(unitName);
     assert.ok(unit.key.visible);
     reload();
-    use(unitName);
     use(keyName);
     reload();
     assert.ok(game.keys.has(keyName) || game.inventory.has(keyName),keyName);
@@ -179,7 +179,8 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   }
   assert.ok(!reached.has(-18*100+6));
   route([-18.6,2.8],[-18.6,0],[1,0],[1,2.25],[2,2.25]);
-  use('Stun Device');
+  route([2,3.58]);
+  search('Laci Meja Gudang','Stun Device');
   assert.equal(game.stunCharges,3);
   const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
   const child = new GhostAI(root, undefined, 'child', game.collision);
@@ -200,7 +201,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   assert.equal(game.stunCharges,2);
   assert.equal(game.stunCooldown,8);
   game.enemies.pop();
-  route([3.6,2.25],[3.6,3.1]);
+  route([2,2.25],[3.6,2.25],[3.6,3.1]);
   hide('Supply Locker');
   route([3.6,2.25],[1,2.25],[1,0],[18,0],[18,-3.35]);
   search('Laci Meja Penjaga','Basement Key');

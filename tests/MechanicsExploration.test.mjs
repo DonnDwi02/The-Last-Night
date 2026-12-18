@@ -86,6 +86,21 @@ test('GLB • bidik dan lewati tiap pintu berengsel dari kedua sisi', async t =>
     }
     game.setRoomOpen(door,false);
   }
+  const fridge = game.scene.mansionModel.getObjectByName('Kulkas');
+  const passage = game.roomDoors.find(door => door.name === 'L1 Kitchen passage');
+  const doorSweep = new THREE.Box3(), fridgeSweep = new THREE.Box3();
+  fridge.open = true;
+  for (let i=0; i<=20; i++) {
+    collision.rotateDoor(passage,passage.userData.swing*i/20);
+    fridge.updateMotion(i ? .02 : 0,false);
+    fridgeSweep.expandByObject(fridge,true);
+    doorSweep.expandByObject(passage,true);
+  }
+  const gap = doorSweep.min.x - fridgeSweep.max.x;
+  t.diagnostic('Celah bebas sapuan pintu dapur dan kulkas: '+gap.toFixed(2)+' m');
+  assert.ok(gap > .48);
+  const start = vec(-9.07,2.919,-.45);
+  assert.ok(collision.movePlayerInModel(start,vec(0,0,-2),1.65).z < -2.3);
 });
 
 test('GLB • Muat di titik patroli, tertangkap, simpan dan muat kembali', async t => {
@@ -163,8 +178,10 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
       for (const outside of [true,false]) {
         const p = vec(side*(outside?2.35:1.1),h+(outside?0:height),z);
         assert.ok(clear(p,h));
-        const end = collision.movePlayerInModel(p,vec(side*(outside?-1.3:1.3),0,0),h);
-        assert.ok(outside ? end.x*side>1.92 : end.x*side<1.7, 'sisi tangga '+p.toArray());
+        for (const drift of [-.12,0,.12]) {
+          const end = collision.movePlayerInModel(p,vec(side*(outside?-1.3:1.3),0,drift),h);
+          assert.ok(outside ? end.x*side>1.92 : end.x*side<1.7, 'sisi tangga '+p.toArray());
+        }
       }
     }
   }
@@ -177,7 +194,7 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
     const item = root.getObjectByName(name);
     assert.ok(item.position.distanceTo(root.userData.playerSpawnPosition) > 18);
   }
-  assert.equal(game.furniture.length,5);
+  assert.equal(game.furniture.length,6);
   for (const unit of game.furniture) {
     const pos = unit.localToWorld(vec(0,1.65,1.2));
     assert.ok(clear(pos,1.65),unit.label);
@@ -185,6 +202,7 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
     assert.ok(!unit.key.visible);
     assert.ok(Math.abs(unit.position.z)<6);
     if (unit.key.name === 'Basement Key') assert.ok(unit.position.y < 0 && unit.position.x > 16);
+    else if (unit.key.name === 'Stun Device') assert.deepEqual(unit.position.toArray(),[2,-4.5,4.78]);
     else assert.ok(unit.position.y>1);
   }
   for (const spot of root.children.filter(x=>x.userData.isHidingSpot)) {
@@ -305,10 +323,9 @@ test('GLB • meja penjaga B1 sebelum dan sesudah Muat serta respawn dengan Chil
     assert.ok(desk.key.visible);
     assert.ok(game.saveStore.save(game.createSaveData()));
     game.loadGame(true);
-    assert.ok(!desk.open && !desk.key.visible);
+    assert.ok(desk.open && desk.key.visible);
     child.restartPatrol(eye);
     assert.ok(child.root.visible);
-    interact(desk);
     for (let i=0;i<5;i++) {
       assert.equal(child.update(.1,eye,false,false,false).caught,false);
       desk.updateMotion(.1,false);

@@ -353,6 +353,23 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
       assert.ok(dx ? sign*end.x > 6.5 : end.z > 11.2, 'outside porch approach');
     }
   }
+  // Traverse both stair cheeks from the steps and from the yard.
+  for (const sign of [-1,1]) for (const outside of [true,false]) {
+    for (const [sprinting,crouching] of [[false,false],[true,false],[false,true]]) {
+      for (const drift of [0,.15,-.15]) {
+        const cam = new THREE.PerspectiveCamera();
+        const walker = new Player(cam,{isLocked:true,forwardAxis:1,rightAxis:0,sprinting,crouching},collision);
+        walker.setWalkableSurfaces(walkableSurfaces);
+        cam.position.set(sign*(outside?2.45:1.1),1.65+(outside?0:.35),11.95);
+        cam.lookAt(sign*(outside?1:2.5),cam.position.y,11.95+drift);
+        for (let frame=0;frame<6;frame++) {
+          walker.update(.1);
+          assert.ok(outside ? sign*cam.position.x>1.92 : sign*cam.position.x<1.7,'porch '+cam.position.toArray());
+          assert.ok(!walker.falling,'porch floor '+cam.position.toArray());
+        }
+      }
+    }
+  }
   walk(-2.3,4.6,1.27);
   aim('Caretaker ledger');
   walk(0,4,1.27);
@@ -365,7 +382,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   walk(-1,4.1,4.74);
   walk(2.1,4.1,4.74);
   const stun = root.getObjectByName('Stun Device');
-  assert.deepEqual([stun.position.x, stun.position.z], [-21, -3.6]);
+  assert.deepEqual([stun.position.x, stun.position.z], [2, 4.78]);
   assert.ok(root.getObjectByName('Master Key').position.x < -13);
   for (const name of ['Ivory Key','Copper Key','Cobalt Key','Basement Key','Stun Device','Master Key','Panel note','Archive note']) {
     const item = root.getObjectByName(name);
@@ -436,21 +453,24 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   }
   // Exercise actual movement and floor following, with the door leaves open:
   // a nearby closed leaf must not mask a missing wall collider.
-  for (const door of [study, archive]) {
+  for (const door of [study, archive, root.getObjectByName('L1 Study'), root.getObjectByName('L1 Lounge')]) {
     assert.ok(collision.rotateDoor(door,door.userData.swing));
-    for (const side of [-1,1]) for (const crouching of [true,false]) {
-      const cam = new THREE.PerspectiveCamera();
-      const walker = new Player(cam,{isLocked:true,forwardAxis:1,rightAxis:0,sprinting:true,crouching},collision);
-      walker.setWalkableSurfaces(walkableSurfaces);
-      const offset = [-1.6,1.6,-2,2,-1.2,1.2].find(x =>
-        [0.85,0.55,0.4].every(z => collision.isModelPositionClear(
-          door.localToWorld(new THREE.Vector3(x,1.65,side*z)))));
-      assert.notEqual(offset,undefined,door.name+' clear approach from side '+side);
-      cam.position.copy(door.localToWorld(new THREE.Vector3(offset,1.65,side*0.85)));
-      cam.lookAt(door.localToWorld(new THREE.Vector3(offset+0.2*Math.sign(offset),1.65,-side)));
-      for (let frame=0;frame<20;frame++) {
-        walker.update(0.1);
-        assert.ok(door.worldToLocal(cam.position.clone()).z*side>0,door.name+' oblique wall crossing');
+    for (const side of [-1,1]) for (const [sprinting,crouching] of [[false,false],[true,false],[false,true]]) {
+      for (const drift of [0,.2]) {
+        const cam = new THREE.PerspectiveCamera();
+        const walker = new Player(cam,{isLocked:true,forwardAxis:1,rightAxis:0,sprinting,crouching},collision);
+        walker.setWalkableSurfaces(walkableSurfaces);
+        const offset = [-1.6,1.6,-2,2,-1.2,1.2].find(x =>
+          [0.85,0.55,0.4].every(z => collision.isModelPositionClear(
+            door.localToWorld(new THREE.Vector3(x,1.65,side*z)))));
+        assert.notEqual(offset,undefined,door.name+' clear approach from side '+side);
+        cam.position.copy(door.localToWorld(new THREE.Vector3(offset,1.65,side*0.85)));
+        cam.lookAt(door.localToWorld(new THREE.Vector3(offset+drift*Math.sign(offset),1.65,-side)));
+        for (let frame=0;frame<20;frame++) {
+          walker.update(0.1);
+          assert.ok(door.worldToLocal(cam.position.clone()).z*side>0,door.name+' oblique wall crossing');
+          assert.ok(Math.abs(cam.position.y-door.position.y-(crouching?1.05:1.65))<.1,door.name+' floor');
+        }
       }
     }
     collision.rotateDoor(door,0);

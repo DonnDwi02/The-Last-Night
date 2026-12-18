@@ -1,5 +1,19 @@
 # AI Project Handoff
 
+- Branch kerja Prompt 2–3: Develop yang sudah ada, basis origin/Develop 11eccea (tree identik dengan 0d92de7; patch lokal c6333ac sudah ada di upstream menurut git cherry). Pemeriksaan 24 berkas termasuk screenshot lulus `git diff --cached --check`. Berikutnya cek pencahayaan laci pada build Develop.
+
+## Collision dan wadah pencarian · 18 Desember 2026
+
+- Status root DEVELOPMENT_STATUS.md tidak diketahui (tidak ada); acuan docs/ai/DEVELOPMENT_STATUS.md. MansionModelLoader.ts menambah penghalang kontinu di sekat timur L1/L2 di luar ambang dan sisi tangga teras. MansionAccess.ts membersihkan ranjang/toilet bawaan sel gudang; Exploration.ts tidak lagi memindahkan peti. Alat kejut ada di laci gudang B1 (2, −4.5, 4.78).
+- Game.ts, Collision.ts, SearchFurniture.ts dan GameSave.ts: collider mengikuti panel, barang terlihat setelah terbuka penuh, save v1 menyimpan tujuan buka/tutup berdasarkan ID item; save lama tanpa daftar dimuat tertutup. Muat menyelesaikan gerakan ke posisi tujuan, bukan menyambung frame animasi.
+- Verifikasi: build lulus (peringatan ukuran bundle), npm test 23/23 berkas lulus. Prison.test.mjs juga dijalankan ulang untuk gerak lurus/serong, jalan/lari/merunduk dua sisi dan lantai. MechanicsTraversal.test.mjs menelusuri sel hingga gerbang, sembunyi dan Save/Load. MechanicsExploration.test.mjs memeriksa enam wadah; uji pintu tambahan lulus, celah sapuan 1,51 m. [Screenshot POV dan inventaris](pov/README.md).
+- Batas: pengujian gerak memakai simulasi Player pada GLB, screenshot memakai lampu inspeksi. Belum diuji manual di produksi. Berikutnya cek keterbacaan pegangan laci dalam pencahayaan normal di perangkat pemain.
+
+## Merge startup ke main · 18 Desember 2026
+
+- GitHub mengonfirmasi PR #61 MERGED di main (5ae5e46). Setelah fetch, git merge-base --is-ancestor memastikan 8ca4ea1 masuk origin/main. Hanya src/core/Game.ts, src/core/Renderer.ts, src/main.ts, src/style.css dan handoff berubah dari b427cd3; aset dan tes tetap utuh.
+- Build dan 145/145 tes lokal lulus, kedua cek Vercel PR sukses. Berikutnya: verifikasi tombol Coba Lagi di browser produksi; belum diuji setelah merge.
+
 ## Stabilitas startup dan status loading · 18 Desember 2026
 
 - Startup renderer sekarang menangkap kegagalan `THREE.WebGLRenderer` sebagai `WebGLInitializationError`; halaman menampilkan pesan khusus WebGL dan tombol **Coba Lagi**. Error persiapan lainnya memiliki pesan umum. Tombol hanya me-reload halaman dan tidak menghapus/menulis save.
@@ -7,6 +21,13 @@
 - Berubah: `src/core/Renderer.ts`, `src/core/Game.ts`, `src/main.ts`, `src/style.css`, dan handoff ini. Keputusan: tidak memakai progres/persentase sintetis; load model hanya dianggap selesai dari Promise loader, setup selesai setelah menu dibuka.
 - Verifikasi: `npm test` lulus 23/23; `npm run build` lulus (Vite advisory JS 808,42 kB >500 kB). Browser lokal normal mencapai dialog Menu Utama tanpa overlay. Simulasi WebGL unavailable menampilkan pesan khusus, Coba Lagi memuat ulang, sentinel save localStorage tetap ada. Request GLB mansion yang diblokir menampilkan pesan file mansion dan retry, sentinel save tetap ada. Delay 3 detik pada GLB menunjukkan tahap Memuat mansion, kemudian observer menangkap Menyiapkan permainan; menu sudah siap dan overlay terhapus. Marker merge di handoff dibersihkan; belum ada marker konflik aktif yang tersisa.
 - Berikutnya: uji silang pada perangkat/browser nyata tanpa WebGL dan koneksi jaringan lambat yang sesungguhnya; simulasi browser lokal di atas memvalidasi jalur UI, bukan variasi driver/performa perangkat.
+
+## Audit collision GLB · 18 Desember 2026
+
+- Audit pada model GLB menemukan pemain bisa menembus anak tangga di bawah tangga ketika berlari dari L1 (sekitar X 1,8, Z −2,85, Y 1,269 menuju barat). `src/world/MansionModelLoader.ts` menambahkan panel kayu miring solid di bawah jalur itu; jalur naik-turun dan ruang merunduk tetap dipertahankan.
+- Catatan audit melaporkan `tests/MechanicsExploration.test.mjs` memakai Player produksi dan geometri GLB untuk memeriksa jalan, lari, merunduk, gerak serong, sekat timur/teras, pintu sasaran dalam keadaan tertutup/terbuka, lantai dan batas halaman. Hasil yang dicatat: sekat/teras menahan pemain pada sampel, tidak ditambah penghalang di pintu atau tangga, dan pemindaian batas halaman mencakup 1.352 posisi awal bebas pada dua tinggi kapsul tanpa tembus saat gerbang tertutup.
+- Catatan verifikasi yang dibawa dari sisi merge: build lulus dengan advisory bundel 806,28 kB dan 145 tes lulus, termasuk perjalanan B1 sampai gerbang. Uji browser langsung belum dilakukan. Angka ini dipertahankan sebagai hasil audit terdokumentasi, bukan hasil pengulangan dalam penyelesaian konflik ini.
+- Berikutnya: cek sambungan panel di bawah tangga secara visual dan ulangi sudut yang dilaporkan pada perangkat pemain. Perubahan collision lokal di `MansionModelLoader.ts` dipertahankan.
 
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
