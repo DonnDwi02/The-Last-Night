@@ -1,7 +1,10 @@
 # AI Project Handoff
 
-<<<<<<< Updated upstream
-=======
+## Prompt 10 — Audit akhir parsial · 18 Desember 2026
+
+- [Laporan replayability dan regresi](AUDIT_PROMPT_10.md). Tanpa perubahan kode game. Branch aktif feat/audio 5d21f1c belum memuat minimap dan puzzle asset 7bd1705. Entri Prompt 7–8 di bawah merujuk ke asset. Penanda konflik dokumentasi dibersihkan dengan mempertahankan catatan keduanya.
+- Build aktif lulus, 24/24 berkas tes lulus pada branch aktif dan 24/24 pada salinan gabungan sementara. Uji tambahan GLB Normal tanpa alat kejut sampai Escape dan skenario Game Over lulus secara simulasi. Playtest manusia tanpa pengetahuan awal belum dilakukan; browser terintegrasi gagal Pointer Lock. Berikutnya uji browser desktop dengan kontrol native, khususnya setelah keypad, serta pemicu ending sebelum melewati gerbang. Jangan anggap hasil simulasi sebagai playtest penuh.
+
 ## Prompt 9 — Atmosfer dan prioritas ancaman · 18 Desember 2026
 
 - Branch asset. MansionAtmosphere.ts dan Scene.ts: redup lembut pada kunjungan pertama, jeda antarzona 9 detik. Peringatan selalu mengalahkan efek ruangan dan interaksi; kunjungan yang berbenturan tidak diputar ulang. Ambang 0,12 dan jeda 5,5 − 3,4 × ancaman tetap.
@@ -20,7 +23,6 @@
 - tests/MechanicsHUD.test.mjs mencakup 420 posisi dan dua barang jatuh di tepi. Uji HUD 9/9 dan RoomMap 2/2 lulus; build berhasil dengan peringatan ukuran bundel. Browser dengan model GLB: jumlah label lengkap pada 736 posisi; peta biasa/besar muat di 360×800, 390×844, 844×390, 768×1024, 1366×768 dan 1920×1080.
 - Batas: halaman uji mengisolasi minimap, belum menilai keseluruhan HUD di perangkat fisik. Berikutnya cek kombinasi skala HUD besar dan objektif panjang saat bermain.
 
->>>>>>> Stashed changes
 ## Patroli dan persembunyian · 18 Desember 2026
 
 - Di branch Develop, src/core/Game.ts mengirim kejadian saat MC berpindah ke dalam tempat sembunyi. src/systems/GhostAI.ts memeriksa arah pandang, jarak dan halangan. Bila terlihat, penjaga mendekat ke depan lemari, menghadap lemari dan menoleh dengan tulang kepala selama sekitar tiga detik. Bila tidak terlihat, penjaga hanya punya ingatan lokasi terakhir. MC yang terlihat kembali langsung dikejar.
