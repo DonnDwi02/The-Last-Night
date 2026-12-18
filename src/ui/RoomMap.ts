@@ -4,7 +4,7 @@ export interface KeySearchArea {
   readonly id: string;
   readonly level: 'B1' | 'courtyard' | 'L1' | 'L2';
   readonly label: string;
-  /** Approximate zone center; intentionally offset from the pickup itself. */
+  /** Search zone center. B1 follows the moving drawer in the loaded mansion. */
   readonly x: number;
   readonly z: number;
   readonly radiusX: number;
@@ -14,7 +14,7 @@ export interface KeySearchArea {
 }
 
 export const KEY_SEARCH_AREAS: readonly KeySearchArea[] = [
-  {id:'Basement Key',level:'B1',label:'Kunci Basement',x:15.4,z:-2.9,radiusX:4.6,radiusZ:2.8,color:'#ffcb73',shape:'circle'},
+  {id:'Basement Key',level:'B1',label:'Kunci Basement',x:16.62,z:-3.35,radiusX:4.6,radiusZ:2.8,color:'#ffcb73',shape:'circle'},
   {id:'Ivory Key',level:'L1',label:'Kunci L2 • Gading',x:-8.55,z:3.75,radiusX:3.2,radiusZ:2.5,color:'#fff0c9',shape:'square'},
   {id:'Copper Key',level:'L1',label:'Kunci L2 • Tembaga',x:-9.85,z:-3.85,radiusX:3.2,radiusZ:2.5,color:'#e69b61',shape:'square'},
   {id:'Cobalt Key',level:'L1',label:'Kunci L2 • Kobalt',x:8.65,z:3.35,radiusX:3.2,radiusZ:2.5,color:'#8ac9ff',shape:'square'},
@@ -89,6 +89,7 @@ export class RoomMap {
 
   private hints?: KeySearchArea[];
   private keyMarkers = false;
+  private shortcut = '';
   private readonly labelBounds: {x: number; y: number; width: number}[] = [];
   private floor = '';
   private px = NaN;
@@ -101,10 +102,12 @@ export class RoomMap {
     this.element.className = this.element.className === 'room-map' ? 'room-map map-large' : 'room-map';
   }
 
-  update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>, keyMarkers = false): void {
+  update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>,
+    keyMarkers = false, shortcut = 'M'): void {
     if (!this.ctx) return;
-    if (keyMarkers !== this.keyMarkers) this.invalidate();
+    if (keyMarkers !== this.keyMarkers || shortcut !== this.shortcut) this.invalidate();
     this.keyMarkers = keyMarkers;
+    this.shortcut = shortcut;
     const changed = this.floor !== level;
     if (!changed && this.hints && camera.position.x === this.px && camera.position.z === this.pz &&
         camera.rotation.y === this.yaw) return;
@@ -229,7 +232,7 @@ export class RoomMap {
     c.font = 'bold 19px system-ui';
     c.textAlign = 'left';
     c.fillStyle = '#fff2d6';
-    c.fillText('M   ·   Ukuran peta', 18, 347);
+    c.fillText(shortcut + '   ·   Ukuran peta', 18, 347, 308);
     const compassX = 578, compassY = 340;
     const heading = compassDirection(camera.rotation.y);
     c.textAlign = 'center';

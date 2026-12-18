@@ -8,6 +8,7 @@ const server = await createServer({
 });
 after(() => server.close());
 const { Game } = await server.ssrLoadModule('/src/core/Game.ts');
+const { defaults } = await server.ssrLoadModule('/src/ui/Settings.ts');
 const { GameplayEvents } = await server.ssrLoadModule('/src/core/GameplayEvents.ts');
 const { PuzzleSystem } = await server.ssrLoadModule('/src/systems/Puzzle.ts');
 const { GameSaveStore, validateGameSave } = await server.ssrLoadModule('/src/systems/GameSave.ts');
@@ -36,7 +37,7 @@ function session() {
     ambience: { pickupKey: noop },
     padMenu: { open: false },
     hud: {},
-    settings: { difficulty: 'normal', sensitivity: 100, volume: 100 },
+    settings: { ...defaults }, pad: { active: false },
     camera, scene: { mansionModel: model }, puzzle: new PuzzleSystem(),
     checkpoint: camera.position.clone(), checkpointName: 'Bedroom', lives: 3,
     inventory: new Set(), keys: new Set(), activeSlot: 0, fuseInstalled: false,

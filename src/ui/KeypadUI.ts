@@ -129,12 +129,16 @@ export class KeypadUI {
 
   get isOpen(): boolean { return !this.root.hidden; }
 
-  navigate(pad: GamepadInput): void {
+  navigate(pad: GamepadInput, label?: (button: number) => string): void {
     if (pad.pressed(1)) return this.close();
     const {dx, dy} = pad;
     const select = pad.pressed(0);
     if (!this.padHint.hidden && !dx && !dy && !select && !pad.pressed(2) && !pad.pressed(3)) return;
-    if (this.padHint.hidden) this.digitButtons[0].blur();
+    if (this.padHint.hidden) {
+      this.digitButtons[0].blur();
+      if (label) this.padHint.textContent = 'Stik bergerak · ' + label(0) + ' Pilih · ' +
+        label(2) + ' Hapus · ' + label(3) + ' Masukkan · ' + label(1) + ' Tutup';
+    }
     this.padHint.hidden = false;
     this.cursor = ((Math.floor(this.cursor / 3) + dy + 4) % 4) * 3 + (this.cursor % 3 + dx + 3) % 3;
     const keys = [...this.digitButtons.slice(0, 9), this.clearButton, this.digitButtons[9], this.enterButton];

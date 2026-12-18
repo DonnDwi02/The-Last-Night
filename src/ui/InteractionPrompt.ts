@@ -20,9 +20,9 @@ export class InteractionPrompt {
     if (this.crosshair.className !== style) this.crosshair.className = style;
   }
 
-  update(target: InteractionTarget | undefined, hiding = false, pad = false): void {
+  update(target: InteractionTarget | undefined, hiding = false, interact = 'E'): void {
     const text = hiding ? 'Tekan E untuk keluar dari persembunyian' : target?.interactable.prompt ?? '';
-    const prompt = pad ? text.replace(/^(Tekan )?E\b/, '$1A') : text;
+    const prompt = text.replace(/^(Tekan )?E\b/, (_, prefix) => (prefix ?? '') + interact);
     if (this.element.textContent === prompt) return;
     this.element.hidden = !prompt;
     this.element.textContent = prompt;

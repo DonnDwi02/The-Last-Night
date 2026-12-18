@@ -25,7 +25,8 @@ import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
 import { readSettings, previewPreferences, storeSettings, difficulties } from '../ui/Settings';
 import { SettingsMenu, type SettingsHost } from '../ui/SettingsMenu';
-import { guide } from '../ui/ControlGuide';
+import { guide, slotLabels } from '../ui/ControlGuide';
+import { keyLabel, padLabel } from '../game/Bindings';
 import { MainMenu } from '../ui/MainMenu';
 import { InteractionPrompt } from '../ui/InteractionPrompt';
 import { ClueFeedback } from '../ui/ClueFeedback';
@@ -91,9 +92,12 @@ export class Game {
       previewPreferences(values, this.ambience);
     },
     apply: values => {
+      // The button confirming Apply may become a menu direction in the new layout.
+      if (this.settings.buttons !== values.buttons) this.pad.requireNeutral();
       Object.assign(this.settings, values);
       if (this.mainMenu) this.newGameDifficulty = values.difficulty;
       this.applyPreferences();
+      this.updateHud();
       return storeSettings({ ...values, difficulty: this.newGameDifficulty });
     },
   };
@@ -216,6 +220,11 @@ export class Game {
     this.controls = new Controls(this.camera, this.renderer.instance.domElement, () => {
       if (this.running && this.scene.mansionModel && !this.ended && !this.keypad.isOpen &&
           !this.padMenu.open && !this.pad.active) this.openPadMenu();
+    }, code => {
+      if (!this.running || !this.scene.mansionModel || this.ended || this.capture || this.mainMenu ||
+          this.padMenu.open || this.keypad.isOpen) return;
+      if (code === 'KeyM') this.roomMap.toggleSize();
+      else this.openPadMenu(code === 'KeyJ' ? 'journal' : 'inventory');
     });
     window.addEventListener('keydown', this.onMenuKey);
     this.collision = new CollisionSystem(false);
@@ -327,6 +336,9 @@ export class Game {
   private applyPreferences(): void {
     this.preferences.preview(this.settings);
     this.controls.invertMouse = this.settings.invertMouse;
+    this.controls.setBindings(this.settings.keyboard);
+    this.pad.buttons = this.settings.buttons;
+    this.pad.swapSticks = this.settings.swapSticks;
     this.pad.deadzone = this.settings.deadzone / 100;
     this.renderer.configure?.(this.settings, this.scene.instance);
   }
@@ -556,7 +568,7 @@ export class Game {
     this.hotbar.updateStun(this.stunCharges, this.stunCooldown);
     const interactionTarget = this.hiddenSpot || this.keypad.isOpen ? undefined : this.interaction.update();
     this.interactionPrompt.setAiming(!this.hiddenSpot && !this.keypad.isOpen, !!interactionTarget);
-    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.pad.active);
+    this.interactionPrompt.update(interactionTarget, !!this.hiddenSpot, this.interactLabel);
     if (this.controls.consumeInteractPressed() && !this.keypad.isOpen) {
       if (this.hiddenSpot) {
         if (!this.hideMotion) {
@@ -596,7 +608,7 @@ export class Game {
       if (!this.inventory.has('Stun Device')) {
         const dropped = this.scene.mansionModel?.getObjectByName('Stun Device')?.userData.dropped;
         this.showMessage('Alat Kejut', dropped ? 'Ambil kembali alat kejut yang kamu jatuhkan.' :
-          'Di tengah lorong B1, periksa gudang di sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
+          'Di tengah lorong B1, buka laci meja di gudang sisi selatan. Lemari di sana bisa dipakai untuk bersembunyi.');
       } else if (this.stunCooldown > 0) {
         this.showMessage('Alat Kejut Mendingin', `${Math.ceil(this.stunCooldown)} detik lagi hingga siap.`);
       } else if (this.stunCharges > 0) {
@@ -808,7 +820,7 @@ export class Game {
     this.events.emit({ type: 'drop', item: name, position: item.getWorldPosition(new THREE.Vector3()) });
     if (name === 'Flashlight') this.flashlight.setOwned(false);
     this.activeSlot = Math.min(this.activeSlot, Math.max(0, this.inventory.size - 1));
-    this.showMessage('Barang Dijatuhkan', `${itemName(name)} jatuh di dekatmu. Tekan ${this.pad?.active ? 'A' : 'E'} untuk mengambilnya kembali.`);
+    this.showMessage('Barang Dijatuhkan', `${itemName(name)} jatuh di dekatmu. Tekan ${this.interactLabel} untuk mengambilnya kembali.`);
     this.updateHud();
   }
 
@@ -839,6 +851,8 @@ export class Game {
     for (const unit of this.scene.mansionModel?.children ?? []) {
       if (!(unit instanceof SearchFurniture)) continue;
       this.furniture.push(unit);
+      unit.onPanelMoved = panel => this.collision.syncFurniturePanel(panel);
+      unit.updateMotion(0, false);
       this.interaction.register({
         object: unit,
         canInteract: () => unit.facesPlayer(this.camera.position),
@@ -1053,7 +1067,7 @@ export class Game {
             this.hideReturnView = { yaw: this.camera.rotation.y, pitch: this.camera.rotation.x };
             this.hiddenSpot = spot;
             this.beginHideMotion(position, spot.userData.hideYaw ?? Math.PI, 0, true);
-            this.showMessage('Bersembunyi', this.pad.active ? 'Jangan bergerak. Tekan A untuk keluar.' : 'Jangan bergerak. Tekan E untuk keluar.');
+            this.showMessage('Bersembunyi', 'Jangan bergerak. Tekan ' + this.interactLabel + ' untuk keluar.');
           }
         },
       });
@@ -1116,6 +1130,15 @@ export class Game {
   private advanceHideMotion(deltaTime: number): void {
     const motion = this.hideMotion;
     if (!motion) return;
+    // Only the last visible instant can identify which hiding place was used.
+    if (motion.entering && motion.elapsed < 0.16 && motion.elapsed + deltaTime >= 0.16 &&
+        this.hiddenSpot && this.safeRespawnTime <= 0) {
+      const exit = this.safeHideExit(this.hiddenSpot);
+      if (exit) {
+        const center = this.hiddenSpot.getWorldPosition(new THREE.Vector3());
+        for (const enemy of this.enemies) enemy.witnessHide(motion.from, this.player.crouching, exit, center);
+      }
+    }
     motion.elapsed = Math.min(0.32, motion.elapsed + deltaTime);
     const linear = motion.elapsed / 0.32;
     const t = linear * linear * (3 - 2 * linear);
@@ -1163,7 +1186,8 @@ export class Game {
       ? ['B1 • Bawah Tanah', 'Halaman', 'Lantai 1', 'Lantai 2'][floor - 1]
       : `Lantai ${floor}`;
     if (this.prisonStart) {
-      this.roomMap.update(this.scene.mansionModel!, this.camera, level, this.mapTargets, this.settings.keyMarkers);
+      this.roomMap.update(this.scene.mansionModel!, this.camera, level, this.mapTargets, this.settings.keyMarkers,
+        this.pad.active ? this.padLabel(12) : keyLabel(this.settings.keyboard.KeyM));
     }
     if (label === this.currentFloorLabel) return;
     this.currentLevel = level;
@@ -1214,6 +1238,12 @@ export class Game {
     });
   }
 
+  private padLabel(button: number): string { return padLabel(this.settings.buttons, button); }
+
+  private get interactLabel(): string {
+    return this.pad.active ? this.padLabel(0) : keyLabel(this.settings.keyboard.KeyE);
+  }
+
   private updateController(): void {
     const pad = this.pad;
     pad.poll();
@@ -1252,10 +1282,11 @@ export class Game {
       return;
     }
     if (this.keypad.isOpen) {
-      this.keypad.navigate(pad);
+      this.keypad.navigate(pad, i => this.padLabel(i));
       return;
     }
     if (pad.pressed(9)) return this.openPadMenu();
+    if (pad.pressed(12)) this.roomMap.toggleSize();
     if (pad.pressed(8)) return this.openPadMenu('inventory');
     if (pad.pressed(3)) return this.openPadMenu('journal');
     this.controls.useGamepad(pad, this.activeSlot, this.inventory.size);
@@ -1279,38 +1310,27 @@ export class Game {
       this.padMenu.scrollTop += event.code === 'ArrowDown' ? 90 : -90;
       return;
     }
-    if (this.padMenu.open && event.code === 'Tab' && this.menuPage !== 'inventory') {
+    // Keep menu navigation usable even if gameplay uses the arrow or confirm keys.
+    const action = /^(Arrow|Enter$|Space$)/.test(event.code) ? '' : this.controls.logicalKey(event.code);
+    const toggle = action === 'KeyI' || action === 'Tab';
+    if (this.padMenu.open && event.code === 'Tab' && !(this.menuPage === 'inventory' && toggle)) {
       event.preventDefault();
       this.moveMenu(0, event.shiftKey ? -1 : 1);
       return;
     }
-    const toggle = event.code === 'KeyI' || event.code === 'Tab';
-    if (!this.padMenu.open) {
-      if (this.ended) return;
-      if (event.code === 'KeyM') {
-        if (!event.repeat) this.roomMap.toggleSize();
-        return;
-      }
-      if (!toggle && event.code !== 'KeyJ') return;
+    if (!this.padMenu.open) return;
+    if (this.menuPage === 'inventory' && /^Digit[1-4]$/.test(action)) {
       event.preventDefault();
-      if (!event.repeat) {
-        this.pad.active = false;
-        this.openPadMenu(toggle ? 'inventory' : 'journal');
-      }
-      return;
-    }
-    if (this.menuPage === 'inventory' && /^Digit[1-4]$/.test(event.code)) {
-      event.preventDefault();
-      const index = Number(event.code.slice(-1)) - 1;
+      const index = Number(action.slice(-1)) - 1;
       if (!event.repeat && index < this.inventory.size) this.menuButtons()[index]?.focus();
       return;
     }
-    if (event.code === 'KeyJ' && this.menuPage === 'inventory') {
+    if (action === 'KeyJ' && this.menuPage === 'inventory') {
       event.preventDefault();
       if (!event.repeat) this.openPadMenu('journal');
       return;
     }
-    if (event.code === 'Escape' || (event.code === 'KeyJ' && this.menuPage === 'journal') ||
+    if (action === 'Escape' || (action === 'KeyJ' && this.menuPage === 'journal') ||
         (toggle && this.menuPage === 'inventory')) {
       event.preventDefault();
       if (!event.repeat) this.backFromMenu();
@@ -1436,7 +1456,7 @@ export class Game {
       return;
     } else if (page === 'help') {
       const content = document.createElement('div');
-      content.innerHTML = guide;
+      content.innerHTML = guide(this.settings);
       menu.append(content, this.createHudButton('Kembali', () => this.backFromMenu()));
     } else if (page === 'restart') {
       menu.append(this.createHudButton('Batal', () => this.backFromMenu()),
@@ -1486,10 +1506,12 @@ export class Game {
   }
 
   private updateMenuHint(): void {
+    const select = this.padLabel(0), back = this.padLabel(1);
     this.menuHint.textContent = this.menuPage === 'inventory' ? (this.pad.active
-      ? 'LB/RB Detail · A Pilih / Pegang · B Kembali' : '1–4 Detail · Panah Navigasi · Enter Pilih / Pegang · Esc Tutup') :
-      this.menuPage === 'help' ? '↑ ↓ Gulir · Esc / B Kembali' :
-      this.pad.active ? 'D-pad Bergerak · A Pilih · B Kembali' : '↑ ↓ Pilih · Enter Buka · Esc Kembali';
+      ? this.padLabel(4) + '/' + this.padLabel(5) + ' Detail · ' + select + ' Pilih / Pegang · ' + back + ' Kembali'
+      : slotLabels(this.settings).join(' / ') + ' Detail · Panah Navigasi · Enter Pilih / Pegang · Esc Tutup') :
+      this.menuPage === 'help' ? '↑ ↓ Gulir · Esc / ' + back + ' Kembali' :
+      this.pad.active ? 'Stik bergerak · ' + select + ' Pilih · ' + back + ' Kembali' : '↑ ↓ Pilih · Enter Buka · Esc Kembali';
   }
 
   private updateHud(): void {
@@ -1506,7 +1528,8 @@ export class Game {
         }
       }
     }
-    this.hotbar.render(items, this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.stunCooldown);
+    this.hotbar.render(items, this.activeSlot, this.stunCharges, this.flashlight.light.visible, this.stunCooldown,
+      this.pad.active ? undefined : slotLabels(this.settings));
     this.mapTargets.clear();
     for (const key of KEY_IDS) {
       if (key === 'Basement Key' && !this.puzzle.isSolved) continue;
@@ -1604,6 +1627,7 @@ export class Game {
     const doorMotions = Array.from(this.opening ?? [], ([door, motion]) => ({
       name: door.name, time: motion.time, open: motion.open,
     }));
+    const openFurniture = this.furniture?.filter(unit => unit.open).map(unit => unit.key.name);
     const savedAt = Date.now();
     const progress = this.puzzle.exportProgress(savedAt);
     const stunDevice = this.scene.mansionModel?.getObjectByName('Stun Device');
@@ -1615,6 +1639,7 @@ export class Game {
     const checkpoint: CheckpointId = this.checkpointName === 'Storage Room' ? 'storage' : 'bedroom';
     return {
       version: 1,
+      ...(openFurniture?.length ? { openFurniture } : {}),
       ...(this.relay?.length ? { relayStep: this.relayStep } : {}),
       ...(this.foundDocuments?.size ? { documents: [...this.foundDocuments] } : {}),
       ...(this.flashlight.light?.visible ? { flashlightOn: true } : {}),
@@ -1793,7 +1818,13 @@ export class Game {
         item.userData.dropped = true;
       }
     }
-    for (const unit of this.furniture) unit.reset();
+    for (const unit of this.furniture) {
+      unit.reset();
+      if (data.openFurniture?.includes(unit.key.name)) {
+        unit.open = true;
+        unit.updateMotion(.4, this.keys.has(unit.key.name as RingKey) || this.inventory.has(unit.key.name));
+      }
+    }
     this.checkpoint.copy(safe);
     this.checkpointName = data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom';
     this.camera.position.copy(
@@ -2006,7 +2037,7 @@ export class Game {
     const retry = this.createHudButton('COBA LAGI', () => this.openPadMenu('reset'));
     section.append(retry, this.createHudButton('MENU UTAMA', () => window.location.reload()));
     const hint = document.createElement('p');
-    hint.textContent = 'A Coba lagi · B Menu utama';
+    hint.textContent = this.padLabel(0) + ' Coba lagi · ' + this.padLabel(1) + ' Menu utama';
     section.append(hint);
     overlay.append(section);
     this.terminalOverlay = overlay;
@@ -2024,7 +2055,7 @@ export class Game {
     const section = overlay.querySelector('section');
     section?.append(this.createHudButton('MENU UTAMA', () => window.location.reload()));
     const hint = document.createElement('p');
-    hint.textContent = 'Kontroler • A Main lagi · B Menu utama';
+    hint.textContent = 'Kontroler • ' + this.padLabel(0) + ' Main lagi · ' + this.padLabel(1) + ' Menu utama';
     section?.append(hint);
   }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GamepadInput } from './GamepadInput';
+import type { KeyboardLayout } from './Bindings';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
 export class Controls {
@@ -14,6 +15,17 @@ export class Controls {
   private dropPressed = false;
   private slotPressed?: number;
   private pad?: GamepadInput;
+  private keys?: Map<string, string>;
+
+  setBindings(layout: KeyboardLayout): void {
+    this.keys = new Map(Object.entries(layout).map(([action, code]) => [code, action]));
+    this.pressedKeys.clear();
+  }
+
+  logicalKey(code: string): string {
+    if (code === 'Escape' || !this.keys) return code;
+    return this.keys.get(code) ?? '';
+  }
 
   invertMouse = false;
   private lockOrigin?: { x: number; y: number };
@@ -52,54 +64,36 @@ export class Controls {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (this.pad && (this.isMovementKey(event.code) || /^(Key[EFGQ]|Digit[1-4]|Escape)$/.test(event.code))) {
-      this.pad.active = false;
-    }
-    if (this.gameplayInputLocked) {
-      return;
-    }
+    this.press(this.logicalKey(event.code), event);
+  };
 
-    if (event.code === 'Escape') {
-      event.preventDefault();
-      if (!event.repeat) this.onPause?.();
-      return;
-    }
+  private press(code: string, event: Event): void {
+    if (!code || this.gameplayInputLocked) return;
+    if (this.pad) this.pad.active = false;
+    if (this.isMovementKey(code)) this.pressedKeys.add(code);
+    else if (/^Digit[1-4]$/.test(code)) this.slotPressed = Number(code.slice(-1)) - 1;
+    else if (code === 'KeyE') this.interactPressed = true;
+    else if (code === 'KeyF') this.flashlightPressed = true;
+    else if (code === 'KeyQ') this.stunPressed = true;
+    else if (code === 'KeyG') this.dropPressed = true;
+    else if (code === 'Escape') this.onPause?.();
+    else if (code === 'KeyI' || code === 'Tab' || code === 'KeyJ' || code === 'KeyM') this.onShortcut?.(code);
+    else return;
+    event.preventDefault();
+  }
 
-    if (/^Digit[1-4]$/.test(event.code)) {
-      if (!event.repeat) this.slotPressed = Number(event.code.slice(-1)) - 1;
-      return;
-    }
-
-    if (event.code === 'KeyE') {
-      event.preventDefault();
-      if (!event.repeat) {
-        this.interactPressed = true;
-      }
-      return;
-    }
-
-    if (event.code === 'KeyF') {
-      if (!event.repeat) this.flashlightPressed = true;
-      return;
-    }
-    if (event.code === 'KeyQ') {
-      if (!event.repeat) this.stunPressed = true;
-      return;
-    }
-    if (event.code === 'KeyG') {
-      event.preventDefault();
-      if (!event.repeat) this.dropPressed = true;
-      return;
-    }
-
-    if (this.isMovementKey(event.code)) {
-      event.preventDefault();
-      this.pressedKeys.add(event.code);
-    }
+  private readonly mouseDown = (event: MouseEvent): void => {
+    if (this.pointerLock.isLocked) this.press(this.logicalKey('Mouse' + event.button), event);
+  };
+  private readonly mouseUp = (event: MouseEvent): void => {
+    this.pressedKeys.delete(this.logicalKey('Mouse' + event.button));
+  };
+  private readonly contextMenu = (event: MouseEvent): void => {
+    if (this.pointerLock.isLocked && this.keys?.has('Mouse2')) event.preventDefault();
   };
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
-    this.pressedKeys.delete(event.code);
+    this.pressedKeys.delete(this.logicalKey(event.code));
   };
 
   private readonly handleBlur = (): void => {
@@ -113,16 +107,19 @@ export class Controls {
     if (!this.gameplayInputLocked && !this.pad?.active) this.onPause?.();
   };
 
-  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, private readonly onPause?: () => void) {
+  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, private readonly onPause?: () => void,
+    private readonly onShortcut?: (code: string) => void) {
     this.canvas = canvas;
-    this.canvas.title =
-      'Klik untuk mengendalikan kamera. WASD bergerak, Shift berlari, C merunduk, E berinteraksi, G menjatuhkan barang, Esc menjeda permainan.';
+    this.canvas.title = 'Klik untuk mengendalikan kamera. Lihat Cara Bermain untuk daftar tombol. Esc menjeda permainan.';
     document.addEventListener('mousemove', this.handleFirstMove, true);
     this.pointerLock = new PointerLockControls(camera, this.canvas);
     this.pointerLock.minPolarAngle = 0.01;
     this.pointerLock.maxPolarAngle = Math.PI - 0.01;
     this.pointerLock.addEventListener('unlock', this.handleUnlock);
     this.canvas.addEventListener('click', this.handleCanvasClick);
+    this.canvas.addEventListener('mousedown', this.mouseDown);
+    this.canvas.addEventListener('contextmenu', this.contextMenu);
+    window.addEventListener('mouseup', this.mouseUp);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -223,6 +220,9 @@ export class Controls {
     this.pointerLock.dispose();
     document.removeEventListener('mousemove', this.handleFirstMove, true);
     this.canvas.removeEventListener('click', this.handleCanvasClick);
+    this.canvas.removeEventListener('mousedown', this.mouseDown);
+    this.canvas.removeEventListener('contextmenu', this.contextMenu);
+    window.removeEventListener('mouseup', this.mouseUp);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);

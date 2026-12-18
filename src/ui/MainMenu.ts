@@ -4,6 +4,7 @@ import { checkpointName } from './PlayerText';
 import { difficulties } from './Settings';
 import { SettingsMenu, type SettingsHost } from './SettingsMenu';
 import { guide } from './ControlGuide';
+import { padLabel } from '../game/Bindings';
 
 export function saveSummary(data: GameSaveData): string {
   const place = checkpointName(data.checkpoint === 'storage' ? 'Storage Room' : 'Bedroom', data.layout === 'prison');
@@ -160,7 +161,7 @@ export class MainMenu {
   }
 
   private help(): void {
-    this.begin('help', '<h2>Cara Bermain</h2>' + guide);
+    this.begin('help', '<h2>Cara Bermain</h2>' + guide(this.host.values));
     this.button('Kembali', () => this.back());
     this.select(0);
     this.panel.scrollTop = 0;
@@ -188,17 +189,18 @@ export class MainMenu {
 
   private inputHint(pad: boolean): void {
     this.usingPad = pad;
+    const label = (i: number) => padLabel(this.host.values.buttons, i);
     if (this.page === 'settings') {
-      this.hint.textContent = pad ? 'LB / RB Kategori · ↑ ↓ Pilih · ← → Ubah · B Kembali' : '↑ ↓ Pilih · ← → Ubah · Enter Buka · Esc Kembali';
+      this.hint.textContent = pad ? label(4) + ' / ' + label(5) + ' Kategori · ↑ ↓ Pilih · ← → Ubah · ' + label(1) + ' Kembali' : '↑ ↓ Pilih · ← → Ubah · Enter Buka · Esc Kembali';
       return;
     }
     if (this.page === 'help') {
-      this.hint.innerHTML = `<kbd>↑ ↓</kbd> Gulir <kbd>${pad ? 'B' : 'Esc'}</kbd> Kembali`;
+      this.hint.innerHTML = `<kbd>↑ ↓</kbd> Gulir <kbd>${pad ? label(1) : 'Esc'}</kbd> Kembali`;
       return;
     }
     const back = this.page !== 'home';
     this.hint.innerHTML = pad
-      ? '<kbd>↑ ↓</kbd> Pilih <kbd>A</kbd> Buka' + (back ? ' <kbd>B</kbd> Kembali' : '')
+      ? '<kbd>↑ ↓</kbd> Pilih <kbd>' + label(0) + '</kbd> Buka' + (back ? ' <kbd>' + label(1) + '</kbd> Kembali' : '')
       : '<kbd>↑ ↓</kbd> Pilih <kbd>Enter</kbd> Buka' + (back ? ' <kbd>Esc</kbd> Kembali' : '');
   }
 
@@ -213,19 +215,21 @@ export class MainMenu {
       this.select(this.index + (event.shiftKey ? -1 : 1));
       return;
     }
-    const step = key === 'ArrowUp' || key === 'ArrowLeft' || event.code === 'KeyW' ? -1 :
-      key === 'ArrowDown' || key === 'ArrowRight' || event.code === 'KeyS' ? 1 : 0;
-    if (step) this.move(step);
-    else if (key === 'Escape') { if (!event.repeat) this.back(); }
+    if (key === 'Escape') { if (!event.repeat) this.back(); }
     else if (key === 'Enter' || key === ' ') { if (!event.repeat) this.buttons[this.index].click(); }
+    else if (key === 'ArrowUp' || key === 'ArrowLeft') this.move(-1);
+    else if (key === 'ArrowDown' || key === 'ArrowRight') this.move(1);
+    else if (event.code === this.host.values.keyboard.KeyW) this.move(-1);
+    else if (event.code === this.host.values.keyboard.KeyS) this.move(1);
     else return;
     event.preventDefault();
   };
 
   navigate(pad: GamepadInput): void {
     if (this.editor) {
-      if (pad.active && !this.usingPad) this.inputHint(true);
-      return this.editor.navigate(pad);
+      this.editor.navigate(pad);
+      if (pad.active && (!this.usingPad || pad.pressed(0))) this.inputHint(true);
+      return;
     }
     const step = pad.dy || pad.dx;
     if (!pad.active || (!step && !pad.pressed(0) && !pad.pressed(1))) return;

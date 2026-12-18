@@ -280,6 +280,76 @@ test('GLB • penanda kunci opsional mengikuti laci penjaga B1 sampai kunci diam
   game.updateHud();
   game.updateFloorIndicator();
   assert.deepEqual(map.hints,[]);
+test('GLB • gerakan Player pada sekat timur, teras, pagar dan tangga utama', async t => {
+  const {game,collision} = await loadMansion(t);
+  const {player,camera} = game;
+  const input = {isLocked:true};
+  player.controls = input;
+  const drive = (x,y,z,dx,dz,length) => {
+    player.resetMotion();
+    player.setView(0);
+    camera.position.set(x,y+1.65,z);
+    Object.assign(input,{rightAxis:dx,forwardAxis:-dz});
+    const speed = input.crouching ? 1.5 : input.sprinting ? 5 : 3;
+    for (let i=0;i<Math.ceil(length/(speed*.1));i++) player.update(.1);
+    const feet = camera.position.clone();
+    feet.y -= player.crouching ? 1.05 : 1.65;
+    return feet;
+  };
+  for (const mode of ['walk','sprint','crouch']) {
+    input.crouching = mode === 'crouch';
+    input.sprinting = mode === 'sprint';
+    for (const side of [-1,1]) {
+      for (const drift of [-1,0,1]) {
+        for (const floor of [1.269,4.739]) {
+          for (const [x,z] of [[5.2,.4],[5.2,5.6],[13,3],[13,4.8],[13,5.6]]) {
+            const start = x+side*.48;
+            if (x===5.2 && z===5.6 && side>0) continue; // outside the facade
+            // Furniture occupies the west side of the L2 bay.
+            if (floor>4 && x===13 && side<0 && z===5.6) continue;
+            const eye = vec(start,floor+1.65,z);
+            assert.ok(game.isSafeSavePosition(eye,.05) && collision.isModelPositionClear(eye),[x,z,side,floor].join());
+            const end = drive(start,floor,z,-side,drift,.9);
+            assert.ok((end.x-x)*side>.22 && Math.abs(end.y-floor)<.02,mode+' sekat '+end.toArray());
+          }
+        }
+        for (const outside of [false,true]) {
+          const end = drive(side*(outside?2.4:1.1),outside?0:.35,11.93,
+            side*(outside?-1:1),drift*.35,1);
+          assert.ok(outside ? side*end.x>1.92 : side*end.x<1.7,mode+' tangga '+end.toArray());
+          const rail = drive(side*3.2,outside?0:.7,outside?12:10,drift,outside?-1:1,2);
+          assert.ok(outside ? rail.z>10.9 : rail.z<10.9,mode+' pagar teras '+rail.toArray());
+        }
+        const eastWest = drive(side*50,0,0,side,drift,3);
+        const northSouth = drive(28,0,side*32,drift,side,3);
+        assert.ok(side*eastWest.x<52 && side*northSouth.z<34,mode+' batas halaman');
+      }
+      for (const name of ['L1 Study','L1 Lounge','L2 Upper study','L2 Archive']) {
+        const door = game.roomDoors.find(d => d.name === name);
+        const {x,y,z} = door.position;
+        for (const open of [false,true]) {
+          game.setRoomOpen(door,open);
+          const end = drive(x-side*.7,y,z,side,0,1.35);
+          assert.ok(open ? side*(end.x-x)>.5 : side*(end.x-x)<-.22,mode+' '+name+' '+side);
+          assert.ok(Math.abs(end.y-y)<.01);
+        }
+        game.setRoomOpen(door,false);
+      }
+      const porch = drive(side*1.35,side>0 ? .7 : 0,side>0?10:13.5,0,side,3.5);
+      assert.ok(side>0 ? porch.z>=13 && porch.y<.1 : porch.z<=10.1 && Math.abs(porch.y-.7)<.01);
+      const stairs = drive(-side*2.45,side>0?1.269:4.739,-2.85,side,0,4.8);
+      assert.ok(side*stairs.x>2 && Math.abs(stairs.y-(side>0?4.739:1.269))<.01);
+    }
+    const below = drive(1.8,1.269,-2.85,-1,0,4);
+    assert.ok(below.x>(input.crouching?-.5:.2) && Math.abs(below.y-1.269)<.01,mode+' bawah tangga');
+    if (input.crouching) {
+      assert.ok(below.x<0,'ruang merunduk tetap bisa digunakan');
+      input.crouching = false;
+      input.rightAxis = 0;
+      player.update(.1);
+      assert.ok(player.crouching,'tidak bisa berdiri menembus tangga');
+    }
+  }
 });
 
 test('GLB • sekat barat L1 dan L2 memblokir jalan pintas dan memulihkan posisi save lama', async t => {
@@ -335,6 +405,21 @@ test('GLB • bidik dan lewati tiap pintu berengsel dari kedua sisi', async t =>
     }
     game.setRoomOpen(door,false);
   }
+  const fridge = game.scene.mansionModel.getObjectByName('Kulkas');
+  const passage = game.roomDoors.find(door => door.name === 'L1 Kitchen passage');
+  const doorSweep = new THREE.Box3(), fridgeSweep = new THREE.Box3();
+  fridge.open = true;
+  for (let i=0; i<=20; i++) {
+    collision.rotateDoor(passage,passage.userData.swing*i/20);
+    fridge.updateMotion(i ? .02 : 0,false);
+    fridgeSweep.expandByObject(fridge,true);
+    doorSweep.expandByObject(passage,true);
+  }
+  const gap = doorSweep.min.x - fridgeSweep.max.x;
+  t.diagnostic('Celah bebas sapuan pintu dapur dan kulkas: '+gap.toFixed(2)+' m');
+  assert.ok(gap > .48);
+  const start = vec(-9.07,2.919,-.45);
+  assert.ok(collision.movePlayerInModel(start,vec(0,0,-2),1.65).z < -2.3);
 });
 
 test('GLB • Muat di titik patroli, tertangkap, simpan dan muat kembali', async t => {
@@ -412,8 +497,10 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
       for (const outside of [true,false]) {
         const p = vec(side*(outside?2.35:1.1),h+(outside?0:height),z);
         assert.ok(clear(p,h));
-        const end = collision.movePlayerInModel(p,vec(side*(outside?-1.3:1.3),0,0),h);
-        assert.ok(outside ? end.x*side>1.92 : end.x*side<1.7, 'sisi tangga '+p.toArray());
+        for (const drift of [-.12,0,.12]) {
+          const end = collision.movePlayerInModel(p,vec(side*(outside?-1.3:1.3),0,drift),h);
+          assert.ok(outside ? end.x*side>1.92 : end.x*side<1.7, 'sisi tangga '+p.toArray());
+        }
       }
     }
   }
@@ -426,7 +513,7 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
     const item = root.getObjectByName(name);
     assert.ok(item.position.distanceTo(root.userData.playerSpawnPosition) > 18);
   }
-  assert.equal(game.furniture.length,5);
+  assert.equal(game.furniture.length,6);
   for (const unit of game.furniture) {
     const pos = unit.localToWorld(vec(0,1.65,1.2));
     assert.ok(clear(pos,1.65),unit.label);
@@ -434,6 +521,7 @@ test('GLB • sekat timur kedua lantai, pipi tangga dan titik interaksi misi', a
     assert.ok(!unit.key.visible);
     assert.ok(Math.abs(unit.position.z)<6);
     if (unit.key.name === 'Basement Key') assert.ok(unit.position.y < 0 && unit.position.x > 16);
+    else if (unit.key.name === 'Stun Device') assert.deepEqual(unit.position.toArray(),[2,-4.5,4.78]);
     else assert.ok(unit.position.y>1);
   }
   for (const spot of root.children.filter(x=>x.userData.isHidingSpot)) {
@@ -554,10 +642,9 @@ test('GLB • meja penjaga B1 sebelum dan sesudah Muat serta respawn dengan Chil
     assert.ok(desk.key.visible);
     assert.ok(game.saveStore.save(game.createSaveData()));
     game.loadGame(true);
-    assert.ok(!desk.open && !desk.key.visible);
+    assert.ok(desk.open && desk.key.visible);
     child.restartPatrol(eye);
     assert.ok(child.root.visible);
-    interact(desk);
     for (let i=0;i<5;i++) {
       assert.equal(child.update(.1,eye,false,false,false).caught,false);
       desk.updateMotion(.1,false);
@@ -587,4 +674,149 @@ test('Pengaman • petunjuk per tahap dan prioritas barang jatuh', () => {
   assert.match(objectiveText(state),/ruang santai.*2\/3/);
   assert.equal(objectiveText({...state,master:false,droppedKey:'Ambil kembali'}),'Ambil kembali');
   assert.match(objectiveText({...state,relay:3}),/gerbang/);
+});
+
+test('GLB • masuk lemari terlihat, tidak terlihat, dan keluar saat diawasi', async t => {
+  const { game, root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  game.enemies.push(guard);
+  game.renderer.instance.domElement.style = {};
+  const spot = root.getObjectByName('Hallway Cabinet');
+  const exit = spot.userData.hideExitPosition;
+  const tick = () => guard.update(.05, game.camera.position, false, false, !!game.hiddenSpot);
+  function enter(seen) {
+    game.hiddenSpot = undefined;
+    guard.deactivate();
+    guard.activate();
+    guard.root.position.set(3.48, 1.27, 2.2);
+    guard.root.rotation.y = 0;
+    game.camera.position.copy(exit).setZ(3.1);
+    assert.ok(tick().alerted);
+    if (!seen) guard.root.rotation.y = Math.PI;
+    game.camera.position.copy(exit);
+    game.hiddenSpot = spot;
+    game.beginHideMotion(spot.userData.hidePosition, 0, 0, true);
+    game.advanceHideMotion(.12);
+    assert.equal(guard.currentState, 'CHASE');
+    game.advanceHideMotion(.2);
+  }
+  enter(false);
+  for (let i = 0; i < 84; i++) {
+    tick();
+    assert.equal(guard.watch, undefined);
+    assert.equal(guard.lastKnownPosition.z, 3.1);
+    assert.ok(guard.root.position.z <= 3.11);
+  }
+  assert.equal(guard.currentState, 'SEARCH');
+  for (const leave of [false, true]) {
+    enter(true);
+    assert.equal(guard.currentState, 'INVESTIGATE');
+    for (let i = 0; i < 40 && guard.currentState !== 'SEARCH'; i++) tick();
+    assert.equal(guard.currentState, 'SEARCH');
+    const at = guard.root.position.clone(), yaw = guard.root.rotation.y;
+    assert.ok(at.distanceTo(exit.clone().setY(exit.y - 1.65)) < .32);
+    assert.ok(guard.withinVisionCone(spot.position));
+    const poses = [];
+    for (let i = 0; i < 49; i++) {
+      assert.equal(tick().caught, false);
+      assert.ok(guard.root.position.equals(at));
+      assert.equal(guard.root.rotation.y, yaw);
+      if (i === 13 || i === 43) poses.push(guard.head.quaternion.clone());
+    }
+    assert.ok(poses[0].angleTo(poses[1]) > .8);
+    if (leave) {
+      game.beginHideMotion(exit, 0, 0, false);
+      game.advanceHideMotion(.32);
+      assert.ok(tick().alerted);
+      assert.equal(guard.currentState, 'CHASE');
+    } else {
+      for (let i = 0; i < 100 && guard.currentState !== 'PATROL'; i++) tick();
+      assert.equal(guard.currentState, 'PATROL');
+    }
+  }
+});
+
+test('GLB • Husband memeriksa pintu terbuka sekali, mengejar MC dan tetap mendengar pintu', async t => {
+  const { root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  guard.activate();
+  const door = root.getObjectByName('L2 Upper study');
+  const tick = () => guard.update(.05, vec(0,-2.85,20), false, false, true);
+  const faceDoor = () => {
+    guard.root.position.set(4.1,4.74,1.47);
+    guard.root.rotation.y = Math.PI / 2;
+  };
+  faceDoor();
+  assert.ok(collision.rotateDoor(door, door.userData.swing));
+  door.userData.isOpen = true;
+  tick();
+  assert.equal(guard.currentState, 'INVESTIGATE');
+  let inside = false;
+  for (let i = 0; i < 300 && guard.currentState !== 'PATROL'; i++) {
+    tick();
+    const p = guard.root.position;
+    inside ||= p.x > 6.5;
+    assert.ok(collision.isModelPositionClear(p.clone().setY(p.y + 1.89),1.89,.24));
+  }
+  assert.ok(inside);
+  assert.equal(guard.currentState, 'PATROL');
+  for (let i = 0; i < 12; i++) {
+    faceDoor();
+    tick();
+    assert.equal(guard.currentState, 'PATROL');
+  }
+  collision.rotateDoor(door, 0);
+  door.userData.isOpen = false;
+  tick();
+  collision.rotateDoor(door, door.userData.swing);
+  door.userData.isOpen = true;
+  for (let i = 0; i < 7 && guard.currentState === 'PATROL'; i++) { faceDoor(); tick(); }
+  assert.equal(guard.currentState, 'INVESTIGATE');
+  const eye = vec(7.6,6.39,1.47);
+  assert.ok(guard.update(.05, eye, false, false, false).alerted);
+  assert.equal(guard.currentState, 'CHASE');
+  assert.equal(guard.hearDoor(door.position), false);
+  let caught = false;
+  for (let i = 0; i < 40; i++) caught ||= guard.update(.05, eye, false, false, false).caught;
+  assert.ok(caught);
+  guard.resetNear(eye);
+  assert.ok(guard.hearDoor(door.position));
+  assert.ok(guard.lastKnownPosition.equals(door.position));
+});
+
+test('GLB • jalur di sudut kamar tamu dan patroli panjang dengan pintu terbuka', async t => {
+  const { root, collision, loads } = await loadMansion(t);
+  const { GhostAI } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const guard = new GhostAI(root, undefined, 'husband', collision);
+  await Promise.all(loads);
+  for (const door of root.userData.modelDoors) {
+    if (!door.userData.roomDoor || door.position.y < 0) continue;
+    assert.ok(collision.rotateDoor(door, door.userData.swing), door.name);
+    door.userData.isOpen = true;
+  }
+  // At this corner the adjacent grid node is clear but the edge clips furniture.
+  const start = vec(14.4788048,1.269,-3.301748);
+  const target = vec(11.5,1.269,-4.04);
+  for (let i=0;i<80;i++) guard.navigation.advance(start,target,.1,.05);
+  assert.ok(start.distanceTo(target)<.1);
+  guard.deactivate();
+  guard.activate();
+  const wings = new Set();
+  const eye = vec(0,-2.85,20);
+  let still = 0, yard = false;
+  for (let frame=0; frame<6000; frame++) {
+    const p = guard.root.position, before = p.clone();
+    guard.update(.1, eye, false, false, true);
+    still = p.equals(before) ? still+1 : 0;
+    assert.ok(still < 90, 'macet di ' + p.toArray());
+    assert.ok(collision.isModelPositionClear(p.clone().setY(p.y+1.89),1.89,.24));
+    if (Math.abs(p.x)>13) wings.add(Math.sign(p.x) * (p.y>3 ? 2 : 1));
+    yard ||= p.z > 24;
+  }
+  assert.ok(yard);
+  assert.deepEqual(wings, new Set([-2,-1,1,2]));
 });
