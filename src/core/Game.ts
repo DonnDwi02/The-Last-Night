@@ -54,6 +54,24 @@ function dropHeight(name: string): number {
   return name === 'Master Key' ? 0.018 : name === 'Fuse' ? 0.059 : 0.082;
 }
 
+function showStartupRetry(preview: HTMLDivElement, heading: string, explanation: string): void {
+  preview.classList.add('mansion-preview-error');
+  preview.setAttribute('role', 'alert');
+  const panel = document.createElement('section');
+  panel.className = 'startup-error-panel';
+  const title = document.createElement('h1');
+  title.textContent = heading;
+  const detail = document.createElement('p');
+  detail.textContent = explanation;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.textContent = 'Coba Lagi';
+  retry.addEventListener('click', () => window.location.reload());
+  panel.append(title, detail, retry);
+  preview.replaceChildren(panel);
+  retry.focus();
+}
+
 // Both archive entrances require this key from outside.
 function locksKeyInsideArchive(name: string, point: Vector3Save): boolean {
   return name === 'Master Key' && point.x > 13 && point.y > 4.5 && point.z > -1;
@@ -172,7 +190,7 @@ export class Game {
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
-    preview.textContent = 'The Last Night • Memasuki rumah…';
+    preview.textContent = 'Memuat mansion…';
     container.append(preview);
     this.scene = new Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -226,13 +244,16 @@ export class Game {
         }
       },
     );
-    void this.scene.modelReady.then((loaded) => {
+    void this.scene.modelReady.then(async (loaded) => {
       if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
-        preview.textContent = 'Rumah gagal dimuat. Muat ulang halaman untuk mencoba lagi.';
+        showStartupRetry(preview, 'File mansion gagal dimuat', 'Periksa koneksi atau file permainan, lalu coba muat ulang. Data simpanan tidak dihapus.');
         return;
       }
-      preview.remove();
+      preview.textContent = 'Menyiapkan permainan…';
+      // Let the browser paint this real phase before synchronous gameplay setup.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      if (!this.running) return;
       const walkableSurfaces = this.scene.mansionModel.userData.walkableSurfaces as
         | THREE.Mesh[]
         | undefined;
@@ -293,6 +314,7 @@ export class Game {
       this.updateFloorIndicator();
       this.updateHud();
       this.openMainMenu();
+      preview.remove();
     });
   }
 

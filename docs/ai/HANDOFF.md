@@ -1,12 +1,18 @@
 # AI Project Handoff
 
-<<<<<<< Updated upstream
+## Stabilitas startup dan status loading · 18 Desember 2026
+
+- Startup renderer sekarang menangkap kegagalan `THREE.WebGLRenderer` sebagai `WebGLInitializationError`; halaman menampilkan pesan khusus WebGL dan tombol **Coba Lagi**. Error persiapan lainnya memiliki pesan umum. Tombol hanya me-reload halaman dan tidak menghapus/menulis save.
+- Loading mulai dengan **Memuat mansion…**. Setelah `Scene.modelReady` sukses, status menjadi **Menyiapkan permainan…**; dua animation frame memberi browser kesempatan merender tahap ini sebelum setup gameplay. Overlay baru dilepas setelah `openMainMenu()` membuat dialog menu. Jika mansion gagal dibaca/dimuat, overlay menampilkan penyebab file mansion dan **Coba Lagi**.
+- Berubah: `src/core/Renderer.ts`, `src/core/Game.ts`, `src/main.ts`, `src/style.css`, dan handoff ini. Keputusan: tidak memakai progres/persentase sintetis; load model hanya dianggap selesai dari Promise loader, setup selesai setelah menu dibuka.
+- Verifikasi: `npm test` lulus 23/23; `npm run build` lulus (Vite advisory JS 808,42 kB >500 kB). Browser lokal normal mencapai dialog Menu Utama tanpa overlay. Simulasi WebGL unavailable menampilkan pesan khusus, Coba Lagi memuat ulang, sentinel save localStorage tetap ada. Request GLB mansion yang diblokir menampilkan pesan file mansion dan retry, sentinel save tetap ada. Delay 3 detik pada GLB menunjukkan tahap Memuat mansion, kemudian observer menangkap Menyiapkan permainan; menu sudah siap dan overlay terhapus. Marker merge di handoff dibersihkan; belum ada marker konflik aktif yang tersisa.
+- Berikutnya: uji silang pada perangkat/browser nyata tanpa WebGL dan koneksi jaringan lambat yang sesungguhnya; simulasi browser lokal di atas memvalidasi jalur UI, bukan variasi driver/performa perangkat.
+
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
 ## Audit hambatan permainan · 18 Desember 2026
 
 Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
-=======
 ## Reaksi vokal ketika melihat MC
 
 - Ganti kedua MP3 Spotted instrumental dengan olahan rekaman vokal Female Scream Horror (NeoPhyTe, domain publik, SoundBible #1627). Child pendek dengan aksen patah, Husband diturunkan nadanya dan disaring. File Catch dan kode tidak diubah. Format MP3 dan tes GameplayPause lulus; uji dengar di game masih pending.
@@ -52,9 +58,6 @@ Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan
 - Menambahkan dua MP3 tanpa mengubah kode di folder audio yang sudah ada: `public/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3` memakai **062740_Creepy Ghost Scream** dari freesound_community/Pixabay (7 detik, Pixabay Content License), dan `public/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3` memakai **Monster Growl** dari DRAGON-STUDIO/Pixabay (2 detik, Pixabay Content License; penggunaan komersial/pribadi dinyatakan bebas oleh kreator).
 - [Ambience.ts](../../src/systems/Ambience.ts) kini memiliki `enemyCaught(modelKind)` untuk memilih file sesuai enemy. [Game.ts](../../src/core/Game.ts) memanggilnya saat animasi tangkapan dimulai; [GhostAI.ts](../../src/systems/GhostAI.ts) tidak diubah. Tes [GameplayPause.test.mjs](../../tests/GameplayPause.test.mjs) memeriksa kedua path dan lifecycle efek.
 - Verifikasi: unduhan dikenali sebagai MPEG Layer III/MP3; diagnostics tiga file tidak menemukan error; `node --test tests/GameplayPause.test.mjs` lulus; `npm test` lulus 23/23; `npm run build` lulus dengan advisory ukuran bundle yang sudah ada; dan `git diff --check` lulus. Browser/audio speaker fisik belum diuji. Lisensi sumber dicatat dari halaman Pixabay; atribusi distribusi tetap disarankan.
-
-Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
->>>>>>> Stashed changes
 
 ## Penangkapan dan pencarian kunci · 17 Desember 2026
 
