@@ -50,9 +50,16 @@ test('GLB · validasi posisi save v1, normalisasi sekring dan marker setelah Mua
   restore(save);
   for (const name of ['Master Key','Fuse']) {
     const prop = root.getObjectByName(name);
-    assert.ok(prop.visible && prop.position.equals(prop.userData.home));
+    assert.ok(prop.position.equals(prop.userData.home));
+    assert.equal(prop.visible, name === 'Fuse', 'Kunci Utama kembali tersembunyi di dalam nakas');
     assert.equal(droppedItemArea(root,name),undefined);
   }
+  const drawer = root.getObjectByName('Laci Nakas');
+  assert.equal(drawer.open,false);
+  drawer.open = true;
+  drawer.updateMotion(.5,false);
+  assert.equal(drawer.key.visible,true);
+  assert.equal(droppedItemArea(root,'Master Key'),undefined);
   save.keys.push('Ivory Key','Copper Key');
   save.player.position = {x:-14,y:6.39,z:-4.02};
   save.droppedItems = {'Master Key':{x:0,y:1.287,z:4.85},Fuse:{x:0,y:1.328,z:4}};

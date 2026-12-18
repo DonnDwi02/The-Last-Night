@@ -1,19 +1,23 @@
 GAME DESIGN DOCUMENT
 THE LAST NIGHT
 
-## Revisi gameplay aktif · 15 Desember 2026
+## Revisi gameplay aktif · 18 Desember 2026
 
-Untuk mansion GLB saat ini, revisi ini menggantikan lokasi dan rute prototipe v5 di bawah. Spawn di B1 bersama senter dan tiga petunjuk kode 8714. Child menjaga koridor setelah sel terbuka. Stun Device ada di sel barat dan Basement Key di sel timur relatif terhadap spawn. Kunci membuka pintu sebelum tangga halaman.
+Untuk mansion GLB saat ini, revisi ini menggantikan lokasi dan rute prototipe v5 di bawah. Pemain mulai di Sel B1 bersama senter dan tiga petunjuk kode 8714. Child menjaga koridor setelah sel terbuka. Alat kejut dan loker persembunyian ada di gudang selatan di tengah lorong. Kunci Basement ada di laci meja penjaga dengan buku tugas, di ruangan utara ujung timur. Kunci membuka gerbang sebelum tangga halaman.
+
+Hadap bagian depan perabot, buka dengan E atau A, lalu bidik kunci setelah laci atau pintu terbuka penuh. Menutup perabot langsung menyembunyikan kunci yang belum diambil. Muat menutup perabot dan mempertahankan kepemilikan serta posisi Kunci Utama yang sengaja dijatuhkan.
 
 Gantungan kunci menyimpan keempat kunci akses di luar empat slot barang. Kunci tetap dimiliki setelah digunakan, tertangkap dan Load. Tangga L1–L2 terbuka. Husband berpatroli melewati kedua lantai dan halaman.
 
 | Kunci | Lokasi L1 | Tujuan L2 | Isi |
 |---|---|---|---|
-| Ivory | Dining | Primary bedroom | Master Key |
-| Copper | Kitchen | Bathroom | Petunjuk panel |
-| Cobalt | Study | Bedroom 3 | Petunjuk arsip |
+| Ivory | Lemari ruang makan | Primary bedroom | Kunci Utama di laci nakas |
+| Copper | Kulkas dapur | Bathroom | Petunjuk panel |
+| Cobalt | Laci meja ruang kerja | Bedroom 3 | Catatan Arsip dan urutan kontak |
 
-Kamar petunjuk bersifat opsional. Master Key membuka kedua akses arsip dan diperlukan di gerbang. Ambil Fuse di peti arsip, pasang di panel L1, lalu gunakan gerbang halaman untuk Escape. Checkpoint ada di sel dan landing L2.
+Kamar mandi dan Kunci Tembaga bersifat opsional. Kunci Utama membuka kedua akses arsip dan diperlukan di gerbang. Ambil sekring di peti arsip dan pasang di panel L1. Baca Catatan Arsip di Kamar 3, lalu tekan kontak II → III → I di ruang santai L1. Pengaman mekanis bisa dibuka sebelum atau sesudah memasang sekring. Kesalahan hanya mengulang urutan kontak. Gerbang halaman memerlukan listrik, Kunci Utama dan pengaman terbuka. Checkpoint ada di Sel B1 dan Bordes Lantai 2.
+
+Lihat [audit eksplorasi](ai/EXPLORATION_AUDIT.md) untuk lokasi perabot, kompatibilitas save lama dan cakupan pengujian.
 
 ## Dokumen awal
 

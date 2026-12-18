@@ -33,6 +33,14 @@ test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu beriku
   const close = [...audio.effects.keys()].at(-1);
   assert.match(close.src, /MenutupPintu/);
   assert.equal(close.volume, 0);
+  audio.enemyCaught('child');
+  const childCaught = [...audio.effects.keys()].at(-1);
+  assert.match(childCaught.src, /ChildSlendrina_Catch_SoundEffect/);
+  audio.enemyCaught('husband');
+  const husbandCaught = [...audio.effects.keys()].at(-1);
+  assert.match(husbandCaught.src, /SlendrinasHusband_Catch_SoundEffect/);
+  childCaught.dispatchEvent(new Event('ended'));
+  husbandCaught.dispatchEvent(new Event('ended'));
   open.dispatchEvent(new Event('ended'));
   audio.setVolume(100);
   assert.equal(audio.effects.size, 1);
@@ -508,13 +516,30 @@ test('Lepas kursor menjeda permainan, sedangkan Esc pada panel hanya menutup pan
   press('Escape');
   assert.equal(game.keypad.isOpen, false);
   assert.equal(game.padMenu.open, false);
-  game.controls.pointerLock.lock();
+  assert.ok(game.controls.isLocked, 'kontrol langsung kembali setelah Esc dari keypad');
+  game.keypad.open();
+  game.keypad.closeButton.click();
+  assert.ok(game.controls.pointerLock.isLocked, 'tombol tutup memulihkan mouse');
   document.exitPointerLock();
   assert.equal(game.padMenu.open, true);
   game.padMenu.oncancel(new Event('cancel', { cancelable: true }));
   assert.equal(game.padMenu.open, false);
   press('Escape');
   assert.equal(game.padMenu.open, true);
+});
+
+test('Beralih dari mouse ke kontroler dan menutup keypad dengan B', t => {
+  const game = menuSession(t);
+  game.controls.pointerLock.lock();
+  game.keypad.open();
+  game.pad.poll = () => { game.pad.active = true; };
+  game.pad.pressed = button => button === 1;
+  game.updateController();
+  assert.equal(game.keypad.isOpen,false);
+  assert.equal(game.controls.pointerLock.isLocked,false);
+  game.pad.pressed = () => false;
+  game.updateController();
+  assert.ok(game.controls.isLocked);
 });
 
 test('Crosshair mengikuti target dan tersembunyi selama inventaris, konfirmasi Muat dan keypad', t => {

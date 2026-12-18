@@ -186,10 +186,14 @@ test('Game Over hanya sekali, simulasi berhenti dan Batal menjaga save', t => {
   game.events.subscribe(e => events.push(e.type));
   game.lives = 1;
   game.controls.pointerLock.lock();
-  const enemy = { root: { visible: false }, proximity: () => 0, update: t.mock.fn(() => ({ caught: true })) };
+  const enemy = { root: new THREE.Group(), proximity: () => 0, update: t.mock.fn(() => ({ caught: true })) };
   game.enemies.push(enemy, enemy);
   game.stunCooldown = 5;
+  game.renderer.instance.domElement.style = {};
   game.renderFrame(1000);
+  document.exitPointerLock();
+  for (let i=1; i<=10; i++) game.renderFrame(1000+i*100);
+  assert.equal(game.padMenu.open, false, 'Game Over lebih utama daripada jeda tertunda');
   game.handlePlayerCaught();
   game.showGameOver();
   const motion = { time: 0.1 };
@@ -228,4 +232,25 @@ test('Save v1 lama tetap terbaca, kombinasi rusak ditolak sebelum menimpa slot',
     assert.equal(game.saveStore.save({ ...data, ...invalid }), false);
   }
   assert.equal(window.localStorage.getItem('the-last-night.save'), raw);
+});
+
+test('Capture turns the POV before charging exactly one life and restores zoom', t => {
+  const game = menuSession(t);
+  const lives = game.lives;
+  const root = new THREE.Group();
+  root.position.copy(game.camera.position);
+  root.position.z += 1;
+  root.position.y -= 1.65;
+  game.camera.rotation.set(0,0,0);
+  game.renderer.instance.domElement.style = {};
+  game.beginCapture({root, modelKind:'child'});
+  game.animateCapture(.55);
+  const direction = new THREE.Vector3(0,-1.03,1).normalize();
+  assert.ok(game.camera.getWorldDirection(new THREE.Vector3()).dot(direction) > .999);
+  assert.ok(game.camera.zoom > 1);
+  assert.equal(game.lives, lives);
+  game.animateCapture(.45);
+  assert.equal(game.lives, lives - 1);
+  assert.equal(game.camera.zoom, 1);
+  assert.equal(game.capture, undefined);
 });
