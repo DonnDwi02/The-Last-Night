@@ -61,8 +61,10 @@ export class Scene {
     this.atmosphere?.disturbLight();
   }
 
-  updateEffects(deltaTime: number, eye: THREE.Vector3): void {
-    this.atmosphere?.update(deltaTime, eye);
+  get warningActive(): boolean { return this.atmosphere?.warningActive ?? false; }
+
+  updateEffects(deltaTime: number, eye: THREE.Vector3, reducedMotion = false): void {
+    this.atmosphere?.update(deltaTime, eye, reducedMotion);
     if (this.porchLantern && this.porchFlameMaterials.length) {
       this.nextPorchFlicker -= deltaTime;
       if (this.nextPorchFlicker <= 0) {
