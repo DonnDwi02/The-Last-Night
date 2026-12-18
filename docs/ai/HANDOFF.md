@@ -1,8 +1,10 @@
 # AI Project Handoff
 
-<<<<<<< Updated upstream
-<<<<<<< Updated upstream
-=======
+## Integrasi startup ke main · 18 Desember 2026
+
+- PR #57 masuk ke Develop lalu dibatalkan #59. Branch fix/startup-loading-main berbasis origin/main b427cd3 mengambil hanya perubahan startup 0d92de7 di src/core/Game.ts, src/core/Renderer.ts, src/main.ts dan src/style.css (tahap loading, pesan WebGL/aset, retry). Tidak mengambil penghapusan aset/tes di ujung branch lama. Marker konflik lama di dokumen ini dibersihkan tanpa membuang catatan.
+- npm run build lulus (peringatan ukuran JS 808,62 kB); npm test 145/145 lulus. Browser belum diuji ulang. Status root DEVELOPMENT_STATUS.md tidak diketahui; acuan docs/ai/DEVELOPMENT_STATUS.md. Berikutnya: PR ke main dan verifikasi retry di browser.
+
 ## Audit collision GLB · 18 Desember 2026
 
 - Branch lokal `mekanik/game` pada `bd2b2a2`. Dokumen status di root tidak tersedia, acuan `docs/ai/DEVELOPMENT_STATUS.md`. Catatan deployment di bawah adalah riwayat audit sebelumnya.
@@ -10,7 +12,6 @@
 - `tests/MechanicsExploration.test.mjs` memakai Player dan geometri GLB dengan langkah 100 ms. Uji jalan, lari, merunduk, gerak serong, kedua sisi sekat timur dan teras, empat pintu sasaran tertutup dan terbuka, lantai serta batas halaman. Sekat dan sisi teras yang ada sudah menahan pemain pada sampel. Tidak ditambah penghalang di pintu atau tangga. Pemindaian tambahan batas halaman setiap 0,5 m mencatat 1.352 posisi awal bebas dalam dua tinggi kapsul tanpa tembus saat gerbang tertutup.
 - Build berhasil dengan peringatan JS 806,28 kB. Seluruh 145 tes lulus termasuk perjalanan B1 hingga gerbang. Belum diuji langsung di browser. Berikutnya cek tampilan sambungan bawah tangga dan coba ulang sudut yang dilaporkan di perangkat pemain. Perubahan masih lokal.
 
->>>>>>> Stashed changes
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 
 ## Audit produksi Vercel · 18 Desember 2026
@@ -28,7 +29,6 @@ Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
 ## Audit hambatan permainan · 18 Desember 2026
 
 Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan sekat barat L1/L2 lulus build dan 144 tes. [Handoff mekanik](HANDOFF_MECHANICS.md) memuat daftar perubahan dan [laporan audit](GAMEPLAY_BLOCKER_AUDIT.md) memuat reproduksi serta batas pengujian. Berikutnya uji pemulihan kursor di browser dan rute lengkap dengan kedua hantu aktif.
-=======
 ## Reaksi vokal ketika melihat MC
 
 - Ganti kedua MP3 Spotted instrumental dengan olahan rekaman vokal Female Scream Horror (NeoPhyTe, domain publik, SoundBible #1627). Child pendek dengan aksen patah, Husband diturunkan nadanya dan disaring. File Catch dan kode tidak diubah. Format MP3 dan tes GameplayPause lulus; uji dengar di game masih pending.
@@ -76,7 +76,6 @@ Perbaikan kontrol keypad, jeda setelah penangkapan, posisi patroli saat Muat dan
 - Verifikasi: unduhan dikenali sebagai MPEG Layer III/MP3; diagnostics tiga file tidak menemukan error; `node --test tests/GameplayPause.test.mjs` lulus; `npm test` lulus 23/23; `npm run build` lulus dengan advisory ukuran bundle yang sudah ada; dan `git diff --check` lulus. Browser/audio speaker fisik belum diuji. Lisensi sumber dicatat dari halaman Pixabay; atribusi distribusi tetap disarankan.
 
 Last reviewed: 2026-12-17 · [Tahap A1](#tahap-a1)
->>>>>>> Stashed changes
 
 ## Penangkapan dan pencarian kunci · 17 Desember 2026
 
