@@ -212,7 +212,7 @@ export class GhostAI {
     // SkinnedMesh updates its inverse bind matrix here, before the next render.
     this.root.updateMatrixWorld(true);
     this.root.traverse(node => {
-      if (node instanceof THREE.SkinnedMesh) node.boundingSphere = null;
+      if (node instanceof THREE.SkinnedMesh) node.computeBoundingSphere();
     });
     this.raycaster.set(ray.origin, ray.direction);
     this.raycaster.far = 3.5;
