@@ -33,6 +33,78 @@ async function loadMansion(t) {
   return {game,root,collision,loads};
 }
 
+test('GLB • gerakan Player pada sekat timur, teras, pagar dan tangga utama', async t => {
+  const {game,collision} = await loadMansion(t);
+  const {player,camera} = game;
+  const input = {isLocked:true};
+  player.controls = input;
+  const drive = (x,y,z,dx,dz,length) => {
+    player.resetMotion();
+    player.setView(0);
+    camera.position.set(x,y+1.65,z);
+    Object.assign(input,{rightAxis:dx,forwardAxis:-dz});
+    const speed = input.crouching ? 1.5 : input.sprinting ? 5 : 3;
+    for (let i=0;i<Math.ceil(length/(speed*.1));i++) player.update(.1);
+    const feet = camera.position.clone();
+    feet.y -= player.crouching ? 1.05 : 1.65;
+    return feet;
+  };
+  for (const mode of ['walk','sprint','crouch']) {
+    input.crouching = mode === 'crouch';
+    input.sprinting = mode === 'sprint';
+    for (const side of [-1,1]) {
+      for (const drift of [-1,0,1]) {
+        for (const floor of [1.269,4.739]) {
+          for (const [x,z] of [[5.2,.4],[5.2,5.6],[13,3],[13,4.8],[13,5.6]]) {
+            const start = x+side*.48;
+            if (x===5.2 && z===5.6 && side>0) continue; // outside the facade
+            // Furniture occupies the west side of the L2 bay.
+            if (floor>4 && x===13 && side<0 && z===5.6) continue;
+            const eye = vec(start,floor+1.65,z);
+            assert.ok(game.isSafeSavePosition(eye,.05) && collision.isModelPositionClear(eye),[x,z,side,floor].join());
+            const end = drive(start,floor,z,-side,drift,.9);
+            assert.ok((end.x-x)*side>.22 && Math.abs(end.y-floor)<.02,mode+' sekat '+end.toArray());
+          }
+        }
+        for (const outside of [false,true]) {
+          const end = drive(side*(outside?2.4:1.1),outside?0:.35,11.93,
+            side*(outside?-1:1),drift*.35,1);
+          assert.ok(outside ? side*end.x>1.92 : side*end.x<1.7,mode+' tangga '+end.toArray());
+          const rail = drive(side*3.2,outside?0:.7,outside?12:10,drift,outside?-1:1,2);
+          assert.ok(outside ? rail.z>10.9 : rail.z<10.9,mode+' pagar teras '+rail.toArray());
+        }
+        const eastWest = drive(side*50,0,0,side,drift,3);
+        const northSouth = drive(28,0,side*32,drift,side,3);
+        assert.ok(side*eastWest.x<52 && side*northSouth.z<34,mode+' batas halaman');
+      }
+      for (const name of ['L1 Study','L1 Lounge','L2 Upper study','L2 Archive']) {
+        const door = game.roomDoors.find(d => d.name === name);
+        const {x,y,z} = door.position;
+        for (const open of [false,true]) {
+          game.setRoomOpen(door,open);
+          const end = drive(x-side*.7,y,z,side,0,1.35);
+          assert.ok(open ? side*(end.x-x)>.5 : side*(end.x-x)<-.22,mode+' '+name+' '+side);
+          assert.ok(Math.abs(end.y-y)<.01);
+        }
+        game.setRoomOpen(door,false);
+      }
+      const porch = drive(side*1.35,side>0 ? .7 : 0,side>0?10:13.5,0,side,3.5);
+      assert.ok(side>0 ? porch.z>=13 && porch.y<.1 : porch.z<=10.1 && Math.abs(porch.y-.7)<.01);
+      const stairs = drive(-side*2.45,side>0?1.269:4.739,-2.85,side,0,4.8);
+      assert.ok(side*stairs.x>2 && Math.abs(stairs.y-(side>0?4.739:1.269))<.01);
+    }
+    const below = drive(1.8,1.269,-2.85,-1,0,4);
+    assert.ok(below.x>(input.crouching?-.5:.2) && Math.abs(below.y-1.269)<.01,mode+' bawah tangga');
+    if (input.crouching) {
+      assert.ok(below.x<0,'ruang merunduk tetap bisa digunakan');
+      input.crouching = false;
+      input.rightAxis = 0;
+      player.update(.1);
+      assert.ok(player.crouching,'tidak bisa berdiri menembus tangga');
+    }
+  }
+});
+
 test('GLB • sekat barat L1 dan L2 memblokir jalan pintas dan memulihkan posisi save lama', async t => {
   const {game,collision} = await loadMansion(t);
   const save = game.createSaveData();

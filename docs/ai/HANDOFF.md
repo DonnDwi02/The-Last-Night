@@ -1,7 +1,29 @@
 # AI Project Handoff
 
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
+=======
+## Audit collision GLB · 18 Desember 2026
+
+- Branch lokal `mekanik/game` pada `bd2b2a2`. Dokumen status di root tidak tersedia, acuan `docs/ai/DEVELOPMENT_STATUS.md`. Catatan deployment di bawah adalah riwayat audit sebelumnya.
+- Di L1 dari X 1,8 Z −2,85 pada lantai Y 1,269, bergerak ke barat di bawah tangga menembus anak tangga hingga X −2,2 saat berlari. `src/world/MansionModelLoader.ts` menambahkan panel kayu miring solid di bawah lintasan. Jalur naik-turun dan ruang yang cukup untuk merunduk tetap dapat digunakan.
+- `tests/MechanicsExploration.test.mjs` memakai Player dan geometri GLB dengan langkah 100 ms. Uji jalan, lari, merunduk, gerak serong, kedua sisi sekat timur dan teras, empat pintu sasaran tertutup dan terbuka, lantai serta batas halaman. Sekat dan sisi teras yang ada sudah menahan pemain pada sampel. Tidak ditambah penghalang di pintu atau tangga. Pemindaian tambahan batas halaman setiap 0,5 m mencatat 1.352 posisi awal bebas dalam dua tinggi kapsul tanpa tembus saat gerbang tertutup.
+- Build berhasil dengan peringatan JS 806,28 kB. Seluruh 145 tes lulus termasuk perjalanan B1 hingga gerbang. Belum diuji langsung di browser. Berikutnya cek tampilan sambungan bawah tangga dan coba ulang sudut yang dilaporkan di perangkat pemain. Perubahan masih lokal.
+
+>>>>>>> Stashed changes
 Last reviewed: 2026-12-18 · [Tahap A1](#tahap-a1)
+
+## Audit produksi Vercel · 18 Desember 2026
+
+- Log yang diberikan pemilik menyebut branch `main`, `npm run build`, Vite 7.3.8, 51 modul, `dist/assets/index-CnHu-NiX.js` dan deployment sukses. Ini menunjukkan bundel lama sudah dihasilkan pada tahap build. Reproduksi lokal #52 menghasilkan 51 modul tanpa `src/world/Exploration.ts`, sementara #53 dan #54 menghasilkan 52 modul termasuk berkas tersebut. Peringatan npm dan ukuran bundel tidak menggagalkan build ini. Tidak ada run GitHub Actions bertipe push pada tiga SHA tersebut.
+
+- Pemeriksaan ulang pukul 09.12 WIB menunjukkan `/`, URL dengan parameter unik dan `/index.html` mengembalikan HTML yang sama. Bahkan `/index.html` dengan `X-Vercel-Cache: MISS` menunjuk ke JS #52. Kedua JS #53 dan #54 mengembalikan 404. Pembuatan ulang ketiga bundel mengonfirmasi kecocokan SHA-256 #52 saja. Branch remote `main` dan `mekanik/game` sama-sama memuat perubahan terbaru. Konfigurasi Vite, dependensi, HTML sumber dan aset publik tidak berubah dari #52 ke #54.
+- Konektor GitHub mengonfirmasi SHA kedua branch dan tidak melaporkan status commit terbaru. API publik GitHub untuk riwayat deployment terkena batas permintaan pada pemeriksaan ulang. Perlu melihat Source dan Build Logs produksi berlabel Current serta status deployment `be01079` di Vercel sebelum menentukan apakah ada pemicu yang gagal, sumber lama, atau deployment yang belum dipromosikan.
+
+- GitHub `DonnDwi02/The-Last-Night` dan checkout lokal berada di `main` pada `be01079` (PR #54). Pohon Git identik dengan `mekanik/game` pada `bd2b2a2`. Tidak ada workflow, deployment atau environment yang dilaporkan oleh API publik GitHub saat audit. Tidak ada status commit untuk #52–#54.
+- Pada 08.47 WIB, [domain produksi](https://the-last-night-liart.vercel.app/) mengembalikan HTTP 200 dan memuat `index-CnHu-NiX.js` (800.197 byte). SHA-256 `3ef3d8fec6108a49e38c6b0716ba8daebe204b0f9c7f0224cca6890ef7de6113` identik dengan hasil build `2d0658c` (#52). Permintaan dengan parameter baru juga merujuk berkas lama. Hasil build #53 adalah `index-CTWnyncC.js` dan #54 adalah `index-80FvlHvv.js` (HTTP 404 di produksi). Kecocokan artefak tidak membuktikan SHA atau branch yang tercatat di Vercel.
+- Dari root repo, `npm.cmd run build` menghasilkan `dist/` dengan JS #54 berukuran 806.079 byte, SHA-256 `9b77673fcc31a937953a6fe918ef36c97d9a86459f9badfd42660c26d76a5599`. Build lulus dengan peringatan ukuran bundel. `npm.cmd test` lulus 144/144. Hanya dokumen ini yang diubah untuk audit.
+- Menunggu akses Vercel untuk memeriksa repo tertaut, branch produksi, direktori, log dan tujuan domain. Belum melakukan deployment. Berikutnya cocokkan proyek dengan domain, terbitkan build `main` yang benar ke produksi jika masih tertinggal, lalu bandingkan SHA-256 JS yang dimuat domain.
 
 ## Audit hambatan permainan · 18 Desember 2026
 
