@@ -40,7 +40,7 @@ function session() {
     camera, scene: { mansionModel: model }, puzzle: new PuzzleSystem(),
     checkpoint: camera.position.clone(), checkpointName: 'Bedroom', lives: 3,
     inventory: new Set(), keys: new Set(), activeSlot: 0, fuseInstalled: false,
-    stunCharges: 0, stunCooldown: 0, restartCooldown: 0, roomDoors: [], furniture: [], enemies: [], unregisterDoors: [],
+    stunCharges: 0, stunCooldown: 0, restartCooldown: 0, roomDoors: [], enemies: [], unregisterDoors: [],
     dropGroundRay: new THREE.Raycaster(), dropDirection: new THREE.Vector3(0, -1, 0),
     dropForward: new THREE.Vector3(), saveGroundRay: new THREE.Raycaster(),
     saveGroundDirection: new THREE.Vector3(0, -1, 0),

@@ -465,40 +465,6 @@ body:has(.mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:n
   text-shadow: 0 2px 5px #000;
 }
 
-.mansion-preview-error {
-  place-items: center;
-  padding: 1.5rem;
-  background: linear-gradient(rgb(4 5 7 / 70%), rgb(4 5 7 / 88%)),
-    #090d13 url('/assets/models/files/preview_The_Last_Night_Mansion_HD.png') center / cover;
-  letter-spacing: normal;
-  text-align: center;
-}
-
-.startup-error-panel {
-  width: min(34rem, 100%);
-  padding: clamp(1.5rem, 5vw, 3rem);
-  border: 1px solid rgb(221 205 176 / 52%);
-  border-radius: .35rem;
-  background: rgb(10 13 18 / 92%);
-  color: #f2dfb8;
-  text-align: center;
-  box-shadow: 0 1rem 3rem rgb(0 0 0 / 55%);
-}
-
-.startup-error-panel h1 { margin: 0 0 .75rem; font: 600 1.5rem Georgia, serif; }
-.startup-error-panel p { margin: 0 0 1.5rem; color: #e6dfd1; font: 1rem/1.55 system-ui, sans-serif; }
-.startup-error-panel button {
-  min-height: 2.75rem;
-  padding: .65rem 1.5rem;
-  border: 1px solid #c39b61;
-  border-radius: .25rem;
-  background: #302719;
-  color: #fff2d6;
-  font: 600 1rem system-ui, sans-serif;
-  cursor: pointer;
-}
-.startup-error-panel button:hover, .startup-error-panel button:focus-visible { background: #4a3923; outline: 2px solid #efcc95; outline-offset: 2px; }
-
 .crosshair {
   position: fixed;
   z-index: 4;

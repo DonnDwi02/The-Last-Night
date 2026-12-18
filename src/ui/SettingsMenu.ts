@@ -180,7 +180,7 @@ export class SettingsMenu {
         this.slider(body, 'hudSize', 'Ukuran HUD');
         this.slider(body, 'crosshairSize', 'Ukuran titik bidik');
         this.toggle(body, 'crosshair', 'Titik bidik');
-        this.toggle(body, 'reducedMotion', 'Kurangi animasi menu dan getaran kamera');
+        this.toggle(body, 'reducedMotion', 'Kurangi animasi menu');
         this.toggle(body, 'contrast', 'Kontras tinggi');
     }
   }

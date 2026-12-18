@@ -28,7 +28,6 @@ export interface GameSaveData {
   readonly droppedItems?: Partial<Record<InventoryItemId, Vector3Save>>;
   readonly keys?: readonly RingKey[];
   readonly activeSlot?: number;
-  readonly relayStep?: number;
   readonly documents?: readonly string[];
   readonly flashlightOn?: boolean;
   readonly openedRooms?: readonly string[];
@@ -133,9 +132,6 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
       new Set(value.puzzle.examinedClues).size !== value.puzzle.examinedClues.length) {
     return undefined;
   }
-  if (value.relayStep !== undefined && (!Number.isInteger(value.relayStep) ||
-      (value.relayStep as number) < 0 || (value.relayStep as number) > 3 ||
-      (value.ending === 'escape' && value.relayStep !== 3))) return undefined;
   if (value.documents !== undefined && (!Array.isArray(value.documents) ||
       value.documents.length > 128 || new Set(value.documents).size !== value.documents.length ||
       value.documents.some(id => typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(id)))) return undefined;
@@ -197,7 +193,6 @@ export function validateGameSave(value: unknown): GameSaveData | undefined {
     ...(restartCooldown !== undefined ? { restartCooldown } : {}),
     ...(Object.keys(droppedItems).length ? { droppedItems } : {}),
     ...(value.keys ? { keys: [...value.keys] } : {}),
-    ...(value.relayStep !== undefined ? { relayStep: value.relayStep as number } : {}),
     ...(value.documents ? { documents: [...value.documents] } : {}),
     ...(typeof value.flashlightOn === 'boolean' ? { flashlightOn: value.flashlightOn } : {}),
     ...(typeof value.activeSlot === "number" ? { activeSlot: value.activeSlot } : {}),

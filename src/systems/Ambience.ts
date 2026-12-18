@@ -17,8 +17,6 @@ export class Ambience {
   private started = false;
   private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
   private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
-  private readonly childCaught = '/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3';
-  private readonly husbandCaught = '/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3';
   private context?: AudioContext;
   private output?: GainNode;
   private level = 1;
@@ -122,16 +120,10 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
-  private effect(path: string, gain: number, rate = 1, pan?: number): void {
+  private effect(path: string, gain: number, rate = 1): void {
     if (document.hidden) return;
     const sound = new Audio(path);
     sound.volume = gain * this.level;
-    if (pan !== undefined && this.context?.state === 'running') {
-      const source = this.context.createMediaElementSource(sound);
-      const direction = this.context.createStereoPanner();
-      direction.pan.value = pan;
-      source.connect(direction).connect(this.context.destination);
-    }
     sound.playbackRate = rate;
     sound.preservesPitch = false;
     this.effects.set(sound, gain);
@@ -155,16 +147,6 @@ export class Ambience {
 
   stun(): void {
     this.effect('/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3', 0.6);
-  }
-
-  enemySpotted(modelKind: 'child' | 'husband', pan: number): void {
-    const path = modelKind === 'child' ? '/assets/audio/ChildSlendrina_Spotted_SoundEffect.mp3'
-      : '/assets/audio/SlendrinasHusband_Spotted_SoundEffect.mp3';
-    this.effect(path, 0.42, 1, pan);
-  }
-
-  enemyCaught(modelKind: 'child' | 'husband'): void {
-    this.effect(modelKind === 'child' ? this.childCaught : this.husbandCaught, 0.7);
   }
 
   private stride = 0;

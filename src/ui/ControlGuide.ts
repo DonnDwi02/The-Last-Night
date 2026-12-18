@@ -18,6 +18,6 @@ export const controlTable = `<table class="control-guide">
     `<tr><th>${action}</th><td>${key}</td><td>${pad}</td></tr>`).join('')}</tbody>
 </table>`;
 
-export const guide = `<p>Periksa catatan, foto, dan kalender untuk membuka sel. Merunduk agar lebih sulit terlihat. Periksa lemari dan laci dari depan, lalu bidik barang di dalamnya. Baca kembali catatan lewat jurnal untuk memecahkan pengaman gerbang.</p>
+export const guide = `<p>Periksa catatan, foto, dan kalender untuk membuka sel. Ikuti petunjuk di peta, hindari penjaga, lalu cari jalan keluar melalui gerbang.</p>
   ${controlTable}
   <p>Klik area permainan untuk mengendalikan kamera. Di Inventaris, pilih barang untuk memegangnya atau gunakan tombol aksi. Pilih Simpan di menu Jeda sebelum keluar.</p>`;
