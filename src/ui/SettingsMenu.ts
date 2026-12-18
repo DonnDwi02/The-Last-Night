@@ -142,6 +142,7 @@ export class SettingsMenu {
         this.info(body, 'Easy · 5 nyawa, percobaan tanpa batas. Musuh lebih mudah dihindari.\nNormal · 3 nyawa, 5 percobaan. Direkomendasikan.\nHard · 2 nyawa, 3 percobaan. Musuh lebih agresif.');
         this.info(body, 'Setelah batas tercapai, keypad terkunci 10 detik. Kesulitan hanya berlaku untuk Mulai Baru. Lanjutkan mengikuti simpanan.');
         this.toggle(body, 'minimap', 'Peta mini');
+        this.toggle(body, 'keyMarkers', 'Penanda kunci di peta');
         this.toggle(body, 'objective', 'Tujuan');
         this.toggle(body, 'crosshair', 'Titik bidik');
         this.toggle(body, 'hints', 'Petunjuk kontrol');

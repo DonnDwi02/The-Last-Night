@@ -4,7 +4,7 @@ import { itemName, keyName } from './PlayerText';
 
 const descriptions: Record<string,string> = {
   Flashlight: 'Senter genggam untuk menerangi lorong gelap.',
-  'Stun Device': 'Kejutan listrik menghentikan musuh sementara. Gunakan dari jarak dekat.',
+  'Stun Device': 'Bidik tubuh hantu dari jarak maksimal 2,2 m. Satu daya menahan hantu selama 4 detik. Alat siap lagi setelah 8 detik.',
   'Master Key': 'Kunci untuk membuka ruang arsip dan gerbang keluar.',
   Fuse: 'Komponen listrik untuk memulihkan aliran daya. Pasang di panel dekat pintu depan.',
 };

@@ -1,4 +1,5 @@
 import { GuardPath } from './GuardPath';
+import { GhostMotion } from './GhostMotion';
 import type { CollisionSystem } from './Collision';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -73,9 +74,11 @@ export class GhostAI {
   private readonly blockedUntil = new Map<string, number>();
   private elapsed = 0;
   private resumeSearch = false;
+  private stunElapsed = 0;
   private readonly lastEye = new THREE.Vector3();
   private hasEye = false;
   private mixer?: THREE.AnimationMixer;
+  motion?: GhostMotion;
   private patrolPauseTimer = 0;
 
   constructor(
@@ -108,6 +111,7 @@ export class GhostAI {
         if (/^idle$/i.test(clip.name)) this.idle = this.mixer.clipAction(clip);
       }
       this.walk?.play();
+      this.idle?.play().setEffectiveWeight(0);
       this.mixer.update(0);
       scene.updateMatrixWorld(true);
       // Measure skinned vertices in pose, excluding the baked floor shadow.
@@ -133,6 +137,7 @@ export class GhostAI {
       pivot.rotation.y = child ? -Math.PI / 2 : Math.PI;
       pivot.add(scene);
       this.root.add(pivot);
+      this.motion = new GhostMotion(this.root, pivot, houseRoot.userData.walkableSurfaces ?? [], child);
       this.ready = true;
       this.root.visible = this.active;
     }, undefined, error => console.warn('Enemy unavailable', modelKind, error));
@@ -180,6 +185,7 @@ export class GhostAI {
   }
 
   deactivate(): void {
+    this.motion?.reset();
     this.navigation?.reset();
     this.stalled = 0;
     this.motionWindow = 0;
@@ -200,12 +206,35 @@ export class GhostAI {
     this.root.visible = false;
   }
 
+  /** The range is measured at floor level, the hit is tested on the posed mesh. */
+  stunTarget(ray: THREE.Ray, crouching: boolean): THREE.Vector3 | undefined {
+    if (this.stunTimer > 0 || this.distanceToPlayer(ray.origin, crouching) > 2.2) return;
+    // SkinnedMesh updates its inverse bind matrix here, before the next render.
+    this.root.updateMatrixWorld(true);
+    this.root.traverse(node => {
+      if (node instanceof THREE.SkinnedMesh) node.boundingSphere = null;
+    });
+    this.raycaster.set(ray.origin, ray.direction);
+    this.raycaster.far = 3.5;
+    const hit = this.raycaster.intersectObject(this.root, true).find(({ object }) => {
+      for (let part: THREE.Object3D | null = object; part; part = part.parent) {
+        if (!part.visible) return false;
+      }
+      return object instanceof THREE.Mesh;
+    });
+    return hit?.point;
+  }
+
   stun(eye: THREE.Vector3, crouching: boolean, duration = 4): boolean {
     if (this.distanceToPlayer(eye, crouching) > 2.2 || !this.hasLineOfSight(eye)) return false;
     if (!Number.isFinite(duration) || duration <= 0) return false;
-    if (this.state !== 'STUN') this.resumeSearch = ['CHASE','SEARCH','INVESTIGATE'].includes(this.state);
-    this.stunTimer = Math.max(this.stunTimer, duration);
+    if (this.stunTimer > 0) return false;
+    this.resumeSearch = ['CHASE','SEARCH','INVESTIGATE'].includes(this.state);
+    this.stunTimer = duration;
+    this.stunElapsed = 0;
     this.transition('STUN');
+    this.motion?.restore();
+    this.motion?.shock(0, duration);
     return true;
   }
 
@@ -229,6 +258,7 @@ export class GhostAI {
   }
 
   resetNear(position: THREE.Vector3): void {
+    this.motion?.reset();
     this.navigation?.reset();
     this.blockedUntil.clear();
     this.stalled = 0;
@@ -259,21 +289,15 @@ export class GhostAI {
     this.hasEye = true;
     this.elapsed += deltaTime;
     this.attackTimer = Math.max(0, this.attackTimer - deltaTime);
-    const resting = this.stunTimer > 0 || (this.state === 'SEARCH' && this.root.position.distanceTo(this.searchSpot) < 0.32) ||
-      (this.state === 'PATROL' && this.patrolPauseTimer > 0);
-    if (this.walk && this.idle) {
-      this.walk.enabled = !resting;
-      this.idle.enabled = resting;
-      if (resting && !this.idle.isRunning()) this.idle.play();
-      this.walk.timeScale = this.state === 'CHASE' ? 1.65 : 1;
-    }
     if (this.stunTimer > 0) {
+      this.stunElapsed += deltaTime;
       this.stunTimer = Math.max(0, this.stunTimer - deltaTime);
       if (!this.stunTimer) {
         this.searchTimer = 0;
         this.transition(this.resumeSearch ? 'SEARCH' : 'RETURN');
       }
-      this.mixer?.update(deltaTime);
+      this.animate(deltaTime, false);
+      if (this.stunTimer) this.motion?.shock(this.stunElapsed, this.stunTimer);
       return { caught: false, alerted: false };
     }
 
@@ -308,8 +332,9 @@ export class GhostAI {
       alerted = true;
     }
 
+    const { x, z } = this.root.position;
     this.move(deltaTime, this.lastKnownPosition);
-    this.mixer?.update(deltaTime);
+    this.animate(deltaTime, x !== this.root.position.x || z !== this.root.position.z);
     if (this.state === 'SEARCH') {
       this.searchTimer += deltaTime;
       if (this.searchTimer > this.searchDuration) {
@@ -320,6 +345,19 @@ export class GhostAI {
     const caught = seesPlayer && this.state === 'CHASE' && distance < 0.78 && this.attackTimer <= 0;
     if (caught) this.attackTimer = this.attackCooldown;
     return { caught, alerted };
+  }
+
+  private animate(dt: number, moving: boolean): void {
+    this.motion?.restore();
+    if (this.walk && this.idle) {
+      const weight = THREE.MathUtils.damp(this.walk.weight, moving ? 1 : 0, 12, dt);
+      this.walk.setEffectiveWeight(weight);
+      this.idle.setEffectiveWeight(1 - weight);
+      const speed = this.state === 'CHASE' ? 1.65 : 1;
+      this.walk.timeScale = THREE.MathUtils.damp(this.walk.timeScale, speed * this.pace, 9, dt);
+    }
+    this.mixer?.update(dt);
+    this.motion?.walk(dt);
   }
 
   private move(deltaTime: number, playerPosition: THREE.Vector3): void {
@@ -431,7 +469,8 @@ export class GhostAI {
         this.direction.set(at.x-oldX,0,at.z-oldZ);
         if (!this.direction.lengthSq()) return;
       } else this.root.position.addScaledVector(this.direction, Math.min(remaining, speed * deltaTime));
-      this.root.rotation.y = Math.atan2(this.direction.x, this.direction.z);
+      const turn = Math.atan2(this.direction.x, this.direction.z) - this.root.rotation.y;
+      this.root.rotation.y += THREE.MathUtils.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -5*deltaTime, 5*deltaTime);
     }
   }
 

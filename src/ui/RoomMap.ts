@@ -88,6 +88,7 @@ export class RoomMap {
   }
 
   private hints?: KeySearchArea[];
+  private keyMarkers = false;
   private readonly labelBounds: {x: number; y: number; width: number}[] = [];
   private floor = '';
   private px = NaN;
@@ -100,8 +101,10 @@ export class RoomMap {
     this.element.className = this.element.className === 'room-map' ? 'room-map map-large' : 'room-map';
   }
 
-  update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>): void {
+  update(root: THREE.Object3D, camera: THREE.Camera, level: string, remainingKeys: ReadonlySet<string>, keyMarkers = false): void {
     if (!this.ctx) return;
+    if (keyMarkers !== this.keyMarkers) this.invalidate();
+    this.keyMarkers = keyMarkers;
     const changed = this.floor !== level;
     if (!changed && this.hints && camera.position.x === this.px && camera.position.z === this.pz &&
         camera.rotation.y === this.yaw) return;
@@ -184,9 +187,15 @@ export class RoomMap {
     c.clearRect(0,0,640,360);
     c.drawImage(plan,0,0);
     if (!this.hints || changed) {
-      const master = remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
+      const master = keyMarkers && remainingKeys.has('Master Key') ? droppedMasterKeyArea(root) : undefined;
       const fuse = remainingKeys.has('Fuse') ? droppedItemArea(root, 'Fuse') : undefined;
-      this.hints = getVisibleKeySearchAreas(level, remainingKeys, master, fuse);
+      const targets = keyMarkers ? remainingKeys : new Set(fuse ? ['Fuse'] : []);
+      this.hints = getVisibleKeySearchAreas(level, targets, master, fuse);
+      if (basement && targets.has('Basement Key')) {
+        const position = root.getObjectByName('Basement Key')?.getWorldPosition(new THREE.Vector3());
+        if (position) this.hints = this.hints.map(area => area.id === 'Basement Key'
+          ? { ...area, x: position.x, z: position.z } : area);
+      }
     }
     const hints = this.hints;
     if (hints.length) {

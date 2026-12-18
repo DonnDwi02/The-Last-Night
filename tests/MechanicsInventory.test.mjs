@@ -152,7 +152,8 @@ test('Setrum gagal, berhasil, jeda, Muat dan daya habis mengikuti timer gameplay
   press('KeyI');
   click('Setrum');
   assert.equal(game.stunCharges,1);
-  game.enemies.push({ root: { visible: true }, currentState: "PATROL", stun: () => true });
+  game.enemies.push({ root: { visible: true }, currentState: "PATROL",
+    stunTarget: ray => ray.at(1,new THREE.Vector3()), stun: () => true });
   press('KeyI');
   click('Setrum');
   game.enemies.length = 0;
@@ -267,7 +268,7 @@ test('Efek hanya mengikuti pengambilan kunci, perubahan senter dan tembakan berh
   take('Stun Device');
   game.useItem('Stun Device');
   assert.equal(sounds().length, 4);
-  game.enemies.push({ stun: () => true });
+  game.enemies.push({ stunTarget: ray => ray.at(1,new THREE.Vector3()), stun: () => true });
   game.useItem('Stun Device');
   game.useItem('Stun Device');
   assert.equal(sounds().length, 5);

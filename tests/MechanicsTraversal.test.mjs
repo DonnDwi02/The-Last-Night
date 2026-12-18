@@ -194,6 +194,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   }
   // Stage one close encounter in the supply room, then resume the traversal in isolation.
   child.root.position.set(1,-4.48,2.25);
+  game.camera.lookAt(1,-4.08,2.85);
   game.useItem('Stun Device');
   assert.equal(child.currentState,'STUN');
   game.useItem('Stun Device');
