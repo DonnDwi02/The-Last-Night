@@ -1,5 +1,10 @@
 # AI Project Handoff
 
+## Sinkronisasi enemy · 19 Desember 2026
+
+- Main lokal tertinggal 14 commit (04ba5a5). Main dan feat/enemy-ghost lokal diperbarui secara fast-forward ke origin/main (fb9091a). Develop (408190d) sudah memiliki isi yang sama sebelum catatan ini. Pembaruan AI dan animasi sudah ada di main, jadi hanya handoff ini yang diedit.
+- Verifikasi: Game, GhostAI, GhostMotion, GuardPath dan aset model identik di main dan Develop. Build lulus (peringatan ukuran JS 837,19 kB); tes terfilter GuardNavigation dan MechanicsExploration lulus di kedua berkas, termasuk patroli, tangga dan tangkapan. Kemunculan di browser belum diverifikasi. Berikutnya cek setelah keypad sel berhasil: Child di B1, Husband di atas.
+
 ## Prompt 10 — Audit akhir parsial · 18 Desember 2026
 
 - [Laporan replayability dan regresi](AUDIT_PROMPT_10.md). Tanpa perubahan kode game. Branch aktif feat/audio 5d21f1c belum memuat minimap dan puzzle asset 7bd1705. Entri Prompt 7–8 di bawah merujuk ke asset. Penanda konflik dokumentasi dibersihkan dengan mempertahankan catatan keduanya.
