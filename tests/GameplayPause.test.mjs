@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { start, menuSession, press, server, droppedMasterKeyArea } from './MechanicsHarness.mjs';
+import { startWithSkippedIntro, start, menuSession, press, server, droppedMasterKeyArea } from './MechanicsHarness.mjs';
 
 const choose = (editor, text) => editor.actions.find(a => a.element.textContent === text).element.click();
 const { defaults: base } = await server.ssrLoadModule('/src/ui/Settings.ts');
@@ -19,7 +19,7 @@ test('Volume umum mengikuti level PR 34 pada musik, pintu aktif dan pintu beriku
   for (let i = 0; i < 50; i++) press('ArrowLeft');
   choose(game.mainMenu.editor, 'Terapkan');
   press('Escape');
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   assert.equal(audio.music.paused, false);
   assert.equal(audio.music.volume, 0.14);
   audio.playDoor(true);
@@ -68,7 +68,7 @@ test("Musik menu, B1, eksplorasi dan pemulihan setelah autoplay ditolak", async 
   const released = [];
   music.load = () => released.push([music.paused, audio.track]);
   game.camera.position.y = -2.85;
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   assert.deepEqual(released, [[true, '']]);
   assert.equal(music.currentTime, 0);
   assert.ok(!audio.positions.has(audio.menu));
@@ -114,7 +114,7 @@ test('Kesulitan Easy memulai dengan lima nyawa dan klik volume mengatur keluaran
   assert.equal(game.ambience.output.gain.value, 0.1);
   choose(game.mainMenu.editor, 'Terapkan');
   choose(game.mainMenu.editor, 'Kembali');
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   assert.equal(game.lives, 5);
   assert.equal(game.puzzle.getState().attemptsRemaining, null);
 });
@@ -145,6 +145,7 @@ test('Membatalkan Muat mempertahankan progres dan jeda, konfirmasi memulihkan sa
   press('ArrowDown');
   press('Enter');
   assert.equal(game.lives, 3);
+  assert.equal(game.story, undefined);
   assert.equal(game.padMenu.open, false);
 });
 
@@ -205,7 +206,7 @@ test('Pengaturan menu utama dan jeda berbagi nilai, Muat memulihkan kesulitan da
   assert.equal(game.ambience.level, 0.9);
   assert.deepEqual(JSON.parse(window.localStorage.getItem('the-last-night.settings')),
     { ...base, difficulty: 'hard', volume: 90, sensitivity: 125 });
-  for (const key of ['Escape', 'ArrowUp', 'Enter']) press(key);
+  for (const key of ['Escape', 'ArrowUp', 'Enter', 'Enter', 'Enter', 'Enter']) press(key);
   assert.equal(game.lives, 2);
   assert.equal(game.puzzle.getState().attemptsRemaining, 3);
   assert.ok(game.saveStore.save(game.createSaveData()));
@@ -325,6 +326,13 @@ test('Menu tanpa simpanan menahan gameplay, membuka panduan dan memulai game den
   assert.equal(document.activeElement.textContent, 'Cara Bermain');
   press('ArrowDown');
   press('Enter');
+  assert.equal(game.mainMenu.page, 'confirm');
+  press('Enter');
+  assert.equal(document.activeElement.textContent, 'Lewati');
+  press('Enter');
+  assert.equal(document.activeElement.textContent, 'Mulai');
+  assert.equal(game.controls.isLocked, false);
+  press('Enter');
   assert.equal(game.mainMenu, undefined);
   assert.equal(game.controls.isLocked, true);
   assert.equal(game.controls.consumeInteractPressed(), false);
@@ -344,6 +352,7 @@ test('Lanjutkan memulihkan checkpoint, kunci dan waktu tunggu tanpa menimpa simp
   assert.equal(document.activeElement.textContent, 'Lanjutkan');
   press('Enter');
   assert.equal(game.mainMenu, undefined);
+  assert.equal(game.story, undefined);
   assert.equal(game.camera.position.y, 6.39);
   assert.match(game.ambience.music.src, /Ketegangan/);
   assert.ok(!game.ambience.positions.has(game.ambience.menu));
@@ -399,6 +408,7 @@ test('Menu memeriksa ulang simpanan yang berubah, rusak, habis nyawa atau tidak 
   refresh();
   assert.match(game.mainMenu.status.textContent, /tidak tersedia/);
   press('Enter');
+  press('Enter');
   assert.equal(game.mainMenu, undefined);
 });
 
@@ -441,6 +451,12 @@ test('D-pad, stik, A dan B menavigasi menu tanpa membawa aksi A ke gameplay', t 
   step(1);
   step(null, 1);
   step(0);
+  assert.equal(game.mainMenu.page, 'confirm');
+  step(null); step(0);
+  assert.equal(document.activeElement.textContent, 'Lewati');
+  step(null); step(0);
+  assert.equal(document.activeElement.textContent, 'Mulai');
+  step(null); step(0);
   assert.equal(game.mainMenu, undefined);
   const interact = t.mock.method(game.interaction, 'interactCurrent', () => true);
   step(0);
@@ -670,6 +686,7 @@ test('Transisi lemari tidak melewati panel dan batal saat kembali ke checkpoint'
   game.beginHideMotion(inside, 0, 0, true);
   game.advanceHideMotion(0.1);
   game.returnToCheckpoint('fall');
+  assert.equal(game.story, undefined);
   game.advanceHideMotion(0.3);
   assert.ok(game.camera.position.equals(game.checkpoint));
   assert.equal(game.renderer.instance.domElement.style.filter, '');
@@ -700,4 +717,78 @@ test('Langkah bervariasi sesuai permukaan dan kecepatan; pengejaran mengalahkan 
   audio.update('B1', false);
   assert.equal(audio.music.currentTime, 17);
   game.stop();
+});
+
+test('Pembuka penuh menunggu Mulai, menjaga spawn dan membekukan input', t => {
+  const game = menuSession(t);
+  game.camera.position.copy(game.checkpoint);
+  game.player.setView(Math.PI);
+  const spawn = game.camera.position.clone();
+  const view = game.camera.quaternion.clone();
+  const player = t.mock.method(game.player, 'update', () => {});
+  const latch = t.mock.method(game.ambience, 'latch');
+  const steps = t.mock.method(game.ambience, 'departingStep');
+  game.openMainMenu();
+  game.mainMenu.buttons[0].click();
+  assert.equal(game.story, undefined);
+  game.mainMenu.buttons[1].click();
+  assert.ok(game.camera.position.y < spawn.y);
+  press('KeyE'); press('KeyW'); press('Escape');
+  for (let i = 0; i <= 150; i++) game.renderFrame(1000 + i * 100);
+  assert.equal(latch.mock.calls[0].arguments[0], false);
+  assert.equal(steps.mock.callCount(), 6);
+  assert.equal(game.story.caption.textContent, 'Aku harus keluar dari sini.');
+  assert.equal(document.activeElement.textContent, 'Mulai');
+  assert.equal(game.controls.isLocked, false);
+  assert.equal(game.padMenu.open, false);
+  assert.equal(player.mock.callCount(), 0);
+  document.activeElement.click();
+  assert.equal(game.story, undefined);
+  assert.equal(game.controls.isLocked, true);
+  assert.equal(game.controls.consumeInteractPressed(), false);
+  assert.equal(game.controls.forwardAxis, 0);
+  assert.ok(game.camera.position.equals(spawn) && game.camera.quaternion.equals(view));
+});
+
+test('Pengurangan gerak, lewati penutup dan Muat tamat tanpa mengulang', t => {
+  const game = menuSession(t);
+  game.settings.reducedMotion = true;
+  game.camera.position.copy(game.checkpoint);
+  game.openMainMenu();
+  game.mainMenu.buttons[0].click();
+  game.mainMenu.buttons[1].click();
+  game.story.update(5);
+  assert.ok(game.camera.position.equals(game.checkpoint));
+  press('Enter'); press('Enter');
+  game.puzzle.submitCode('8714');
+  game.inventory.add('Master Key').add('Fuse');
+  game.fuseInstalled = true;
+  game.showVictory();
+  assert.equal(game.story.kind, 'escape');
+  const outside = game.camera.position.clone();
+  game.story.update(4);
+  assert.ok(game.camera.position.equals(outside));
+  assert.equal(game.saveStore.load().data.ending, 'escape');
+  press('Enter');
+  assert.ok(game.terminalOverlay);
+  assert.equal(game.story, undefined);
+  game.loadGame(true);
+  assert.equal(game.story, undefined);
+  assert.ok(game.ended && game.terminalOverlay);
+});
+
+test('Muat hasil dari menu langsung menampilkan hasil tanpa mengubah save', t => {
+  const game = menuSession(t);
+  game.puzzle.submitCode('8714');
+  game.inventory.add('Master Key').add('Fuse');
+  game.fuseInstalled = true;
+  game.endings.restore('escape');
+  assert.ok(game.saveStore.save(game.createSaveData()));
+  const stored = window.localStorage.getItem('the-last-night.save');
+  game.openMainMenu();
+  game.mainMenu.buttons.find(button => button.textContent === 'Muat hasil').click();
+  assert.ok(game.ended && game.terminalOverlay);
+  assert.equal(game.story, undefined);
+  assert.equal(game.controls.isLocked, false);
+  assert.equal(window.localStorage.getItem('the-last-night.save'), stored);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { menuSession, press, server } from './MechanicsHarness.mjs';
+import { startWithSkippedIntro, menuSession, press, server } from './MechanicsHarness.mjs';
 
 const { defaults, readSettings } = await server.ssrLoadModule('/src/ui/Settings.ts');
 const key = 'the-last-night.settings';
@@ -58,7 +58,7 @@ test('A5 • preview audio, batal, buang, reset dan penyimpanan diblokir', t => 
   select(editor,'Terapkan');
   assert.match(editor.status.textContent,/sesi/);
   press('Escape');
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   press('Escape');
   game.menuButtons().find(b=>b.textContent==='Pengaturan').click();
   assert.equal(game.editor.draft.sensitivity,132);
@@ -146,7 +146,7 @@ test('A5 • sumbu vertikal dan zona mati terpisah', t => {
   slide(30);
   select(ui,'Terapkan');
   press('Escape');
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   game.player.setView(0,0);
   document.dispatchEvent(Object.assign(new Event('mousemove'),{movementX:10,movementY:20}));
   assert.ok(Math.abs(game.camera.rotation.x-.06)<1e-6);
@@ -188,7 +188,7 @@ test('Pemetaan keyboard, mouse dan peta diterapkan, dimuat ulang dan bisa direse
   assert.ok(readSettings().keyMarkers);
   assert.deepEqual(readSettings().keyboard, game.settings.keyboard);
   press('Escape');
-  game.mainMenu.buttons[0].click();
+  startWithSkippedIntro(game);
   press('KeyE');
   assert.equal(game.controls.consumeInteractPressed(), false);
   assert.equal(game.controls.consumeFlashlightPressed(), true);
@@ -253,7 +253,7 @@ test('Kontroler standar memakai tombol fisik yang dipilih di permainan, menu dan
   assert.deepEqual(readSettings().buttons, [2,1,0,3,4,5,6,12,9,8,10,11,7,13,14,15]);
   press('Escape');
   tap(7, () => game.renderFrame(1000)); // mapped menu up, from Pengaturan to Mulai Baru
-  tap(2, () => game.renderFrame(1000));
+  for (let i = 0; i < 4; i++) tap(2, () => game.renderFrame(1000)); // Baru, konfirmasi, Lewati, Mulai
   assert.ok(!game.mainMenu);
   tap(2);
   assert.equal(game.controls.consumeInteractPressed(),true);
