@@ -20,6 +20,28 @@ body,
   overflow: hidden;
 }
 
+.ghost-warning:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, #750e0e55 85%, #390509b8);
+}
+
+/* Paired inward marks distinguish danger even without sound or colour. */
+.ghost-warning::before, .ghost-warning::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: clamp(14px, 2vw, 32px);
+  height: clamp(42px, 9vh, 84px);
+  transform: translateY(-50%);
+  background: #ffbd94;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 55% 50%);
+}
+.ghost-warning::before { left: 2vw; }
+.ghost-warning::after { right: 2vw; transform: translateY(-50%) scaleX(-1); }
+
 #game::after {
   position: fixed;
   z-index: 2;

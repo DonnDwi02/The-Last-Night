@@ -126,6 +126,8 @@ export class Game {
   });
   private activeSlot = 0;
   private threat = 0;
+  private readonly warningEdge = document.createElement('div');
+  private roomSoundDelay = 22;
   private readonly keys = new Set<RingKey>();
   private readonly foundDocuments = new Set<string>();
   private journalParent: 'inventory' | 'game' = 'game';
@@ -149,6 +151,7 @@ export class Game {
     elapsed: number; enemy: GhostAI; start: THREE.Quaternion; eye: THREE.Vector3;
     yaw: number; turn: number; zoom: number; filter: string; eyeHeight: number; pauseAfter?: boolean;
   };
+  private knockout?: { elapsed: number; filter: string; pauseAfter: boolean; respawned: boolean };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
@@ -216,7 +219,10 @@ export class Game {
     this.renderer = new Renderer(container, this.camera);
     document.addEventListener('visibilitychange', this.updateAmbience);
     this.hud.className = 'game-hud';
-    container.append(this.hud, this.hotbar.element, this.roomMap.element);
+    this.warningEdge.className = 'ghost-warning';
+    this.warningEdge.hidden = true;
+    this.warningEdge.setAttribute('aria-hidden', 'true');
+    container.append(this.hud, this.hotbar.element, this.roomMap.element, this.warningEdge);
     this.controls = new Controls(this.camera, this.renderer.instance.domElement, () => {
       if (this.running && this.scene.mansionModel && !this.ended && !this.keypad.isOpen &&
           !this.padMenu.open && !this.pad.active) this.openPadMenu();
@@ -414,6 +420,7 @@ export class Game {
     this.interactionPrompt.dispose();
     this.clueFeedback.dispose();
     this.hud.remove();
+    this.warningEdge.remove();
     this.roomMap.element.remove();
     this.hotbar.element.remove();
     window.removeEventListener('keydown', this.onMenuKey);
@@ -430,6 +437,30 @@ export class Game {
 
   private get soundArea(): SoundArea {
     return this.currentLevel || (this.camera.position.y < 0 ? 'B1' : 'L1');
+  }
+
+  private soundPan(source: THREE.Vector3): number {
+    const dx = source.x - this.camera.position.x, dz = source.z - this.camera.position.z;
+    const yaw = this.camera.rotation.y;
+    return (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / (Math.hypot(dx,dz) || 1);
+  }
+
+  private updateRoomSound(dt: number): void {
+    if (this.threat > 0 || this.scene.warningActive || this.enemies.some(enemy =>
+      enemy.root.visible && ['CHASE','SEARCH','INVESTIGATE'].includes(enemy.currentState))) {
+      this.roomSoundDelay = Math.max(12, this.roomSoundDelay);
+      return;
+    }
+    if (document.hidden || this.hiddenSpot || this.keypad.isOpen || !this.controls.isLocked ||
+        this.soundArea === 'courtyard') return;
+    this.roomSoundDelay -= dt;
+    if (this.roomSoundDelay > 0) return;
+    this.roomSoundDelay = 28 + Math.random() * 24;
+    // Cell plumbing, the entrance clock and the papers in the east archive.
+    const source = this.soundArea === 'B1' ? new THREE.Vector3(-3,-3,3.5) :
+      this.soundArea === 'L1' ? new THREE.Vector3(-2.3,2.8,6.4) : new THREE.Vector3(15,6,2);
+    const distance = source.distanceTo(this.camera.position);
+    if (distance < 22) this.ambience.distantSound(this.soundArea, this.soundPan(source), distance);
   }
 
   private readonly updateAmbience = (): void => {
@@ -475,6 +506,30 @@ export class Game {
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
     }
+    if (this.knockout) {
+      const knockout = this.knockout;
+      if (!document.hidden) knockout.elapsed += this.currentDeltaTime;
+      if (!knockout.respawned && knockout.elapsed >= 0.72) {
+        knockout.respawned = true;
+        this.returnToCheckpoint('caught');
+      }
+      if (knockout.respawned) {
+        const progress = THREE.MathUtils.smoothstep(knockout.elapsed - 0.72, 0, 0.55);
+        this.renderer.instance.domElement.style.filter =
+          'brightness(' + THREE.MathUtils.clamp(progress, 0, 1) + ')';
+        if (knockout.elapsed >= 1.27) {
+          this.renderer.instance.domElement.style.filter = knockout.filter;
+          this.knockout = undefined;
+          this.controls.setGameplayInputLocked(this.padMenu.open);
+          this.pad.requireNeutral();
+          this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
+          if (knockout.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+        }
+      }
+      this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
     const wasPaused = this.padMenu.open;
     this.updateController();
     if (wasPaused || this.padMenu.open || this.ended) {
@@ -509,9 +564,19 @@ export class Game {
         this.updateHud();
       }
     }
-    this.threat = this.hiddenSpot || this.safeRespawnTime > 0 || this.ended ? 0 :
-      Math.max(0, ...this.enemies.map((enemy) => enemy.proximity(this.camera.position)));
-    if (this.scene.warn(this.currentDeltaTime, this.threat)) this.ambience.knock();
+    this.threat = 0;
+    let closest: THREE.Vector3 | undefined;
+    if (!this.hiddenSpot && this.safeRespawnTime <= 0 && !this.ended) {
+      for (const enemy of this.enemies) {
+        const proximity = enemy.proximity(this.camera.position);
+        if (proximity <= this.threat) continue;
+        this.threat = proximity;
+        closest = enemy.root.position;
+      }
+    }
+    if (this.scene.warn(this.currentDeltaTime, this.threat)) {
+      this.ambience.knock(closest ? this.soundPan(closest) : 0, this.threat);
+    }
     this.updateAmbience();
     if (this.controls.isLocked && !this.keypad.isOpen && !document.hidden) {
       this.restartCooldown = Math.max(0, this.restartCooldown - this.currentDeltaTime);
@@ -537,7 +602,9 @@ export class Game {
     }
     if (this.prisonStart && !this.hiddenSpot) this.checkGround();
     this.updateFloorIndicator();
-    this.scene.updateEffects(this.currentDeltaTime, this.camera.position);
+    this.scene.updateEffects(this.currentDeltaTime, this.camera.position, this.settings.reducedMotion);
+    this.warningEdge.hidden = !this.scene.warningActive;
+    this.updateRoomSound(this.currentDeltaTime);
     this.updateStorageCheckpoint();
     this.safeRespawnTime = Math.max(0, this.safeRespawnTime - this.currentDeltaTime);
     if (this.controls.isLocked && this.safeRespawnTime === 0) {
@@ -1935,29 +2002,27 @@ export class Game {
     if (t >= .95) {
       this.capture = undefined;
       enemy.motion?.reset();
-      canvas.style.filter = shot.filter;
-      this.camera.position.copy(eye);
-      this.camera.quaternion.copy(shot.start);
-      this.camera.zoom = shot.zoom;
-      this.controls.setGameplayInputLocked(false);
+      if (this.lives <= 1) canvas.style.filter = shot.filter;
+      this.knockout = { elapsed: 0, filter: shot.filter, pauseAfter: !!shot.pauseAfter, respawned: false };
+      this.controls.setGameplayInputLocked(true);
       this.pad.requireNeutral();
-      this.handlePlayerCaught();
-      if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+      this.handlePlayerCaught(true);
     }
     this.camera.updateProjectionMatrix();
   }
 
-  private handlePlayerCaught(): void {
+  private handlePlayerCaught(deferRespawn = false): void {
     if (this.ended || this.safeRespawnTime > 0 || this.lives <= 0) return;
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     this.lives = Math.max(0, this.lives - 1);
     this.events.emit({ type: 'caught', lives: this.lives });
     this.cancelHideMotion();
     if (this.lives <= 0) {
+      this.knockout = undefined;
       this.showGameOver();
       return;
     }
-    if (this.returnToCheckpoint('caught')) {
+    if (!deferRespawn && this.returnToCheckpoint('caught')) {
       this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
     }
   }
@@ -2001,7 +2066,7 @@ export class Game {
       return false;
     }
     this.cancelHideMotion();
-    this.controls.setGameplayInputLocked(this.padMenu.open);
+    this.controls.setGameplayInputLocked(this.padMenu.open || !!this.knockout);
     this.stunPulse?.cancel();
     this.camera.position.copy(target);
     this.player.setView(this.prisonStart && (!point || this.checkpointName === 'Bedroom') ? Math.PI : 0);
