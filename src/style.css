@@ -480,7 +480,7 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
   place-items: end center;
   padding: 9vh 1rem;
   background: linear-gradient(transparent 60%, #040507),
-    #090d13 url('/assets/models/files/preview_The_Last_Night_Mansion_HD.png') center / cover;
+    #090d13 url('/assets/models/files/preview_The_Last_Night_Mansion_HD.webp') center / cover;
   color: #f2dfb8;
   font: 1.2rem Georgia, serif;
   letter-spacing: .13em;
@@ -491,7 +491,7 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
   place-items: center;
   padding: 1.5rem;
   background: linear-gradient(rgb(4 5 7 / 70%), rgb(4 5 7 / 88%)),
-    #090d13 url('/assets/models/files/preview_The_Last_Night_Mansion_HD.png') center / cover;
+    #090d13 url('/assets/models/files/preview_The_Last_Night_Mansion_HD.webp') center / cover;
   letter-spacing: normal;
   text-align: center;
 }

@@ -304,14 +304,19 @@ export class Game {
       }
       this.camera.position.copy(initial);
       this.checkpoint.copy(initial);
+      // A resumed chase needs both guards immediately. Otherwise use the intro
+      // to fetch their models instead of competing with the menu for bandwidth.
+      const saved = this.saveStore.load();
+      const deferModels = !(saved.status === 'ok' && saved.data.ending === 'none' &&
+        saved.data.lives > 0 && saved.data.puzzle.solved);
       const child = new GhostAI(this.scene.mansionModel, (state) => {
         this.events.emit({ type: 'enemy', enemy: 'child', state });
         if (state === 'CHASE') this.showMessage('Child Slendrina', 'Dia melihatmu. Lari atau bersembunyi.');
-      }, 'child', this.collision);
+      }, 'child', this.collision, deferModels);
       const husband = new GhostAI(this.scene.mansionModel, (state) => {
         this.events.emit({ type: 'enemy', enemy: 'husband', state });
         if (state === 'CHASE') this.showMessage('Slendrinas Husband', 'Dia melihatmu. Lari atau bersembunyi.');
-      }, 'husband', this.collision);
+      }, 'husband', this.collision, deferModels);
       this.enemies.push(child, husband);
       this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
@@ -365,6 +370,7 @@ export class Game {
     this.controls.setGameplayInputLocked(true);
     this.pad.poll();
     this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
+      if (!save || save.ending === 'none') this.enemies.forEach(enemy => enemy.loadModel());
       if (save && !this.restoreSaveData(save)) return false;
       if (!save) {
         this.lives = startingLives[this.settings.difficulty];
