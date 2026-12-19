@@ -1,5 +1,12 @@
 # AI Project Handoff
 
+## Adegan pembuka dan penutup · 19 Desember 2026
+
+- src/game/StoryScene.ts, src/core/Game.ts, src/ui/MainMenu.ts, src/systems/Ambience.ts dan src/style.css: konfirmasi Mulai Baru memulai adegan 13 detik di spawn B1. Lewati membuka Mulai, bukan gameplay. Simulasi berhenti hingga aktivasi eksplisit. Konfirmasi memakai klik, Enter/Spasi atau tombol pilih kontroler. Pengurangan gerak memakai sudut tetap.
+- Syarat gerbang tetap. Escape pertama menyimpan hasil sebelum kamera bergerak melewati gerbang dan menoleh (10,5 detik). Hanya kaca bundar di atas teras pada Exterior_Details yang dipadamkan. Suara pintu dan kunci yang sama diposisikan di belakang lewat HRTF saat penutup. Muat hasil membuka hasil tanpa mengulang atau menulis ulang save. Tidak ada perubahan puzzle, item, AI atau aset.
+- Tes di GameplayPause, MechanicsHarness, MechanicsCheckpoint, MechanicsSettings dan MechanicsTraversal: pembuka penuh/lewati, kontrol, Lanjutkan, Muat, respawn, syarat gerbang, perjalanan GLB hingga kabur, penutup penuh/lewati dan save tamat. npm test 24/24 berkas lulus; npm run build lulus (peringatan JS 842,78 kB). Chromium headless: frame pilihan tanpa bayangan untuk memeriksa jeruji dan tampak luar, klik Mulai mengaktifkan Pointer Lock di (-17.6, -2.85, -3.55), simulasi penutup dan Lewati menuju hasil. Render kontinu di Chromium perangkat lunak terlalu lambat untuk verifikasi tempo nyata.
+- Berikutnya: dengarkan arah gerendel dengan headphone dan uji tempo serta kontroler fisik di perangkat pemain. Jika GLB berubah, cek lagi posisi kaca bundar dan gerbang.
+
 ## Sinkronisasi enemy · 19 Desember 2026
 
 - Main lokal tertinggal 14 commit (04ba5a5). Main dan feat/enemy-ghost lokal diperbarui secara fast-forward ke origin/main (fb9091a). Develop (408190d) sudah memiliki isi yang sama sebelum catatan ini. Pembaruan AI dan animasi sudah ada di main, jadi hanya handoff ini yang diedit.
