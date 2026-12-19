@@ -64,6 +64,7 @@ export class GhostAI {
   private readonly direction = new THREE.Vector3();
   private readonly onStateChange?: (state: GhostState) => void;
   private ready = false;
+  private loading = false;
   private walk?: THREE.AnimationAction;
   private idle?: THREE.AnimationAction;
   private readonly authored: boolean;
@@ -93,6 +94,7 @@ export class GhostAI {
     onStateChange?: (state: GhostState) => void,
     readonly modelKind: 'child' | 'husband' = 'husband',
     private readonly collision?: CollisionSystem,
+    deferModel = false,
   ) {
     this.authored = houseRoot.userData.authoredMansion === true;
 
@@ -110,6 +112,13 @@ export class GhostAI {
     this.root.name = modelKind === 'child' ? 'Child — Basement Guard' : 'Husband — Upper Floor Guard';
     this.root.visible = false;
     this.root.position.copy(this.byName.get(this.currentWaypoint)!.position);
+    if (!deferModel) this.loadModel();
+  }
+
+  loadModel(): void {
+    if (this.loading || this.ready) return;
+    this.loading = true;
+    const { modelKind, houseRoot } = this;
     new GLTFLoader().load(ENEMY_MODELS[modelKind], ({scene, animations}) => {
       const child = modelKind === 'child';
       this.mixer = new THREE.AnimationMixer(scene);
@@ -146,9 +155,13 @@ export class GhostAI {
       pivot.add(scene);
       this.root.add(pivot);
       this.motion = new GhostMotion(this.root, pivot, houseRoot.userData.walkableSurfaces ?? [], child);
+      this.loading = false;
       this.ready = true;
       this.root.visible = this.active;
-    }, undefined, error => console.warn('Enemy unavailable', modelKind, error));
+    }, undefined, error => {
+      this.loading = false;
+      console.warn('Enemy unavailable', modelKind, error);
+    });
   }
 
   proximity(eye: THREE.Vector3): number {
@@ -160,6 +173,7 @@ export class GhostAI {
 
   get currentState(): GhostState { return this.state; }
   activate(): void {
+    this.loadModel();
     if (this.active) return;
     this.active = true;
     this.root.visible = this.ready;

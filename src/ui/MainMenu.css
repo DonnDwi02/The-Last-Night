@@ -34,7 +34,7 @@
     radial-gradient(ellipse at 50% 18%, #7296b32b, transparent 38%),
     radial-gradient(circle at 54% 60%, #ffc16825, transparent 6%),
     radial-gradient(ellipse at 55% 72%, #708aa438, transparent 42%),
-    url('/assets/models/files/preview_The_Last_Night_Mansion_HD.png') center / cover;
+    url('/assets/models/files/preview_The_Last_Night_Mansion_HD.webp') center / cover;
   mask-image: linear-gradient(90deg, transparent, black 34%);
 }
 
