@@ -151,6 +151,7 @@ export class Game {
     elapsed: number; enemy: GhostAI; start: THREE.Quaternion; eye: THREE.Vector3;
     yaw: number; turn: number; zoom: number; filter: string; eyeHeight: number; pauseAfter?: boolean;
   };
+  private knockout?: { elapsed: number; filter: string; pauseAfter: boolean; respawned: boolean };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
@@ -501,6 +502,30 @@ export class Game {
       this.pad.poll();
       if (this.pad.pressed(9)) this.capture.pauseAfter = true;
       this.animateCapture(this.currentDeltaTime);
+      this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+    if (this.knockout) {
+      const knockout = this.knockout;
+      if (!document.hidden) knockout.elapsed += this.currentDeltaTime;
+      if (!knockout.respawned && knockout.elapsed >= 0.72) {
+        knockout.respawned = true;
+        this.returnToCheckpoint('caught');
+      }
+      if (knockout.respawned) {
+        const progress = THREE.MathUtils.smoothstep(knockout.elapsed - 0.72, 0, 0.55);
+        this.renderer.instance.domElement.style.filter =
+          'brightness(' + THREE.MathUtils.clamp(progress, 0, 1) + ')';
+        if (knockout.elapsed >= 1.27) {
+          this.renderer.instance.domElement.style.filter = knockout.filter;
+          this.knockout = undefined;
+          this.controls.setGameplayInputLocked(this.padMenu.open);
+          this.pad.requireNeutral();
+          this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
+          if (knockout.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+        }
+      }
       this.renderer.render(this.scene.instance, this.camera, time);
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
@@ -1977,29 +2002,27 @@ export class Game {
     if (t >= .95) {
       this.capture = undefined;
       enemy.motion?.reset();
-      canvas.style.filter = shot.filter;
-      this.camera.position.copy(eye);
-      this.camera.quaternion.copy(shot.start);
-      this.camera.zoom = shot.zoom;
-      this.controls.setGameplayInputLocked(false);
+      if (this.lives <= 1) canvas.style.filter = shot.filter;
+      this.knockout = { elapsed: 0, filter: shot.filter, pauseAfter: !!shot.pauseAfter, respawned: false };
+      this.controls.setGameplayInputLocked(true);
       this.pad.requireNeutral();
-      this.handlePlayerCaught();
-      if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+      this.handlePlayerCaught(true);
     }
     this.camera.updateProjectionMatrix();
   }
 
-  private handlePlayerCaught(): void {
+  private handlePlayerCaught(deferRespawn = false): void {
     if (this.ended || this.safeRespawnTime > 0 || this.lives <= 0) return;
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     this.lives = Math.max(0, this.lives - 1);
     this.events.emit({ type: 'caught', lives: this.lives });
     this.cancelHideMotion();
     if (this.lives <= 0) {
+      this.knockout = undefined;
       this.showGameOver();
       return;
     }
-    if (this.returnToCheckpoint('caught')) {
+    if (!deferRespawn && this.returnToCheckpoint('caught')) {
       this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
     }
   }
@@ -2043,7 +2066,7 @@ export class Game {
       return false;
     }
     this.cancelHideMotion();
-    this.controls.setGameplayInputLocked(this.padMenu.open);
+    this.controls.setGameplayInputLocked(this.padMenu.open || !!this.knockout);
     this.stunPulse?.cancel();
     this.camera.position.copy(target);
     this.player.setView(this.prisonStart && (!point || this.checkpointName === 'Bedroom') ? Math.PI : 0);
