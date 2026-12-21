@@ -23,7 +23,7 @@ import { GhostAI, GHOST_DIFFICULTY } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
-import { readSettings, previewPreferences, storeSettings, difficulties } from '../ui/Settings';
+import { readSettings, previewPreferences, storeSettings, difficulties, type Settings } from '../ui/Settings';
 import { SettingsMenu, type SettingsHost } from '../ui/SettingsMenu';
 import { guide, slotLabels } from '../ui/ControlGuide';
 import { keyLabel, padLabel } from '../game/Bindings';
@@ -41,6 +41,14 @@ import {
 } from '../systems/GameSave';
 
 type MenuPage = 'help' | 'journal' | 'pause' | 'settings' | 'inventory' | 'return' | 'reset' | 'load' | 'restart';
+
+interface BootLaunch {
+  readonly save: GameSaveData | undefined;
+  readonly usingPad: boolean;
+  readonly settings: Settings;
+  readonly onReady: () => void;
+  readonly onLoadError: () => void;
+}
 
 function doorAngle(door: THREE.Object3D, motion: {time: number; open: boolean}): number {
   const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
@@ -197,8 +205,13 @@ export class Game {
   private previousFrameTime = 0;
   private running = false;
   private currentDeltaTime = 0;
+  private waitingForBootLaunch = false;
+  private readonly bootLaunch?: BootLaunch;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, bootLaunch?: BootLaunch) {
+    this.bootLaunch = bootLaunch;
+    if (bootLaunch) Object.assign(this.settings, bootLaunch.settings);
+    this.newGameDifficulty = this.settings.difficulty;
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
@@ -268,6 +281,7 @@ export class Game {
       if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
         showStartupRetry(preview, 'File mansion gagal dimuat', 'Periksa koneksi atau file permainan, lalu coba muat ulang. Data simpanan tidak dihapus.');
+        this.bootLaunch?.onLoadError();
         return;
       }
       preview.textContent = 'Menyiapkan permainan…';
@@ -299,6 +313,10 @@ export class Game {
       const initial = this.safeCheckpoint(this.checkpoint);
       if (!initial) {
         this.showMessage('Sel tidak dapat diakses', 'Titik awal terhalang. Muat ulang permainan.');
+        if (this.bootLaunch) {
+          showStartupRetry(preview, 'Titik awal terhalang', 'Posisi awal tidak dapat dipakai. Coba muat ulang permainan.');
+          this.bootLaunch.onLoadError();
+        }
         return;
       }
       this.camera.position.copy(initial);
@@ -334,8 +352,14 @@ export class Game {
       }
       this.updateFloorIndicator();
       this.updateHud();
-      this.openMainMenu();
       preview.remove();
+      if (this.bootLaunch) {
+        this.waitingForBootLaunch = true;
+        this.bootLaunch.onReady();
+      } else {
+        this.openMainMenu();
+        this.frameId = requestAnimationFrame(this.renderFrame);
+      }
     });
   }
 
@@ -390,6 +414,27 @@ export class Game {
     return this.currentDeltaTime;
   }
 
+  startFromBoot(): boolean {
+    const launch = this.bootLaunch;
+    if (!launch || !this.waitingForBootLaunch) return false;
+    if (launch.save) {
+      if (!this.restoreSaveData(launch.save)) return false;
+    } else {
+      this.lives = startingLives[this.settings.difficulty];
+      this.applySettings();
+      this.updateHud();
+    }
+    this.waitingForBootLaunch = false;
+    this.previousFrameTime = 0;
+    this.controls.setGameplayInputLocked(false);
+    this.ambience.start(this.soundArea);
+    this.pad.requireNeutral();
+    this.pad.active = launch.usingPad;
+    if (!launch.usingPad) this.renderer.instance.domElement.click();
+    this.frameId = requestAnimationFrame(this.renderFrame);
+    return true;
+  }
+
   start(): void {
     if (this.running) {
       return;
@@ -398,7 +443,7 @@ export class Game {
     this.running = true;
     if (!this.scene.mansionModel) this.controls.setGameplayInputLocked(true);
     this.previousFrameTime = 0;
-    this.frameId = requestAnimationFrame(this.renderFrame);
+    if (this.scene.mansionModel) this.frameId = requestAnimationFrame(this.renderFrame);
   }
 
   stop(): void {
@@ -479,6 +524,11 @@ export class Game {
 
   private readonly renderFrame = (time: number): void => {
     if (!this.running) {
+      return;
+    }
+
+    if (this.waitingForBootLaunch) {
+      this.frameId = undefined;
       return;
     }
 

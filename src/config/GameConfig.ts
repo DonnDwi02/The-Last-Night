@@ -7,6 +7,6 @@ export const GAME_CONFIG = {
     initialPosition: { x: -3.55, y: 2.2, z: 2.05 },
   },
   renderer: {
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.25,
   },
 } as const;

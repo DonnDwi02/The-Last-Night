@@ -2,6 +2,7 @@ import { SearchFurniture } from "./SearchFurniture";
 import { addPickup, addRoomDoors, bindEstateGate, clearBathroom, clearStorageFixtures, relocateFridge } from './MansionAccess';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
 
 export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion%20(1).glb';
@@ -37,7 +38,7 @@ const WALKABLE_SURFACE_PATTERN =
   /ground floor interior|upper floor bedroom interior|third floor interior slab|fourth floor interior slab|interior.*floor|landscape_mat_stone_dirty|runtime floor|staircase .* step|broad entrance stair|runtime staircase/i;
 /** Loads the partner GLB and applies runtime-only gameplay adaptations. */
 export class MansionModelLoader {
-  private readonly loader = new GLTFLoader();
+  private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
   load(url = MANSION_MODEL_URL): Promise<MansionModelResult> {
     return new Promise((resolve, reject) => {

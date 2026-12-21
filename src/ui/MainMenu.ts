@@ -16,7 +16,7 @@ export function saveSummary(data: GameSaveData): string {
   return [place, difficulties[data.puzzle.difficulty], data.lives + ' nyawa', when, progress].join(' · ');
 }
 
-type Page = 'home' | 'help' | 'confirm' | 'settings';
+type Page = 'home' | 'help' | 'confirm' | 'settings' | 'loading' | 'ready';
 
 /** Modal while the loaded mansion waits for the player's choice. */
 export class MainMenu {
@@ -56,6 +56,28 @@ export class MainMenu {
     window.removeEventListener('storage', this.onStorage);
     this.dialog.close();
     this.dialog.remove();
+  }
+
+  showLoading(message = 'Permainan sedang disiapkan.'): void {
+    this.begin('loading', '<h2>Memuat mansion</h2>');
+    this.status.textContent = message;
+    this.panel.append(this.status);
+    this.hint.textContent = 'Mohon tunggu';
+    this.panel.tabIndex = -1;
+    this.panel.focus();
+  }
+
+  showReady(start: () => void, back: () => void): void {
+    this.begin('ready', '<h2>Mansion siap</h2>');
+    this.status.textContent = 'Lanjutkan saat kamu siap.';
+    this.panel.append(this.status);
+    this.button('Mulai', start);
+    this.button('Kembali ke Menu', back);
+    this.select(0);
+  }
+
+  showHome(message = ''): void {
+    this.home(message);
   }
 
   private readonly onStorage = (event: StorageEvent): void => {
@@ -207,6 +229,10 @@ export class MainMenu {
   private readonly onKey = (event: KeyboardEvent): void => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     event.stopPropagation();
+    if (this.page === 'loading') {
+      event.preventDefault();
+      return;
+    }
     const { key } = event;
     if (this.usingPad) this.inputHint(false);
     if (this.editor) return this.editor.key(event);
@@ -226,6 +252,7 @@ export class MainMenu {
   };
 
   navigate(pad: GamepadInput): void {
+    if (this.page === 'loading') return;
     if (this.editor) {
       this.editor.navigate(pad);
       if (pad.active && (!this.usingPad || pad.pressed(0))) this.inputHint(true);

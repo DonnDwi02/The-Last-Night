@@ -1,7 +1,7 @@
-# Mansion model integration
+﻿# Aset mansion
 
-The runtime loads `files/The_Last_Night_Mansion_HD.glb`. The supplied GLB is preserved as source art; the game applies runtime-only entry and rooftop cuts, extends the rear wing to a 10 × 12 m footprint, and builds the playable four-floor interior in Three.js.
+Model yang digunakan runtime ialah `files/The_Last_Night_Mansion (1).glb`, ditetapkan di `src/world/MansionModelLoader.ts`. Aset aktif berisi area B1/B2, halaman, dan mansion L1/L2. Game menambahkan adaptasi runtime untuk collision, tangga, pencahayaan, serta interaksi.
 
-The interior follows the supplied four-floor plan and maps THE LAST NIGHT GDD objectives across it: Bedroom A and keypad on Floor 2, Living Room and Storage Room on Floor 3, Kitchen and the final exit on Floor 1, plus a rooftop lounge on Floor 4. Stair geometry, floor openings, furniture, lighting, and room partitions are procedural runtime elements.
+Untuk memperkecil unduhan, tekstur warna dasar dikonversi ke JPEG, semua tekstur dibatasi maksimal 1024 piksel pada sisi terpanjang dengan Lanczos3, dan buffer geometri dikompresi secara lossless dengan `EXT_meshopt_compression`. KTX2 belum dipakai karena `toktx` tidak tersedia; pengecilan tekstur mengurangi ukuran unduhan dan memori tekstur. Kompresi lossless menjaga batas collision dan jalur navigasi; decoder Meshopt diaktifkan oleh loader game. Ekstensi pencahayaan glTF tetap dipertahankan. Model berubah dari 51.101.808 byte di Git HEAD menjadi 22.387.704 byte. Build lulus dan 156/156 test lulus pada 19 Desember 2026; validasi GLB tidak melaporkan error atau warning.
 
-The attached Blender skill archive guides real-world scale, modular modeling, worn materials, low-key practical lighting, and browser asset budgets. Blender is not available in the current environment, so no source GLB mesh was edited or exported.
+Gambar preview menu menggunakan `files/preview_The_Last_Night_Mansion_HD.webp` (18.240 byte; sebelumnya PNG 424.907 byte). Arsip Blender pengembangan tidak disertakan di `public` karena tidak digunakan runtime.

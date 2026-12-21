@@ -44,7 +44,7 @@ test('A5 • profil, resolusi, eksposur, alokasi bayangan dan jumlah render', as
     assert.equal(camera.aspect,w/h);
     assert.deepEqual(gpu.size,[w,h]);
   }
-  for (const [quality,shadow,dpr,fps] of [['low',512,.8,30],['high',2048,1.5,60],['medium',1024,1.25,0]]) {
+  for (const [quality,shadow,dpr,fps] of [['low',512,.72,30],['high',2048,1.125,60],['medium',1024,1.125,0]]) {
     const dispose = t.mock.fn();
     light.shadow.map = {dispose};
     renderer.configure({...defaults,quality,fps},scene);

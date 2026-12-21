@@ -7,7 +7,7 @@ export class Ambience {
   private readonly menu = '/assets/audio/music/Backsound%20Menu%20Utama.mp3';
   private readonly basement = '/assets/audio/music/Backsound%20Penjara%20B1.mp3';
   private readonly exploration = '/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
-  private readonly music = new Audio(this.menu);
+  private readonly music = new Audio();
   private track = this.menu;
   private readonly tension = '/assets/audio/music/Backsound%20Ketegangan.mp3';
   private readonly chase = '/assets/audio/music/Backsound%20Pengejaran.mp3';
@@ -39,7 +39,8 @@ export class Ambience {
 
   constructor() {
     this.music.loop = true;
-    this.music.preload = 'auto';
+    this.music.preload = 'none';
+    this.music.src = this.menu;
     this.music.volume = this.musicLevel;
   }
 
