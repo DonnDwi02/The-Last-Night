@@ -1,0 +1,13 @@
+M	docs/ai/HANDOFF.md
+M	src/core/Game.ts
+A	src/game/StunPulse.ts
+M	src/systems/GhostAI.ts
+A	src/systems/GhostMotion.ts
+M	src/ui/Inventory.ts
+M	src/ui/RoomMap.ts
+M	src/ui/Settings.ts
+M	src/ui/SettingsMenu.ts
+M	src/world/MansionAccess.ts
+M	tests/MechanicsExploration.test.mjs
+M	tests/MechanicsInventory.test.mjs
+M	tests/MechanicsTraversal.test.mjs

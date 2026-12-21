@@ -24,7 +24,7 @@ import { GhostAI, GHOST_DIFFICULTY } from '../systems/GhostAI';
 import { Renderer } from './Renderer';
 import { Scene } from '../world/Scene';
 import { KeypadUI } from '../ui/KeypadUI';
-import { readSettings, previewPreferences, storeSettings, difficulties } from '../ui/Settings';
+import { readSettings, previewPreferences, storeSettings, difficulties, type Settings } from '../ui/Settings';
 import { SettingsMenu, type SettingsHost } from '../ui/SettingsMenu';
 import { guide, slotLabels } from '../ui/ControlGuide';
 import { keyLabel, padLabel } from '../game/Bindings';
@@ -42,6 +42,14 @@ import {
 } from '../systems/GameSave';
 
 type MenuPage = 'help' | 'journal' | 'pause' | 'settings' | 'inventory' | 'return' | 'reset' | 'load' | 'restart';
+
+interface BootLaunch {
+  readonly save: GameSaveData | undefined;
+  readonly usingPad: boolean;
+  readonly settings: Settings;
+  readonly onReady: () => void;
+  readonly onLoadError: () => void;
+}
 
 function doorAngle(door: THREE.Object3D, motion: {time: number; open: boolean}): number {
   const progress = THREE.MathUtils.smootherstep(motion.time, 0, 1);
@@ -152,6 +160,7 @@ export class Game {
     elapsed: number; enemy: GhostAI; start: THREE.Quaternion; eye: THREE.Vector3;
     yaw: number; turn: number; zoom: number; filter: string; eyeHeight: number; pauseAfter?: boolean;
   };
+  private knockout?: { elapsed: number; filter: string; pauseAfter: boolean; respawned: boolean };
   private readonly enemies: GhostAI[] = [];
   private lives = 3;
   private stunCharges = 0;
@@ -198,8 +207,13 @@ export class Game {
   private story?: StoryScene;
   private running = false;
   private currentDeltaTime = 0;
+  private waitingForBootLaunch = false;
+  private readonly bootLaunch?: BootLaunch;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, bootLaunch?: BootLaunch) {
+    this.bootLaunch = bootLaunch;
+    if (bootLaunch) Object.assign(this.settings, bootLaunch.settings);
+    this.newGameDifficulty = this.settings.difficulty;
     const preview = document.createElement('div');
     preview.className = 'mansion-preview';
     preview.setAttribute('role', 'status');
@@ -269,6 +283,7 @@ export class Game {
       if (!this.running) return;
       if (!loaded || !this.scene.mansionModel) {
         showStartupRetry(preview, 'File mansion gagal dimuat', 'Periksa koneksi atau file permainan, lalu coba muat ulang. Data simpanan tidak dihapus.');
+        this.bootLaunch?.onLoadError();
         return;
       }
       preview.textContent = 'Menyiapkan permainan…';
@@ -300,6 +315,10 @@ export class Game {
       const initial = this.safeCheckpoint(this.checkpoint);
       if (!initial) {
         this.showMessage('Sel tidak dapat diakses', 'Titik awal terhalang. Muat ulang permainan.');
+        if (this.bootLaunch) {
+          showStartupRetry(preview, 'Titik awal terhalang', 'Posisi awal tidak dapat dipakai. Coba muat ulang permainan.');
+          this.bootLaunch.onLoadError();
+        }
         return;
       }
       this.camera.position.copy(initial);
@@ -340,8 +359,14 @@ export class Game {
       }
       this.updateFloorIndicator();
       this.updateHud();
-      this.openMainMenu();
       preview.remove();
+      if (this.bootLaunch) {
+        this.waitingForBootLaunch = true;
+        this.bootLaunch.onReady();
+      } else {
+        this.openMainMenu();
+        this.frameId = requestAnimationFrame(this.renderFrame);
+      }
     });
   }
 
@@ -428,6 +453,27 @@ export class Game {
     return this.currentDeltaTime;
   }
 
+  startFromBoot(): boolean {
+    const launch = this.bootLaunch;
+    if (!launch || !this.waitingForBootLaunch) return false;
+    if (launch.save) {
+      if (!this.restoreSaveData(launch.save)) return false;
+    } else {
+      this.lives = startingLives[this.settings.difficulty];
+      this.applySettings();
+      this.updateHud();
+    }
+    this.waitingForBootLaunch = false;
+    this.previousFrameTime = 0;
+    this.controls.setGameplayInputLocked(false);
+    this.ambience.start(this.soundArea);
+    this.pad.requireNeutral();
+    this.pad.active = launch.usingPad;
+    if (!launch.usingPad) this.renderer.instance.domElement.click();
+    this.frameId = requestAnimationFrame(this.renderFrame);
+    return true;
+  }
+
   start(): void {
     if (this.running) {
       return;
@@ -436,7 +482,7 @@ export class Game {
     this.running = true;
     if (!this.scene.mansionModel) this.controls.setGameplayInputLocked(true);
     this.previousFrameTime = 0;
-    this.frameId = requestAnimationFrame(this.renderFrame);
+    if (this.scene.mansionModel) this.frameId = requestAnimationFrame(this.renderFrame);
   }
 
   stop(): void {
@@ -523,6 +569,11 @@ export class Game {
       return;
     }
 
+    if (this.waitingForBootLaunch) {
+      this.frameId = undefined;
+      return;
+    }
+
     if (!this.scene.mansionModel || this.mainMenu) {
       this.interactionPrompt.setAiming(false, false);
       if (this.mainMenu) {
@@ -551,6 +602,30 @@ export class Game {
       this.pad.poll();
       if (this.pad.pressed(9)) this.capture.pauseAfter = true;
       this.animateCapture(this.currentDeltaTime);
+      this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+    if (this.knockout) {
+      const knockout = this.knockout;
+      if (!document.hidden) knockout.elapsed += this.currentDeltaTime;
+      if (!knockout.respawned && knockout.elapsed >= 0.72) {
+        knockout.respawned = true;
+        this.returnToCheckpoint('caught');
+      }
+      if (knockout.respawned) {
+        const progress = THREE.MathUtils.smoothstep(knockout.elapsed - 0.72, 0, 0.55);
+        this.renderer.instance.domElement.style.filter =
+          'brightness(' + THREE.MathUtils.clamp(progress, 0, 1) + ')';
+        if (knockout.elapsed >= 1.27) {
+          this.renderer.instance.domElement.style.filter = knockout.filter;
+          this.knockout = undefined;
+          this.controls.setGameplayInputLocked(this.padMenu.open);
+          this.pad.requireNeutral();
+          this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
+          if (knockout.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+        }
+      }
       this.renderer.render(this.scene.instance, this.camera, time);
       this.frameId = requestAnimationFrame(this.renderFrame);
       return;
@@ -2038,29 +2113,27 @@ export class Game {
     if (t >= .95) {
       this.capture = undefined;
       enemy.motion?.reset();
-      canvas.style.filter = shot.filter;
-      this.camera.position.copy(eye);
-      this.camera.quaternion.copy(shot.start);
-      this.camera.zoom = shot.zoom;
-      this.controls.setGameplayInputLocked(false);
+      if (this.lives <= 1) canvas.style.filter = shot.filter;
+      this.knockout = { elapsed: 0, filter: shot.filter, pauseAfter: !!shot.pauseAfter, respawned: false };
+      this.controls.setGameplayInputLocked(true);
       this.pad.requireNeutral();
-      this.handlePlayerCaught();
-      if (shot.pauseAfter && !this.ended && !this.padMenu.open) this.openPadMenu();
+      this.handlePlayerCaught(true);
     }
     this.camera.updateProjectionMatrix();
   }
 
-  private handlePlayerCaught(): void {
+  private handlePlayerCaught(deferRespawn = false): void {
     if (this.ended || this.safeRespawnTime > 0 || this.lives <= 0) return;
     this.safeRespawnTime = GHOST_DIFFICULTY[this.settings.difficulty].attack;
     this.lives = Math.max(0, this.lives - 1);
     this.events.emit({ type: 'caught', lives: this.lives });
     this.cancelHideMotion();
     if (this.lives <= 0) {
+      this.knockout = undefined;
       this.showGameOver();
       return;
     }
-    if (this.returnToCheckpoint('caught')) {
+    if (!deferRespawn && this.returnToCheckpoint('caught')) {
       this.showMessage('Tertangkap', `Kamu kehilangan satu nyawa. Sisa ${this.lives}.`);
     }
   }
@@ -2104,7 +2177,7 @@ export class Game {
       return false;
     }
     this.cancelHideMotion();
-    this.controls.setGameplayInputLocked(this.padMenu.open);
+    this.controls.setGameplayInputLocked(this.padMenu.open || !!this.knockout);
     this.stunPulse?.cancel();
     this.camera.position.copy(target);
     this.player.setView(this.prisonStart && (!point || this.checkpointName === 'Bedroom') ? Math.PI : 0);

@@ -10,7 +10,7 @@ export const controlsDefault = {
 };
 export const defaults = {
   difficulty: 'normal' as Difficulty, ...controlsDefault, volume: 100,
-  quality: 'medium' as keyof typeof qualities, brightness: 100, renderScale: 100, fps: 0,
+  quality: 'medium' as keyof typeof qualities, brightness: 100, renderScale: 90, fps: 60,
   minimap: true, keyMarkers: false, objective: true, crosshair: true, hints: true, hud: true,
   textSize: 100, hudSize: 100, crosshairSize: 100, reducedMotion: false, contrast: false,
 };

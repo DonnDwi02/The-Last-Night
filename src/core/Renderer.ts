@@ -25,6 +25,8 @@ export class Renderer {
   private settings = defaults;
   private lastRender?: number;
   private dirty = true;
+  private readonly profileEnabled: boolean;
+  private nextProfileTime = 0;
   readonly instance: THREE.WebGLRenderer;
 
   private readonly camera: THREE.PerspectiveCamera;
@@ -48,6 +50,7 @@ export class Renderer {
   constructor(container: HTMLElement, camera: THREE.PerspectiveCamera) {
     this.container = container;
     this.camera = camera;
+    this.profileEnabled = new URLSearchParams(window.location?.search ?? '').has('perf');
     try {
       this.instance = new THREE.WebGLRenderer({
         antialias: true,
@@ -96,7 +99,28 @@ export class Renderer {
       this.lastRender += Math.floor((elapsed + 0.01) / interval) * interval;
     } else this.lastRender = time;
     this.dirty = false;
+    const started = this.profileEnabled ? performance.now() : 0;
     this.instance.render(scene, camera);
+    if (this.profileEnabled && time >= this.nextProfileTime) {
+      const lights = { directional: 0, point: 0, hemisphere: 0, other: 0 };
+      scene.traverse((object) => {
+        if (!(object as THREE.Light).isLight) return;
+        if (object instanceof THREE.DirectionalLight) lights.directional += 1;
+        else if (object instanceof THREE.PointLight) lights.point += 1;
+        else if (object instanceof THREE.HemisphereLight) lights.hemisphere += 1;
+        else lights.other += 1;
+      });
+      console.info('[The Last Night render profile]', {
+        cpuSubmitMs: Number((performance.now() - started).toFixed(2)),
+        drawCalls: this.instance.info.render.calls,
+        triangles: this.instance.info.render.triangles,
+        textures: this.instance.info.memory.textures,
+        geometries: this.instance.info.memory.geometries,
+        lights,
+        pixelRatio: this.instance.getPixelRatio(),
+      });
+      this.nextProfileTime = time + 2000;
+    }
   }
 
   dispose(): void {

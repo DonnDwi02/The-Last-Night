@@ -1,4 +1,31 @@
+## Resolusi konflik PR #74 · 21 Desember 2026
+
+- `Develop` digabung dengan `origin/main` (basis `6141180`, head awal `9517522`). Konflik teks di handoff diselesaikan dengan mempertahankan catatan adegan pembuka/penutup dan animasi jatuh setelah tamparan Husband. Konflik aset diselesaikan dengan mempertahankan tiga BGM, GLB mansion dan preview WebP versi `main` yang lebih baru dari `f67a010`; penghapusan `public/assets/models/README.md` juga mengikuti `main`. Perubahan kode yang tidak konflik tergabung otomatis.
+- Verifikasi lokal: tidak ada path unmerged atau marker konflik; `git diff --cached --check` bersih; `npm.cmd run build` lulus. Build memberi peringatan bahwa chunk Game 826,69 kB melewati 500 kB. Suite test dan playthrough browser tidak dijalankan; keduanya belum terverifikasi pada hasil gabungan ini.
+- Status: merge lokal siap di-commit; push dan status mergeability GitHub belum diverifikasi.
+- Berikutnya: push resolusi ke branch `Develop`, cek status PR #74, lalu jalankan suite regresi dan smoke test browser.
+
+## Pemulihan optimasi ke Develop · 19 Desember 2026
+
+- Branch lokal `Develop` fast-forward dari `6fbb311` ke `origin/Develop` `84ec9d6`, lalu stash optimasi diterapkan tanpa konflik. Stash sumber masih tersedia; kondisi campuran sebelum sinkronisasi juga disimpan dalam stash `safety-backup-before-Develop-sync`. Tidak ada commit atau push.
+- Verifikasi sesudah penerapan: `npm.cmd run build` lulus; `git diff --check` lulus; tidak ada path unmerged atau marker konflik di `src/` dan handoff. `npm.cmd test`: 158/161 lulus. Tiga gagal pada tes animasi tangkapan/kamera (`MechanicsCheckpoint.test.mjs:254`, `MechanicsExploration.test.mjs:235`) dan pemulihan checkpoint setelah tertangkap (`MechanicsExploration.test.mjs:464`). Penyebab belum ditentukan.
+- Berikutnya: telusuri tiga kegagalan tes sebelum menyatakan hasil integrasi Develop bersih. Peringatan ukuran chunk Game di build tetap ada.
+## Optimasi build dan aset · 19 Desember 2026
+
+- Branch aktif `asset`, basis lokal `0a1b84a`. `DEVELOPMENT_STATUS.md` di root tidak ada (status unknown). Banyak dokumen lokal di `docs/` sedang dihapus dari working tree sesuai pekerjaan pengguna; `docs/ai/HANDOFF.md` dibuat ulang dari Git HEAD lalu diperbarui karena diwajibkan oleh `AGENTS.md`.
+- Aset mansion aktif diperkecil dari 51.101.808 menjadi 22.387.704 byte dibanding Git HEAD (56,2% lebih kecil). Tekstur dibatasi maksimal 1024 piksel di sisi terpanjang; geometri memakai kompresi Meshopt lossless. Versi kuantisasi lossy sempat merusak hasil collision test dan diganti sebelum final. `MansionModelLoader` mengaktifkan decoder Meshopt; ekstensi lampu glTF dipertahankan. Validasi aset melaporkan nol error dan nol warning; validator hanya memberi info bahwa ia tidak mendukung pemeriksaan `EXT_meshopt_compression`.
+- Tiga BGM berbitrate tinggi dikode ulang ke 192 kbps. Volume/durasi tetap sesuai dalam pemeriksaan decode; preload audio utama menjadi `none`. BGM eksplorasi dan efek lain tidak diubah. KTX2 tidak diterapkan karena `toktx` tidak tersedia; resize tekstur menjadi alternatif yang terverifikasi.
+- `main.ts` kini membuka Main Menu sebelum mengimpor modul gameplay. Model dan bundle Game baru diminta setelah pemain memilih Mulai/Lanjutkan. Bundel awal 42,78 kB (15,05 kB gzip); bundel Game 819,20 kB (224,83 kB gzip), tertunda sampai pilihan pemain. Advisory Vite untuk chunk Game >500 kB tetap ada.
+- Default grafis: render scale 90%, batas DPR 1,25, batas 60 FPS. `?perf` mengaktifkan log draw calls, triangles, textures, geometries, jumlah dan jenis lampu, pixel ratio, serta waktu submit CPU. Pengukuran GPU/FPS perangkat nyata belum dilakukan.
+- Berubah: `src/main.ts`, `src/core/Game.ts`, `src/core/Renderer.ts`, `src/config/GameConfig.ts`, `src/ui/Settings.ts`, `src/ui/MainMenu.ts`, `src/ui/MainMenu.css`, `src/style.css`, `src/systems/Ambience.ts`, `src/world/MansionModelLoader.ts`, model GLB aktif, tiga berkas BGM, README aset mansion, dan `tests/MechanicsGraphics.test.mjs`.
+- Verifikasi final: `npm.cmd run build` lulus; `npm.cmd test` lulus 156/156; `git diff --check` lulus; `gltf-transform validate` tidak menemukan error/warning. Test GLB mencakup perjalanan sel ke gerbang, dinding, lantai, tangga, pintu dan collision dengan model final. Belum ada smoke test browser manual atau benchmark pada GPU perangkat target.
+- Berikutnya: uji startup menu → Mulai/Lanjutkan dan amati metrik `?perf` pada perangkat target. Tidak membuat commit atau push.
 # AI Project Handoff
+
+## Animasi jatuh setelah tamparan Husband · 19 Desember 2026
+
+- src/core/Game.ts: akhir animasi tangkapan mempertahankan pose jatuh dan layar gelap sekitar 0,72 detik sebelum memindahkan pemain ke checkpoint; layar lalu perlahan terang selama 0,55 detik. Input terkunci sampai pemain sadar. Jeda saat tangkapan tetap ditampilkan setelah proses sadar. Habis nyawa terakhir tetap Game Over, bukan respawn.
+- Verifikasi: `npm run build` lulus pada branch feat/enemy-ghost; Vite memberi peringatan ukuran bundel JavaScript 837,94 kB. Playtest/browser belum dilakukan. Berikutnya: tinjau durasi jatuh/pingsan serta transisi terang di browser permainan.
 
 ## Adegan pembuka dan penutup · 19 Desember 2026
 

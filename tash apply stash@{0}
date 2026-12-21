@@ -1,0 +1,11 @@
+stash@{0}: On mekanik/game: Simpan perubahan sementara
+stash@{1}: On fix/bug: Simpan sebelum pindah branch
+stash@{2}: On mekanik/game: Simpan HANDOFF sebelum pindah branch
+stash@{3}: On mekanik/game: Cadangan A1 sebelum sinkronisasi PR 40 dan 41
+stash@{4}: On mekanik/game: Backup pengaturan dan inventaris sebelum PR 34
+stash@{5}: WIP on main: a341268 feat: Memperbaiki Fitur yang kurang
+stash@{6}: On restore/pr-24: WIP PR24 controller and drop mechanics
+stash@{7}: WIP on restore/pr-24: 3f78482 Merge pull request #24 from DonnDwi02/Develop
+stash@{8}: On mekanik/game: Backup perubahan lokal
+stash@{9}: On Develop: WIP sebelum pindah ke mekanik/game
+stash@{10}: WIP on main: 29f9485 Merge pull request #23 from DonnDwi02/asset
