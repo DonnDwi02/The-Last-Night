@@ -773,18 +773,45 @@ test('Lewati saat pintu bergeser mengembalikan panel, penjaga dan kamera tanpa m
   guard.visible = true;
   gate.visible = false;
   gate.position.z = 34;
-  game.camera.position.set(1, 1.65, 32.8);
+  const bars = new THREE.Mesh(new THREE.BoxGeometry(7, 3, .12).toNonIndexed(), new THREE.MeshStandardMaterial());
+  bars.material.name = 'iron';
+  gate.add(bars);
+  game.camera.position.set(1, .95, 32.8);
+  const zoom = game.camera.zoom;
   const exit = game.camera.position.clone();
+  game.beginStory('escape');
+  assert.equal(game.story, undefined);
+  game.clueFeedback.notify('Pengaman', 'Terbuka');
+  game.interactionPrompt.update({ interactable: { prompt: 'Tekan E' } });
+  game.roomMap.element.hidden = false;
+  game.roomMap.toggleSize();
   game.inventory.add('Master Key');
   game.puzzle.submitCode('8714');
   game.fuseInstalled = true;
   game.showVictory();
+  assert.equal(game.gameplayUI.hidden, true);
+  for (const element of [game.hud, game.hotbar.element, game.roomMap.element, game.warningEdge,
+    game.clueFeedback.root, game.interactionPrompt.element, game.interactionPrompt.crosshair]) {
+    assert.ok(game.gameplayUI.children.includes(element));
+  }
+  assert.ok(game.clueFeedback.root.hidden && game.interactionPrompt.element.hidden);
+  for (const key of ['KeyI','KeyM','KeyE','KeyW','KeyF','Escape']) press(key);
+  assert.ok(!game.padMenu.open && !game.controls.isLocked);
+  assert.equal(game.controls.forwardAxis, 0);
+  assert.equal(game.controls.consumeInteractPressed(), false);
+  assert.match(game.roomMap.element.className, /map-large/);
   const saved = window.localStorage.getItem('the-last-night.save');
   game.story.update(7);
   game.story.update(.1);
-  assert.ok(!guard.visible && gate.visible && gate.position.x < 0);
-  assert.ok(Math.abs(game.scene.instance.children.at(-1).position.x) < .3);
+  assert.ok(!guard.visible && gate.visible && !bars.visible);
+  assert.ok(gate.children[1].rotation.y > 0 && gate.children[2].rotation.y < 0);
+  const pursuer = game.story.guard.actor;
+  assert.ok(pursuer.position.z < gate.position.z - 4);
+  assert.ok(game.camera.position.z > gate.position.z && game.camera.position.y === 1.65);
   game.story.button.click();
+  assert.equal(pursuer.parent, null);
+  assert.equal(game.camera.zoom, zoom);
+  assert.ok(bars.visible && gate.children.length === 1);
   assert.ok(game.ended && game.terminalOverlay && !game.story);
   assert.ok(game.camera.position.equals(exit) && game.camera.quaternion.equals(pov));
   assert.ok(!gate.visible && gate.position.x === 0 && guard.visible);
@@ -806,6 +833,7 @@ test('Pembuka penuh menunggu Mulai, menjaga spawn dan membekukan input', t => {
   assert.equal(game.story, undefined);
   game.mainMenu.buttons[1].click();
   assert.ok(game.camera.position.y < spawn.y);
+  assert.equal(game.gameplayUI.hidden, true);
   press('KeyE'); press('KeyW'); press('Escape');
   for (let i = 0; i <= 150; i++) game.renderFrame(1000 + i * 100);
   assert.equal(latch.mock.calls[0].arguments[0], false);
@@ -818,12 +846,13 @@ test('Pembuka penuh menunggu Mulai, menjaga spawn dan membekukan input', t => {
   document.activeElement.click();
   assert.equal(game.story, undefined);
   assert.equal(game.controls.isLocked, true);
+  assert.equal(game.gameplayUI.hidden, false);
   assert.equal(game.controls.consumeInteractPressed(), false);
   assert.equal(game.controls.forwardAxis, 0);
   assert.ok(game.camera.position.equals(spawn) && game.camera.quaternion.equals(view));
 });
 
-test('Pengurangan gerak, lewati penutup dan Muat tamat tanpa mengulang', t => {
+test('Pengurangan gerak, lewati saat telepon berdering dan Muat tamat tanpa mengulang', t => {
   const game = menuSession(t);
   game.settings.reducedMotion = true;
   game.camera.position.copy(game.checkpoint);
@@ -842,11 +871,36 @@ test('Pengurangan gerak, lewati penutup dan Muat tamat tanpa mengulang', t => {
   game.story.update(4);
   assert.ok(game.camera.position.equals(outside));
   assert.equal(game.saveStore.load().data.ending, 'escape');
+  game.loadGame(true);
+  assert.equal(game.story.kind, 'escape');
+  assert.ok(!game.terminalOverlay && game.gameplayUI.hidden);
+  game.story.update(15);
+  const calls = () => [...game.ambience.effects.keys()].filter(s => s.src.endsWith('PanggilanTerakhir.wav'));
+  assert.equal(calls().length, 1);
+  const [call] = calls();
+  assert.ok(!call.paused);
+  assert.ok(readFileSync(new URL('../public' + call.src, import.meta.url)).length > 44);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(call.paused);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.ok(!call.paused);
+  // A slow audio start must not put the voice subtitle over the ringtone.
+  call.currentTime = 1;
+  game.story.update(1.8);
+  assert.match(game.story.caption.textContent, /berdering/);
+  call.currentTime = 3;
+  game.story.update(2);
+  assert.match(game.story.caption.textContent, /Kamu belum benar-benar pergi/);
+  assert.deepEqual(calls(), [call]);
   press('Enter');
+  assert.ok(call.paused && !calls().length);
   assert.ok(game.terminalOverlay);
   assert.equal(game.story, undefined);
   game.loadGame(true);
   assert.equal(game.story, undefined);
+  assert.equal(calls().length, 0);
   assert.ok(game.ended && game.terminalOverlay);
 });
 

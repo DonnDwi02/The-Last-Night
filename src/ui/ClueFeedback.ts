@@ -6,11 +6,11 @@ export class ClueFeedback {
   private priority = -1;
   private pending: { text: string; priority: number }[] = [];
 
-  constructor() {
+  constructor(parent: HTMLElement = document.body) {
     this.root.className = 'clue-feedback';
     this.root.setAttribute('role', 'status');
     this.root.hidden = true;
-    document.body.append(this.root);
+    parent.append(this.root);
   }
 
   show(clue: PuzzleClue): void {

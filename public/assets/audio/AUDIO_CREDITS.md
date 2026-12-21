@@ -23,6 +23,10 @@ Tanpa sampel pihak ketiga. Tautan pencarian YouTube menjadi acuan deskripsi, buk
 - **Pemain — tangga:** [LangkahPemainTangga01_SoundEffect.mp3](<player/footsteps/stairs/LangkahPemainTangga01_SoundEffect.mp3>), [LangkahPemainTangga02_SoundEffect.mp3](<player/footsteps/stairs/LangkahPemainTangga02_SoundEffect.mp3>), [LangkahPemainTangga03_SoundEffect.mp3](<player/footsteps/stairs/LangkahPemainTangga03_SoundEffect.mp3>), [LangkahPemainTangga04_SoundEffect.mp3](<player/footsteps/stairs/LangkahPemainTangga04_SoundEffect.mp3>)
 - **Pemain — kayu:** [LangkahPemainKayu01_SoundEffect.mp3](<player/footsteps/wood/LangkahPemainKayu01_SoundEffect.mp3>), [LangkahPemainKayu02_SoundEffect.mp3](<player/footsteps/wood/LangkahPemainKayu02_SoundEffect.mp3>), [LangkahPemainKayu03_SoundEffect.mp3](<player/footsteps/wood/LangkahPemainKayu03_SoundEffect.mp3>), [LangkahPemainKayu04_SoundEffect.mp3](<player/footsteps/wood/LangkahPemainKayu04_SoundEffect.mp3>)
 
+## Panggilan di luar gerbang
+
+[PanggilanTerakhir.wav](PanggilanTerakhir.wav) memadukan dering sintetis, derau saluran, gema dan dialog Bahasa Indonesia “Kamu belum benar-benar pergi.” Suara dibuat secara lokal dengan [eSpeak NG](https://github.com/espeak-ng/espeak-ng) lalu diolah untuk efek telepon. Game hanya memutar berkas audio jadi.
+
 ## Aset lama
 
 Backsound Game The Last Night.mp3 (eksplorasi, dikonversi dari AAC dalam MP4 ke MP3 untuk kompatibilitas browser), MembukaPintu_SoundEffect.mp3 dan MenutupPintu-SoundEffect.mp3 dipertahankan. Sumber dan lisensi asli belum diverifikasi. Musik eksplorasi dan angin halaman dikompresi ulang ke 80 kbps, musik pengejaran ke 96 kbps. Adegan cerita memakai kembali efek pintu, kunci dan langkah.

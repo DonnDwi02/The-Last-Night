@@ -399,7 +399,8 @@ canvas {
   border-color: #c49e69;
   pointer-events: none;
 }
-body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:not([hidden]), .pad-menu[open])
+.gameplay-ui[hidden] { display: none; }
+body:has(.mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:not([hidden]), .pad-menu[open])
   :is(.hotbar, .game-hud, .room-map, .interaction-prompt, .clue-feedback, .crosshair) { display: none; }
 
 .pad-menu {
@@ -591,6 +592,7 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
 .story-scene::backdrop { background: transparent; }
 .story-scene p {
   position: absolute;
+  z-index: 2;
   inset: auto 4% max(17%, 4.75rem);
   max-width: 46ch;
   margin: 0 auto;
@@ -617,6 +619,8 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
 }
 .story-scene button {
   position: absolute;
+  z-index: 2;
+  opacity: calc(1 - var(--fade, 0));
   bottom: min(5%, 2rem);
   right: 6%;
   color: #f4ebdb;
@@ -629,3 +633,93 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
 }
 .story-scene button:is(:focus-visible, :hover) { outline: 2px solid #f2d299; outline-offset: 4px; }
 .story-ready button { right: 50%; transform: translateX(50%); min-width: 10rem; }
+
+/* First-person insert. Keep the lower part of the frame clear for subtitles. */
+.story-phone {
+  --height: min(67vh, 158vw, calc(93vh - 8rem));
+  position: absolute;
+  top: 3.5%;
+  left: 50%;
+  height: var(--height);
+  width: calc(var(--height) / 2);
+  transform: translate(-50%, calc(170% * (1 - var(--lift)))) rotate(var(--tilt));
+  opacity: calc(var(--glow) * (1 - var(--fade)));
+  pointer-events: none;
+  border: .27em solid #040608;
+  border-radius: 14% / 7%;
+  background: #04070b;
+  box-shadow: 0 0 0 1px #92adbc, -.2em .14em .08em .1em #28343e,
+    0 1em 3em #000, 0 0 5em #6bcfff26;
+  overflow: hidden;
+  font: calc(var(--height) / 22) system-ui, sans-serif;
+  text-align: center;
+  color: #f4fbff;
+}
+.story-phone::before,
+.story-phone::after {
+  position: absolute;
+  content: '';
+  z-index: 1;
+}
+.story-phone::before {
+  inset: 2% 36% auto;
+  height: 3.5%;
+  border-radius: 2em;
+  background: radial-gradient(circle at 86% 50%, #394f61 2%, #0a1219 7%, #020506 9%);
+}
+.story-phone::after {
+  inset: 0;
+  background: linear-gradient(126deg, #d0f4ff36, #c6e8ff0e 32%, transparent 32.3% 70%, #cdf4ff12 70.3%, transparent);
+  box-shadow: inset 0 0 .45em #8dc4db50;
+  border-radius: inherit;
+}
+.phone-call {
+  position: absolute;
+  inset: 0;
+  opacity: var(--call);
+  background: radial-gradient(ellipse at 45% 25%, #476471, #12212f 68%, #050b11);
+}
+.phone-call strong, .phone-call span {
+  display: block;
+  font-weight: 500;
+}
+.story-phone strong { margin-top: 33%; }
+.story-phone span { margin-top: .65em; font-size: .71em; color: #c2d7e2; }
+.story-phone svg {
+  position: absolute;
+  width: 25%;
+  bottom: 10%;
+  left: 37.5%;
+  border-radius: 50%;
+  background: var(--call-color);
+  padding: .35em;
+  box-shadow: 0 0 0 .3em #ffffff0d;
+}
+.phone-archive {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  gap: 1.25em;
+  background: #07090b;
+  opacity: var(--photo);
+}
+.phone-archive canvas {
+  width: 100%;
+  height: auto;
+  filter: sepia(.16) contrast(1.2) brightness(.88);
+}
+.phone-archive time {
+  color: #edbb85;
+  font: bold .83em monospace;
+  letter-spacing: .1em;
+}
+.story-phone .phone-glass {
+  position: absolute;
+  inset: 0;
+  /* WebGL rows start at the bottom. Mirror horizontally as well. */
+  transform: scale(-1, -1);
+  background: #030708;
+  filter: grayscale(.8) contrast(1.1) brightness(.92);
+  opacity: var(--face);
+}

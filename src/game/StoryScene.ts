@@ -1,10 +1,24 @@
 import * as THREE from 'three';
 import type { Ambience } from '../systems/Ambience';
-import { registerPage, slidingPanels, storyGuard } from './StoryProps';
+import { StoryPhone } from './StoryPhone';
+import { registerPage, slidingPanels, storyGate, storyGuard } from './StoryProps';
 
 const { smoothstep, lerp } = THREE.MathUtils;
 const INTRO_END = 13;
-const ESCAPE_END = 10.5;
+const GATE_START = 5.65;
+const GATE_SHUT = 8.5;
+const CHASE_START = 4.65;
+const AT_BARS = GATE_SHUT + 1.65;
+const CHASE_STEPS = 20;
+const RETREAT = 13;
+const PHONE_UP = 15.7;
+const CALL_AT = 18;
+const ESCAPE_END = CALL_AT + 12.9;
+
+function chaseProgress(t: number) {
+  const linear = THREE.MathUtils.clamp((t - CHASE_START) / (AT_BARS - CHASE_START), 0, 1);
+  return lerp(linear, smoothstep(linear, 0, 1), .35);
+}
 
 // The round pane above the porch shares one primitive with all lit windows.
 // Split only its triangles, leaving the other panes and shared material intact.
@@ -48,12 +62,19 @@ export class StoryScene {
   private readonly button = document.createElement('button');
   private readonly origin: THREE.Vector3;
   private readonly view: THREE.Quaternion;
+  private readonly zoom: number;
   private readonly threshold?: THREE.Vector3;
-  private readonly panels: ReturnType<typeof slidingPanels>;
+  private readonly panels?: ReturnType<typeof slidingPanels>;
   private page?: ReturnType<typeof registerPage>;
   private guard?: ReturnType<typeof storyGuard>;
   private readonly pane?: ReturnType<typeof porchWindow>;
   private readonly fog?: THREE.Fog;
+  private readonly gateLight?: THREE.PointLight;
+  private readonly gate?: ReturnType<typeof storyGate>;
+  private readonly escapeAudio?: ReturnType<Ambience['prepareEscapeAudio']>;
+  private phone?: StoryPhone;
+  private callTrack?: HTMLAudioElement;
+  private callWait = 0;
   private readonly sounds: HTMLAudioElement[] = [];
   private elapsed = 0;
   private ready = false;
@@ -66,16 +87,24 @@ export class StoryScene {
     private audio: Ambience,
     private reduced: boolean,
     private finish: (pad: boolean) => void,
+    private readonly renderer: THREE.WebGLRenderer,
     private readonly husband?: THREE.Group,
   ) {
     this.origin = camera.position.clone();
     this.view = camera.quaternion.clone();
+    this.zoom = camera.zoom;
     const door = house.getObjectByName(kind === 'intro' ? 'Bedroom Door' : 'Main Exit Door');
     this.threshold = door?.position.clone();
-    this.panels = slidingPanels(door, kind === 'intro' ? house.getObjectByName('Keypad') : undefined);
-    if (kind === 'intro') this.page = registerPage(house);
-    if (kind === 'escape') {
+    if (kind === 'intro') {
+      this.panels = slidingPanels(door, house.getObjectByName('Keypad'));
+      this.page = registerPage(house);
+    } else {
+      this.escapeAudio = audio.prepareEscapeAudio();
+      if (door) this.gate = storyGate(door);
       this.pane = porchWindow(house);
+      this.gateLight = new THREE.PointLight(0xa6d6ff, 0, 9);
+      this.gateLight.position.set(.35, 2.6, (this.threshold?.z ?? 34) + 2.3);
+      world.add(this.gateLight);
       if (world.fog instanceof THREE.Fog) {
         this.fog = world.fog;
         world.fog = new THREE.Fog(this.fog.color, 10, 58);
@@ -104,6 +133,15 @@ export class StoryScene {
   update(dt: number, skip = false): void {
     if (this.ready) return;
     const prev = this.elapsed;
+    // Audio starts asynchronously, especially on slower devices. Keep the
+    // subtitles and phone on its clock, but never hang on a stalled download.
+    const track = this.callTrack;
+    if (track && !track.paused && !track.ended && Number.isFinite(track.currentTime)) {
+      const ahead = prev + dt - CALL_AT - track.currentTime;
+      const wait = Math.min(dt, 2 - this.callWait, Math.max(0, ahead));
+      dt -= wait;
+      this.callWait += wait;
+    }
     const t = this.elapsed += dt;
     const cue = (at: number) => !skip && prev < at && t >= at;
     const play = (sound?: HTMLAudioElement) => { if (sound) this.sounds.push(sound); };
@@ -119,10 +157,31 @@ export class StoryScene {
         this.dialog.className = 'story-scene story-ready';
       }
     } else {
-      for (let i = 0; i < 6; i++) if (cue(4.35 + i * .5)) play(this.audio.departingStep(5 - i));
-      if (cue(6.2)) this.pane?.off();
-      if (cue(7.4)) this.audio.latch(true).forEach(play);
-      this.escape(t);
+      const closed = smoothstep(t, GATE_START, GATE_SHUT);
+      const rush = chaseProgress(t);
+      this.escape(t, closed, rush);
+      for (let i = 0; i < 6; i++) if (cue(.16 + i * .39)) play(this.audio.escapeStep(i));
+      for (let i = 0; i < 6; i++) if (cue(RETREAT + .22 + i * .52)) play(this.audio.escapeStep(i));
+      // In Walk, right and left soles land at .39 and .89 of each cycle.
+      // Play one contact even if a slow frame crossed multiple steps.
+      const contacts = Math.floor(rush * CHASE_STEPS + .22);
+      if (contacts > Math.floor(chaseProgress(prev) * CHASE_STEPS + .22)) {
+        play(this.audio.approachingStep(contacts - 1, rush));
+      }
+      if (cue(GATE_SHUT)) this.audio.latch(false).forEach(play);
+      if (cue(GATE_SHUT + .6)) this.pane?.off();
+      if (cue(PHONE_UP)) {
+        this.phone = new StoryPhone();
+        this.dialog.append(this.phone.element);
+        play(this.audio.archivePaper());
+      }
+      if (cue(CALL_AT)) this.callTrack = this.escapeAudio?.play();
+      const callTime = t - CALL_AT;
+      const lift = smoothstep(t, PHONE_UP, PHONE_UP + .85);
+      const reflection = this.phone?.frame(callTime, lift, this.reduced, this.guard?.actor, this.renderer) ?? 0;
+      const fade = smoothstep(callTime, 10.45, 12.5);
+      this.escapeAudio?.frame(closed, reflection * (1 - fade));
+      this.shade(.65 * lift + .35 * fade, fade);
       if (t >= ESCAPE_END) this.finish(false);
     }
   }
@@ -160,7 +219,7 @@ export class StoryScene {
       this.guard = undefined;
     }
     const closed = this.reduced ? Number(t >= 6.65) : smoothstep(t, 6.12, 6.65);
-    this.panels.slide(-1.46 * (1 - closed));
+    this.panels?.slide(-1.46 * (1 - closed));
     const rise = this.reduced ? 1 : smoothstep(t, 6.65, 10);
     this.camera.position.copy(this.origin);
     this.camera.position.y -= (1 - rise) * .86;
@@ -170,27 +229,49 @@ export class StoryScene {
     this.shade(1 - smoothstep(t, 3.6, 4.35));
   }
 
-  private escape(t: number): void {
-    const through = this.reduced ? 1 : smoothstep(t, 0, 1.6);
-    const turn = this.reduced ? 1 : smoothstep(t, 1.6, 5.5);
-    this.camera.position.x = lerp(this.origin.x, 0, through);
-    this.camera.position.z = lerp(this.origin.z, 35.8, through);
-    const pitch = this.reduced ? .09 : .2 * turn - .23 * smoothstep(t, 6.2, 7.25);
-    this.camera.rotation.set(pitch, Math.PI * (1 - turn), 0, 'YXZ');
-    if (this.threshold && t >= 4) {
-      this.showGuard();
-      this.guard?.atGate(this.threshold, t);
+  private escape(t: number, closed: number, rush: number): void {
+    const through = this.reduced ? 1 : smoothstep(t, 0, 2.55);
+    const turn = this.reduced ? 1 : smoothstep(t, 2.15, 5.3);
+    const retreat = this.reduced ? Number(t >= RETREAT + 1.5) : smoothstep(t, RETREAT, PHONE_UP + .5);
+    const lookDown = this.reduced ? 0 : smoothstep(t, PHONE_UP, PHONE_UP + .95);
+    this.camera.position.x = lerp(this.origin.x, 0, through) + retreat * .55;
+    this.camera.position.y = lerp(this.origin.y, 1.65, through);
+    this.camera.position.z = lerp(this.origin.z, (this.threshold?.z ?? 34) + 4, through) + retreat * 3.65;
+    const pitch = .065 * turn - .08 * smoothstep(t, GATE_SHUT, AT_BARS);
+    this.camera.rotation.set(pitch - lookDown * .84, Math.PI * (1 - turn) + .065 * retreat, 0, 'YXZ');
+    // Keep both posts in shot until the leaves meet. Only then push in on the face.
+    const wide = Math.min(1.15, this.camera.aspect * .81);
+    const closeUp = this.reduced ? 0 : smoothstep(t, GATE_SHUT + .2, AT_BARS + 1.45) * (1 - retreat);
+    this.setZoom(lerp(wide, 2.45, closeUp));
+    if (this.gateLight) {
+      this.gateLight.intensity = (15 + 3 * smoothstep(t, GATE_SHUT, AT_BARS)) * turn * (1 - retreat * .85);
     }
-    if (this.reduced ? t >= 7.4 : t >= 6.65) this.panels.slide(-7.1 * (1 - smoothstep(t, 6.65, 7.4)));
-    this.subtitle(t < 3.5 ? 'Aku sudah di luar.' :
-      t < 6.2 ? 'Langkah itu lagi. Makin dekat.' :
-      t < 8.25 ? 'Kututup gerbang tepat di depannya.' :
-      'Saat fajar, kuserahkan foto itu ke polisi.');
-    this.shade(smoothstep(t, 8, 8.25));
+    this.gate?.close(closed);
+    if (this.threshold) {
+      this.showGuard();
+      this.guard?.atGate(this.threshold, this.camera.position, rush, CHASE_STEPS);
+    }
+    const callTime = t - CALL_AT;
+    this.subtitle(t < 3.6 ? 'Gerbangnya terbuka. Lari!' :
+      t < GATE_START ? 'Dia masih mengejarku.' :
+      t < GATE_SHUT ? '[Gerbang besi berderit]' :
+      t < AT_BARS ? '[Selot terkunci]' :
+      t < RETREAT ? 'Dia tertahan di balik pagar.' :
+      t < 15.2 ? 'Aku berhasil keluar.' :
+      callTime < 0 ? 'Foto daftar tahanan itu masih tersimpan.' :
+      callTime < 2.15 ? '[Ponsel berdering]' :
+      callTime < 2.65 ? '' :
+      callTime < 6 ? '“Kamu belum benar-benar pergi.”' : '');
   }
 
-  private shade(darkness: number): void {
-    this.dialog.setAttribute('style', '--gelap:' + darkness);
+  private setZoom(zoom: number): void {
+    if (this.camera.zoom === zoom) return;
+    this.camera.zoom = zoom;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private shade(darkness: number, fade = 0): void {
+    this.dialog.setAttribute('style', '--gelap:' + darkness + ';--fade:' + fade);
   }
 
   private stopSounds(): void {
@@ -200,11 +281,15 @@ export class StoryScene {
 
   dispose(): void {
     this.stopSounds();
+    this.escapeAudio?.dispose();
+    this.gate?.dispose();
+    this.gateLight?.removeFromParent();
+    this.setZoom(this.zoom);
     this.camera.position.copy(this.origin);
     this.camera.quaternion.copy(this.view);
     this.guard?.dispose();
     this.page?.dispose();
-    this.panels.dispose();
+    this.panels?.dispose();
     this.pane?.dispose();
     if (this.fog) this.world.fog = this.fog;
     this.dialog.close();
