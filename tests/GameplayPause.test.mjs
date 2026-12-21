@@ -719,6 +719,79 @@ test('Langkah bervariasi sesuai permukaan dan kecepatan; pengejaran mengalahkan 
   game.stop();
 });
 
+test('Mulai Baru setelah pemuatan mansion membuka adegan sel sebelum kontrol aktif', t => {
+  const game = menuSession(t);
+  game.bootLaunch = { usingPad: false };
+  game.waitingForBootLaunch = true;
+  assert.ok(game.startFromBoot());
+  assert.equal(game.story.kind, 'intro');
+  game.story.button.click();
+  assert.match(game.story.caption.textContent, /nomor sel di sebelah nama Mira/);
+  assert.equal(game.story.button.textContent, 'Mulai');
+  assert.equal(game.controls.isLocked, false);
+  game.story.button.click();
+  assert.equal(game.story, undefined);
+  assert.ok(game.controls.isLocked);
+});
+
+test('Lewati saat pintu bergeser mengembalikan panel, penjaga dan kamera tanpa mengubah misi', t => {
+  const game = menuSession(t);
+  const house = game.scene.mansionModel;
+  const [cell, gate] = house.userData.modelDoors;
+  const keypad = new THREE.Group();
+  keypad.name = 'Keypad';
+  house.add(cell, keypad, gate);
+  game.camera.position.copy(game.checkpoint);
+  game.player.setView(Math.PI);
+  const pov = game.camera.quaternion.clone();
+  const guard = new THREE.Group();
+  guard.add(new THREE.Group());
+  guard.visible = false;
+  guard.position.set(7, 1, 3);
+  game.enemies.push({ root: guard, modelKind: 'husband' });
+  game.beginStory('intro');
+  const intro = game.story;
+  assert.match(intro.caption.textContent, /daftar tahanan/);
+  intro.update(5);
+  assert.match(intro.caption.textContent, /memotret/);
+  const actor = game.scene.instance.children.at(-1);
+  assert.notEqual(actor, guard);
+  intro.update(1.4);
+  intro.update(.05);
+  assert.ok(cell.position.x < 0 && keypad.position.x === cell.position.x);
+  assert.equal(actor.position.x, 0);
+  press('Space');
+  assert.equal(actor.parent, null);
+  assert.equal(cell.position.x, 0);
+  assert.equal(keypad.position.x, 0);
+  assert.equal(guard.visible, false);
+  assert.ok(game.camera.position.equals(game.checkpoint) && game.camera.quaternion.equals(pov));
+  press('Enter');
+  assert.ok(game.controls.isLocked && !game.puzzle.isSolved);
+  assert.equal(game.saveStore.load().status, 'missing');
+
+  guard.visible = true;
+  gate.visible = false;
+  gate.position.z = 34;
+  game.camera.position.set(1, 1.65, 32.8);
+  const exit = game.camera.position.clone();
+  game.inventory.add('Master Key');
+  game.puzzle.submitCode('8714');
+  game.fuseInstalled = true;
+  game.showVictory();
+  const saved = window.localStorage.getItem('the-last-night.save');
+  game.story.update(7);
+  game.story.update(.1);
+  assert.ok(!guard.visible && gate.visible && gate.position.x < 0);
+  assert.ok(Math.abs(game.scene.instance.children.at(-1).position.x) < .3);
+  game.story.button.click();
+  assert.ok(game.ended && game.terminalOverlay && !game.story);
+  assert.ok(game.camera.position.equals(exit) && game.camera.quaternion.equals(pov));
+  assert.ok(!gate.visible && gate.position.x === 0 && guard.visible);
+  assert.deepEqual(guard.position.toArray(), [7, 1, 3]);
+  assert.equal(window.localStorage.getItem('the-last-night.save'), saved);
+});
+
 test('Pembuka penuh menunggu Mulai, menjaga spawn dan membekukan input', t => {
   const game = menuSession(t);
   game.camera.position.copy(game.checkpoint);
@@ -737,7 +810,7 @@ test('Pembuka penuh menunggu Mulai, menjaga spawn dan membekukan input', t => {
   for (let i = 0; i <= 150; i++) game.renderFrame(1000 + i * 100);
   assert.equal(latch.mock.calls[0].arguments[0], false);
   assert.equal(steps.mock.callCount(), 6);
-  assert.equal(game.story.caption.textContent, 'Aku harus keluar dari sini.');
+  assert.equal(game.story.caption.textContent, 'Nomor di pintu ini sama dengan nomor sel di sebelah nama Mira.');
   assert.equal(document.activeElement.textContent, 'Mulai');
   assert.equal(game.controls.isLocked, false);
   assert.equal(game.padMenu.open, false);

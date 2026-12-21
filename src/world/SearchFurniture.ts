@@ -30,6 +30,7 @@ export class SearchFurniture extends THREE.Group {
       mesh.userData.collisionEligible = parent !== this.panel;
       mesh.userData.collisionIgnore = parent === this.panel;
       parent.add(mesh);
+      return mesh;
     };
     this.add(this.panel);
     if (this.drawer) {
@@ -52,7 +53,7 @@ export class SearchFurniture extends THREE.Group {
         const paper = new THREE.MeshStandardMaterial({color:0xc4ae85});
         box(this, trim,.32,.012,.4,-.48,.981,0);
         box(this, paper,.3,.038,.38,-.48,1.006,0);
-        box(this, trim,.32,.012,.4,-.48,1.031,0);
+        box(this, trim,.32,.012,.4,-.48,1.031,0).name = 'Duty register';
         box(this, brass,.16,.004,.07,-.48,1.039,-.06);
         box(this, brass,.018,.018,.2,-.23,.984,.04);
       }

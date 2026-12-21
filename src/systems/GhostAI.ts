@@ -153,6 +153,8 @@ export class GhostAI {
       pivot.scale.setScalar((child ? 0.78 : 1.93) / (bounds.max.y - bounds.min.y));
       pivot.rotation.y = child ? -Math.PI / 2 : Math.PI;
       pivot.add(scene);
+      // A cutscene can animate a copy without seeking the patrol mixer.
+      this.root.animations = animations;
       this.root.add(pivot);
       this.motion = new GhostMotion(this.root, pivot, houseRoot.userData.walkableSurfaces ?? [], child);
       this.loading = false;

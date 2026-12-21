@@ -177,6 +177,23 @@ test('Setrum gagal, berhasil, jeda, Muat dan daya habis mengikuti timer gameplay
   assert.equal(game.stunCooldown,8);
 });
 
+test('Catatan Mira hanya muncul sekali dari peti, termasuk setelah Muat dalam sesi yang sama', t => {
+  const {game, take, model} = setup(t);
+  const before = game.createSaveData();
+  const feedback = game.clueFeedback;
+  model.getObjectByName('Fuse').userData.dropped = true;
+  take('Fuse');
+  assert.match(feedback.root.textContent, /Barang Diambil/);
+  assert.ok(game.restoreSaveData(before));
+  take('Fuse');
+  assert.ok(game.inventory.has('Fuse'));
+  assert.match(feedback.root.textContent, /14 Oktober 1987: .*Mira dikunci di Sel B1.*\nNara: Di baris terakhir/);
+  assert.equal(game.foundDocuments.has('archive'), false);
+  assert.ok(game.restoreSaveData(before));
+  take('Fuse');
+  assert.match(feedback.root.textContent, /Barang Diambil/);
+});
+
 test('Jurnal disembunyikan hingga ditemukan, dapat dibaca ulang dan dipulihkan dari save lama', t => {
   const {game,take,click} = setup(t);
   press('KeyJ');
@@ -195,9 +212,11 @@ test('Jurnal disembunyikan hingga ditemukan, dapat dibaca ulang dan dipulihkan d
   click('Jurnal');
   assert.equal(game.controls.isLocked,false);
   assert.match(text(game.padMenu),/1987/);
+  assert.match(text(game.padMenu),/panggil Ayah/);
   press('ArrowDown');
   press('ArrowDown');
   assert.match(text(game.padMenu),/14 Oktober/);
+  assert.match(text(game.padMenu),/gading di ruang makan.*\sTuan minta kamar Nyonya/);
   press('Enter');
   press('Enter');
   assert.equal(game.puzzle.getState().cluesExamined,1);

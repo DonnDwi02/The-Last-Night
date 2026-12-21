@@ -25,7 +25,7 @@ export class ClueFeedback {
   }
 
   notify(title: string, information: string, priority = 1): void {
-    const text = title + ' — ' + information;
+    const text = title + (title.endsWith(':') ? ' ' : ' — ') + information;
     if (priority === 0) this.pending = this.pending.filter(item => item.priority !== 0);
     if (!this.root.hidden) {
       if (this.root.textContent === text || this.pending.some(item => item.text === text)) return;
@@ -43,7 +43,7 @@ export class ClueFeedback {
     this.priority = priority;
     this.root.textContent = text;
     this.root.hidden = false;
-    this.remainingSeconds = 6;
+    this.remainingSeconds = text.includes('\n') ? Math.max(6, Math.ceil(text.length / 17)) : 6;
   }
 
   update(deltaSeconds: number): void {

@@ -259,12 +259,16 @@ canvas {
 
 .victory-overlay section {
   width: min(32rem, calc(100vw - 2rem));
-  padding: 2.2rem;
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  padding: clamp(1rem, 4vw, 2.2rem);
+  line-height: 1.5;
   border: 1px solid #806b50;
   background: #141312;
 }
 
 .victory-overlay h1 {
+  font-size: clamp(1.4rem, 5vw, 2rem);
   color: #d8bd91;
   letter-spacing: 0.18em;
 }
@@ -387,6 +391,7 @@ canvas {
 .interaction-prompt { bottom: 7.5rem; border-radius: 0; }
 .clue-feedback {
   bottom: 1.35rem;
+  white-space: pre-line;
   right: 1.25rem;
   max-width: min(31vw, 25rem);
   line-height: 1.5;
@@ -470,6 +475,9 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
 @media (max-width: 900px) {
   .clue-feedback { bottom: 11rem; max-width: 42vw; }
   .pad-menu.panel-inventory[open] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 600px), (max-height: 500px) {
+  .clue-feedback { bottom: 6rem; max-width: min(28rem, calc(100vw - 2.5rem)); }
 }
 
 .mansion-preview {
@@ -575,21 +583,41 @@ body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overla
   margin: 0;
   padding: 0;
   border: 0;
-  background: linear-gradient(#000c, transparent 20% 65%, #000d),
+  overflow: hidden;
+  background: linear-gradient(#000c, transparent 20% 62%, #000e),
     radial-gradient(ellipse, transparent 42%, #030407b0), rgb(0 0 0 / var(--gelap, 1));
   color: #f4ebdb;
 }
 .story-scene::backdrop { background: transparent; }
 .story-scene p {
   position: absolute;
-  inset: auto 5% 19%;
+  inset: auto 4% max(17%, 4.75rem);
+  max-width: 46ch;
+  margin: 0 auto;
+  text-wrap: balance;
   text-align: center;
-  font: italic clamp(1.3rem, 3vw, 2.1rem)/1.4 Georgia, serif;
+  font: italic clamp(1.1rem, min(2.5vw, 4.5vh), 2rem)/1.35 Georgia, serif;
   text-shadow: 0 2px 8px #000, 0 0 24px #000;
+}
+.story-photo::before {
+  content: '';
+  position: absolute;
+  inset: 15% 15% 29%;
+  background:
+    linear-gradient(currentColor, currentColor) left top,
+    linear-gradient(currentColor, currentColor) right top,
+    linear-gradient(currentColor, currentColor) left bottom,
+    linear-gradient(currentColor, currentColor) right bottom;
+  background-size: 1.6rem 2px;
+  background-repeat: no-repeat;
+  border-inline: 2px solid;
+  mask-image: linear-gradient(black 1.6rem, transparent 1.6rem calc(100% - 1.6rem), black 0);
+  opacity: .75;
+  pointer-events: none;
 }
 .story-scene button {
   position: absolute;
-  bottom: 7%;
+  bottom: min(5%, 2rem);
   right: 6%;
   color: #f4ebdb;
   border: 1px solid #b69968;

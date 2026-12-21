@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { Ambience } from '../systems/Ambience';
+import { registerPage, slidingPanels, storyGuard } from './StoryProps';
 
-const { smoothstep } = THREE.MathUtils;
+const { smoothstep, lerp } = THREE.MathUtils;
+const INTRO_END = 13;
+const ESCAPE_END = 10.5;
 
 // The round pane above the porch shares one primitive with all lit windows.
 // Split only its triangles, leaving the other panes and shared material intact.
@@ -45,6 +48,10 @@ export class StoryScene {
   private readonly button = document.createElement('button');
   private readonly origin: THREE.Vector3;
   private readonly view: THREE.Quaternion;
+  private readonly threshold?: THREE.Vector3;
+  private readonly panels: ReturnType<typeof slidingPanels>;
+  private page?: ReturnType<typeof registerPage>;
+  private guard?: ReturnType<typeof storyGuard>;
   private readonly pane?: ReturnType<typeof porchWindow>;
   private readonly fog?: THREE.Fog;
   private readonly sounds: HTMLAudioElement[] = [];
@@ -59,9 +66,14 @@ export class StoryScene {
     private audio: Ambience,
     private reduced: boolean,
     private finish: (pad: boolean) => void,
+    private readonly husband?: THREE.Group,
   ) {
     this.origin = camera.position.clone();
     this.view = camera.quaternion.clone();
+    const door = house.getObjectByName(kind === 'intro' ? 'Bedroom Door' : 'Main Exit Door');
+    this.threshold = door?.position.clone();
+    this.panels = slidingPanels(door, kind === 'intro' ? house.getObjectByName('Keypad') : undefined);
+    if (kind === 'intro') this.page = registerPage(house);
     if (kind === 'escape') {
       this.pane = porchWindow(house);
       if (world.fog instanceof THREE.Fog) {
@@ -85,7 +97,7 @@ export class StoryScene {
   confirm(pad: boolean): void {
     if (this.kind === 'intro' && !this.ready) {
       this.stopSounds();
-      this.update(13, true);
+      this.update(INTRO_END - this.elapsed, true);
     } else this.finish(pad);
   }
 
@@ -96,28 +108,85 @@ export class StoryScene {
     const cue = (at: number) => !skip && prev < at && t >= at;
     const play = (sound?: HTMLAudioElement) => { if (sound) this.sounds.push(sound); };
     if (this.kind === 'intro') {
-      if (cue(.45)) this.audio.latch(false).forEach(play);
-      for (let i = 0; i < 6; i++) if (cue(1.5 + i * .72)) play(this.audio.departingStep(i));
-      const rise = this.reduced ? 1 : smoothstep(t, 3, 10);
-      this.camera.position.y = this.origin.y - (1 - rise) * .86;
-      this.camera.rotation.set(-.44 * (1 - rise), Math.PI, 0, 'YXZ');
-      this.shade(1 - smoothstep(t, 2, 8));
-      if (t >= 10 && !this.caption.textContent) this.caption.textContent = 'Aku harus keluar dari sini.';
-      if (t >= 13) {
+      if (cue(.35)) play(this.audio.archivePaper());
+      if (cue(3.25)) this.audio.playLatch();
+      if (cue(6.65)) this.audio.latch(false).forEach(play);
+      for (let i = 0; i < 6; i++) if (cue(7 + i * .72)) play(this.audio.departingStep(i));
+      this.intro(t);
+      if (t >= INTRO_END) {
         this.ready = true;
         this.button.textContent = 'Mulai';
         this.dialog.className = 'story-scene story-ready';
       }
     } else {
-      const turn = this.reduced ? 1 : smoothstep(t, 1.6, 5.5);
-      this.camera.position.z = THREE.MathUtils.lerp(this.origin.z, 35.8, this.reduced ? 1 : smoothstep(t, 0, 1.6));
-      this.camera.rotation.set(.2 * turn, Math.PI * (1 - turn), 0, 'YXZ');
+      for (let i = 0; i < 6; i++) if (cue(4.35 + i * .5)) play(this.audio.departingStep(5 - i));
       if (cue(6.2)) this.pane?.off();
       if (cue(7.4)) this.audio.latch(true).forEach(play);
-      this.shade(t >= 8.25 ? 1 : 0);
-      if (t >= 8.25 && !this.caption.textContent) this.caption.textContent = 'Kamu berhasil kabur.';
-      if (t >= 10.5) this.finish(false);
+      this.escape(t);
+      if (t >= ESCAPE_END) this.finish(false);
     }
+  }
+
+  private subtitle(text: string): void {
+    if (this.caption.textContent !== text) this.caption.textContent = text;
+  }
+
+  private showGuard(): void {
+    // The model loads asynchronously. Never hold up a scene or a skip for it.
+    if (!this.guard && this.husband?.children.length) this.guard = storyGuard(this.husband, this.world);
+  }
+
+  private intro(t: number): void {
+    this.subtitle(t < 3.6 ? 'Katanya Mira pergi. Tapi namanya ada di daftar tahanan.' :
+      t < 6.65 ? 'Pemilik rumah memergokiku memotret halaman itu.' :
+      t < 10 ? 'Dia mengunciku di bawah tanah. Aku harus keluar.' :
+      'Nomor di pintu ini sama dengan nomor sel di sebelah nama Mira.');
+    if (t < 3.6 && this.page) {
+      this.page.frame(this.camera, this.reduced ? .65 : smoothstep(t, 0, 3.2));
+      this.dialog.className = 'story-scene story-photo';
+      this.shade(1 - smoothstep(t, 0, .45) + smoothstep(t, 3.2, 3.45));
+      return;
+    }
+    if (this.page) {
+      this.page.dispose();
+      this.page = undefined;
+      this.dialog.className = 'story-scene';
+    }
+    if (this.threshold && t >= 3.6 && t < 6.65) {
+      this.showGuard();
+      this.guard?.atDoor(this.threshold, t - 3.6);
+    } else if (this.guard) {
+      this.guard.dispose();
+      this.guard = undefined;
+    }
+    const closed = this.reduced ? Number(t >= 6.65) : smoothstep(t, 6.12, 6.65);
+    this.panels.slide(-1.46 * (1 - closed));
+    const rise = this.reduced ? 1 : smoothstep(t, 6.65, 10);
+    this.camera.position.copy(this.origin);
+    this.camera.position.y -= (1 - rise) * .86;
+    this.camera.position.z += (1 - rise) * 1.05;
+    this.camera.quaternion.copy(this.view);
+    this.camera.rotateX(.23 * (1 - rise));
+    this.shade(1 - smoothstep(t, 3.6, 4.35));
+  }
+
+  private escape(t: number): void {
+    const through = this.reduced ? 1 : smoothstep(t, 0, 1.6);
+    const turn = this.reduced ? 1 : smoothstep(t, 1.6, 5.5);
+    this.camera.position.x = lerp(this.origin.x, 0, through);
+    this.camera.position.z = lerp(this.origin.z, 35.8, through);
+    const pitch = this.reduced ? .09 : .2 * turn - .23 * smoothstep(t, 6.2, 7.25);
+    this.camera.rotation.set(pitch, Math.PI * (1 - turn), 0, 'YXZ');
+    if (this.threshold && t >= 4) {
+      this.showGuard();
+      this.guard?.atGate(this.threshold, t);
+    }
+    if (this.reduced ? t >= 7.4 : t >= 6.65) this.panels.slide(-7.1 * (1 - smoothstep(t, 6.65, 7.4)));
+    this.subtitle(t < 3.5 ? 'Aku sudah di luar.' :
+      t < 6.2 ? 'Langkah itu lagi. Makin dekat.' :
+      t < 8.25 ? 'Kututup gerbang tepat di depannya.' :
+      'Saat fajar, kuserahkan foto itu ke polisi.');
+    this.shade(smoothstep(t, 8, 8.25));
   }
 
   private shade(darkness: number): void {
@@ -133,6 +202,9 @@ export class StoryScene {
     this.stopSounds();
     this.camera.position.copy(this.origin);
     this.camera.quaternion.copy(this.view);
+    this.guard?.dispose();
+    this.page?.dispose();
+    this.panels.dispose();
     this.pane?.dispose();
     if (this.fog) this.world.fog = this.fog;
     this.dialog.close();
