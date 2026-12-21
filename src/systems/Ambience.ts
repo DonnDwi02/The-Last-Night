@@ -22,7 +22,7 @@ export class Ambience {
   private context?: AudioContext;
   private output?: GainNode;
   private level = 1;
-  private readonly musicLevel = 0.28;
+  private musicLevel = 0.28;
   private readonly doorLevel = 0.55;
   private readonly effects = new Map<HTMLAudioElement, number>();
 
@@ -123,9 +123,9 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
-  private effect(path: string, gain: number, rate = 1, pan?: number, behind = false): HTMLAudioElement | undefined {
+  private effect(path: string | HTMLAudioElement, gain: number, rate = 1, pan?: number, behind = false): HTMLAudioElement | undefined {
     if (document.hidden) return;
-    const sound = new Audio(path);
+    const sound = typeof path === 'string' ? new Audio(path) : path;
     sound.volume = gain * this.level;
     if (behind && this.context?.state === 'running' && this.context.createPanner) {
       const direction = this.context.createPanner();
@@ -161,8 +161,75 @@ export class Ambience {
   }
 
   departingStep(index: number): HTMLAudioElement | undefined {
+    return this.guardStep(index, .65 * .68 ** index, -.1 - index * .12);
+  }
+
+  approachingStep(index: number, progress: number): HTMLAudioElement | undefined {
+    return this.guardStep(index, .1 + .6 * progress ** 2, .05);
+  }
+
+  private guardStep(index: number, gain: number, pan: number): HTMLAudioElement | undefined {
     const file = 'LangkahHusband0' + (index % 4 + 1) + '_SoundEffect.mp3';
-    return this.effect('/assets/audio/enemies/mansion/' + file, .65 * .68 ** index, 1, -.1 - index * .12);
+    return this.effect('/assets/audio/enemies/mansion/' + file, gain, 1, pan);
+  }
+
+  escapeStep(index: number): HTMLAudioElement | undefined {
+    const file = 'LangkahPemainTanah0' + (index % 4 + 1) + '_SoundEffect.mp3';
+    return this.effect('/assets/audio/player/footsteps/soil/' + file, .44, 1, index % 2 ? -.15 : .15);
+  }
+
+  prepareEscapeAudio() {
+    // Load while the gate opens. The ring and the voice share a single track.
+    const sound = new Audio('/assets/audio/PanggilanTerakhir.wav');
+    const previousLevel = this.musicLevel;
+    const ctx = this.context;
+    const bus = ctx?.createGain();
+    const tones: OscillatorNode[] = [];
+    if (ctx && bus && this.output) {
+      bus.gain.value = 0;
+      bus.connect(this.output);
+      for (const type of ['triangle', 'sine'] as const) {
+        const tone = ctx.createOscillator();
+        tone.type = type;
+        tone.connect(bus);
+        tone.start();
+        tones.push(tone);
+      }
+    }
+    const sync = () => {
+      if (document.hidden && bus && ctx) {
+        bus.gain.cancelScheduledValues(ctx.currentTime);
+        bus.gain.value = 0;
+      }
+      if (!this.effects.has(sound)) return;
+      if (document.hidden) sound.pause();
+      else void sound.play().catch(() => this.stopCue(sound));
+    };
+    document.addEventListener('visibilitychange', sync);
+    this.musicLevel = .08;
+    this.music.volume = this.musicLevel * this.level;
+    return {
+      // Follow the visible hinge angle, then reuse the pair for the low
+      // beating note under the reflection. Neither outlives the cutscene.
+      frame: (closed: number, reflection: number) => {
+        if (!ctx || !bus || !tones.length) return;
+        const moving = closed > 0 && closed < 1;
+        const creak = 185 + 95 * closed + 11 * Math.sin(closed * 57);
+        tones[0].frequency.value = moving ? creak : 53;
+        tones[1].frequency.value = moving ? creak * 2.017 : 54.4;
+        const level = moving ? .035 * Math.sin(Math.PI * closed) ** .5 : .09 * reflection;
+        bus.gain.setTargetAtTime(level, ctx.currentTime, .025);
+      },
+      play: () => this.effect(sound, .95),
+      dispose: () => {
+        for (const tone of tones) tone.stop();
+        bus?.disconnect();
+        document.removeEventListener('visibilitychange', sync);
+        this.stopCue(sound);
+        this.musicLevel = previousLevel;
+        this.music.volume = this.musicLevel * this.level;
+      },
+    };
   }
 
   archivePaper(): HTMLAudioElement | undefined {

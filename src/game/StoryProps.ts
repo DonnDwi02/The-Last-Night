@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
-// A temporary page on the guard's book. It never becomes a collectible or a collider.
-export function registerPage(house: THREE.Object3D) {
-  const book = house.getObjectByName('Duty register');
-  if (!book) return;
+// The phone briefly shows the very page Nara photographed in the opening.
+export function registerImage() {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 960;
@@ -35,6 +33,15 @@ export function registerPage(house: THREE.Object3D) {
   ink.beginPath();
   ink.ellipse(263, 454, 149, 67, -.1, 0, Math.PI * 2);
   ink.stroke();
+  return canvas;
+}
+
+// A temporary page on the guard's book. It never becomes a collectible or a collider.
+export function registerPage(house: THREE.Object3D) {
+  const book = house.getObjectByName('Duty register');
+  if (!book) return;
+  const canvas = registerImage();
+  if (!canvas) return;
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const page = new THREE.Mesh(new THREE.PlaneGeometry(.30, .38),
@@ -80,10 +87,72 @@ export function slidingPanels(...nodes: (THREE.Object3D | undefined)[]) {
   };
 }
 
+// bindEstateGate keeps both leaves in a single non-indexed iron mesh.
+function splitLeaves(gate: THREE.Object3D, iron: THREE.Mesh) {
+  const pos = iron.geometry.getAttribute('position');
+  const sides: number[][] = [[], []];
+  for (let i = 0; i < pos.count; i += 3) {
+    const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+    // Only the inner faces of the meeting stiles overlap the seam by 1 cm.
+    const left = Math.abs(x) < .015 ? x > 0 : x < 0;
+    sides[left ? 0 : 1].push(i, i + 1, i + 2);
+  }
+  return sides.map((indices, index) => {
+    const hinge = new THREE.Group();
+    hinge.position.x = index === 0 ? -3.5 : 3.5;
+    const geometry = iron.geometry.clone();
+    geometry.setIndex(indices);
+    const bars = new THREE.Mesh(geometry, iron.material);
+    bars.position.copy(iron.position).sub(hinge.position);
+    hinge.add(bars);
+    gate.add(hinge);
+    return { hinge, geometry };
+  });
+}
+
+// The victory save already records the successful exit. Only the scene owns
+// the temporary latch, including on builds without separable ironwork.
+export function storyGate(gate: THREE.Object3D) {
+  const iron = gate.children.find(node => node instanceof THREE.Mesh && node.material.name === 'iron');
+  const leaves = iron instanceof THREE.Mesh ? splitLeaves(gate, iron) : [];
+  const visible = gate.visible, ironVisible = iron?.visible;
+  const { isOpen, locked } = gate.userData;
+  let latched = false;
+  return {
+    close(progress: number) {
+      latched ||= progress >= 1;
+      gate.visible = latched || leaves.length > 0;
+      if (latched) {
+        gate.userData.isOpen = false;
+        gate.userData.locked = true;
+      }
+      if (iron) iron.visible = latched;
+      for (const [i, { hinge }] of leaves.entries()) {
+        hinge.visible = !latched;
+        hinge.rotation.y = latched ? 0 : (i === 0 ? 1 : -1) * (1 - progress) * Math.PI / 2;
+      }
+    },
+    dispose() {
+      gate.visible = visible;
+      if (iron) iron.visible = ironVisible!;
+      if (isOpen === undefined) delete gate.userData.isOpen;
+      else gate.userData.isOpen = isOpen;
+      if (locked === undefined) delete gate.userData.locked;
+      else gate.userData.locked = locked;
+      for (const { hinge, geometry } of leaves) {
+        hinge.removeFromParent();
+        geometry.dispose();
+      }
+    },
+  };
+}
+
 // Share the loaded meshes and textures, but keep bones, clip times and transforms
 // independent of the live guard, even if he was stunned when the gate opened.
 export function storyGuard(source: THREE.Group, world: THREE.Scene) {
   const actor = clone(source);
+  // The live rig may have a height offset from climbing stairs.
+  if (actor.children[0]) actor.children[0].position.y = 0;
   const visible = source.visible;
   source.visible = false;
   actor.visible = true;
@@ -93,30 +162,32 @@ export function storyGuard(source: THREE.Group, world: THREE.Scene) {
     const clip = actor.animations.find(a => a.name.toLowerCase() === name);
     return clip && mixer.clipAction(clip).play();
   };
-  const idle = play('idle'), walk = play('walk'), attack = play('attack');
+  const idle = play('idle'), walk = play('walk');
   return {
+    actor,
     atDoor(threshold: THREE.Vector3, time: number) {
       actor.position.copy(threshold);
       actor.position.z += .55;
       actor.rotation.y = Math.PI;
       idle?.setEffectiveWeight(1);
       walk?.setEffectiveWeight(0);
-      attack?.setEffectiveWeight(0);
       // The idle clip turns his head away. Leave him staring into the cell.
       mixer.setTime(1.5 * (1 - THREE.MathUtils.smoothstep(time, .5, 1.55)));
     },
-    atGate(threshold: THREE.Vector3, time: number) {
-      const rush = THREE.MathUtils.clamp((time - 4) / 3, 0, 1);
+    atGate(threshold: THREE.Vector3, eye: THREE.Vector3, rush: number, steps: number) {
       actor.position.copy(threshold);
-      actor.position.x += .19 * rush;
-      actor.position.z -= .62 + 8 * (1 - rush);
-      actor.rotation.y = 0;
-      const strike = THREE.MathUtils.smoothstep(time, 6.7, 7.05);
-      idle?.setEffectiveWeight(0);
-      walk?.setEffectiveWeight(1 - strike);
-      attack?.setEffectiveWeight(strike);
-      if (walk) walk.time = ((time - 4) * 1.65) % walk.getClip().duration;
-      if (attack) attack.time = Math.max(0, time - 6.7);
+      // GhostAI's model pivot already faces local +Z. Aim that axis along
+      // the actual path, then follow Nara with the gaze from inside the bars.
+      const dx = -.3, dz = 13;
+      actor.position.x += .24 - dx * (1 - rush);
+      actor.position.z -= .62 + dz * (1 - rush);
+      const still = THREE.MathUtils.smoothstep(rush, .96, 1);
+      const watch = Math.atan2(eye.x - actor.position.x, eye.z - actor.position.z);
+      actor.rotation.set(0, THREE.MathUtils.lerp(Math.atan2(dx, dz), watch, still), 0);
+      idle?.setEffectiveWeight(still);
+      walk?.setEffectiveWeight(1 - still);
+      // One loop covers two 65 cm steps. Stop advancing when the feet stop.
+      if (walk) walk.time = (rush * steps / 2 % 1) * walk.getClip().duration;
       mixer.update(0);
     },
     dispose() {

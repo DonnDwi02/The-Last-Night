@@ -4,14 +4,14 @@ export class InteractionPrompt {
   private readonly element = document.createElement('div');
   private readonly crosshair = document.createElement('div');
 
-  constructor() {
+  constructor(parent: HTMLElement = document.body) {
     this.element.className = 'interaction-prompt';
     this.element.setAttribute('aria-live', 'polite');
     this.element.hidden = true;
     this.crosshair.className = 'crosshair';
     this.crosshair.hidden = true;
     this.crosshair.setAttribute('aria-hidden', 'true');
-    document.body.append(this.crosshair, this.element);
+    parent.append(this.crosshair, this.element);
   }
 
   setAiming(visible: boolean, hasTarget: boolean): void {

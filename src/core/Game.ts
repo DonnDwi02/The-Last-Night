@@ -118,6 +118,7 @@ export class Game {
       ? '' : ' · ' + Math.ceil(effect.remainingSeconds) + ' dtk') : '';
   }
 
+  private readonly gameplayUI = document.createElement('div');
   private readonly hud = document.createElement('aside');
   private readonly flashlight: FlashlightRig;
   private readonly saveGroundRay = new THREE.Raycaster();
@@ -238,7 +239,9 @@ export class Game {
     this.warningEdge.className = 'ghost-warning';
     this.warningEdge.hidden = true;
     this.warningEdge.setAttribute('aria-hidden', 'true');
-    container.append(this.hud, this.hotbar.element, this.roomMap.element, this.warningEdge);
+    this.gameplayUI.className = 'gameplay-ui';
+    this.gameplayUI.append(this.hud, this.hotbar.element, this.roomMap.element, this.warningEdge);
+    container.append(this.gameplayUI);
     this.controls = new Controls(this.camera, this.renderer.instance.domElement, () => {
       if (this.running && this.scene.mansionModel && !this.ended && !this.keypad.isOpen &&
           !this.padMenu.open && !this.pad.active) this.openPadMenu();
@@ -255,8 +258,8 @@ export class Game {
       (ray, distance) => this.prisonStart && this.blocksInteraction(ray, distance));
     this.puzzle = new PuzzleSystem();
     this.applySettings();
-    this.interactionPrompt = new InteractionPrompt();
-    this.clueFeedback = new ClueFeedback();
+    this.interactionPrompt = new InteractionPrompt(this.gameplayUI);
+    this.clueFeedback = new ClueFeedback(this.gameplayUI);
     let restorePointerAfterKeypad = false;
     this.keypad = new KeypadUI(
       this.puzzle,
@@ -423,6 +426,7 @@ export class Game {
 
   private enterPlay(usingPad: boolean): void {
     this.previousFrameTime = 0;
+    this.gameplayUI.hidden = false;
     this.pad.requireNeutral();
     this.pad.active = usingPad;
     this.puzzle.setPaused(false);
@@ -431,10 +435,14 @@ export class Game {
   }
 
   private beginStory(kind: 'intro' | 'escape'): void {
+    if (this.story || (kind === 'escape' && (!this.ended || this.endings.current !== 'escape'))) return;
+    this.gameplayUI.hidden = true;
     this.controls.setGameplayInputLocked(true);
     this.pad.requireNeutral();
     this.puzzle.setPaused(true);
     this.interactionPrompt.setAiming(false, false);
+    this.interactionPrompt.update(undefined);
+    this.clueFeedback.clear();
     this.warningEdge.hidden = true;
     if (kind === 'escape') {
       this.flashlight.model.visible = this.flashlight.light.visible = false;
@@ -450,7 +458,7 @@ export class Game {
         this.pad.requireNeutral();
         if (kind === 'intro') this.enterPlay(usingPad);
         else this.showResults();
-      }, this.enemies.find(enemy => enemy.modelKind === 'husband')?.root);
+      }, this.renderer.instance, this.enemies.find(enemy => enemy.modelKind === 'husband')?.root);
   }
 
   get deltaTime(): number {
@@ -499,10 +507,7 @@ export class Game {
     this.keypad.dispose();
     this.interactionPrompt.dispose();
     this.clueFeedback.dispose();
-    this.hud.remove();
-    this.warningEdge.remove();
-    this.roomMap.element.remove();
-    this.hotbar.element.remove();
+    this.gameplayUI.remove();
     window.removeEventListener('keydown', this.onMenuKey);
     this.padMenu.remove();
     this.controls.dispose();
@@ -1087,8 +1092,9 @@ export class Game {
             return;
           }
           if (door.name === 'Main Exit Door') {
+            if (this.ended || this.story) return;
             const hasKey = this.inventory.has('Master Key');
-            const secured = !!this.relay?.length && this.relayStep < relayOrder.length;
+            const secured = this.isGateSecured();
             if (!this.fuseInstalled || !hasKey || secured) {
               const missing = [
                 !this.fuseInstalled ? 'memasang sekring di panel' : '',
@@ -1755,6 +1761,7 @@ export class Game {
   }
 
   private loadGame(confirmed = false): void {
+    if (this.story) return;
     const result = this.saveStore.load();
     if (!confirmed && result.status === 'ok' && !this.ended) {
       const current = validateGameSave({ ...this.createSaveData(), savedAt: result.data.savedAt });
@@ -1874,8 +1881,11 @@ export class Game {
     this.controls.setGameplayInputLocked(false);
     this.cancelHideMotion();
     this.activeDoor = undefined;
-    this.terminalOverlay?.remove();
-    this.terminalOverlay = undefined;
+    if (this.terminalOverlay) {
+      this.terminalOverlay.remove();
+      this.terminalOverlay = undefined;
+      this.gameplayUI.hidden = false;
+    }
     this.ended = false;
     this.puzzle.setPaused(false);
     this.hud.inert = false;
@@ -2236,11 +2246,15 @@ export class Game {
     section?.append(hint);
   }
 
+  private isGateSecured(): boolean {
+    return !!this.relay?.length && this.relayStep < relayOrder.length;
+  }
+
   private showVictory(): void {
     if (this.ended) return;
     const firstEscape = this.endings.current === 'none';
-    if (firstEscape &&
-        !this.endings.completeEscape(this.fuseInstalled, this.inventory.has('Master Key'))) return;
+    if (firstEscape && (this.isGateSecured() ||
+        !this.endings.completeEscape(this.fuseInstalled, this.inventory.has('Master Key')))) return;
     if (this.endings.current !== 'escape') return;
     this.ended = true;
     this.controls.setGameplayInputLocked(true);
@@ -2254,11 +2268,12 @@ export class Game {
   }
 
   private showResults(): void {
+    this.gameplayUI.hidden = true;
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
     overlay.innerHTML = `<section><h1>KAMU BERHASIL KELUAR</h1>
       <p>Pada 14 Oktober 1987, Mira tidak pergi. Suaminya mengunci dia di bawah rumah. Aku keluar membawa bukti yang dia ingin semua orang lupakan.</p>
-      <p>Saat fajar, Nara menyerahkan foto daftar tahanan kepada polisi.</p>
+      <p>Gerbang itu menahannya. Tapi saat layar ponselku gelap, wajahnya masih terpantul di sana.</p>
       <button type="button">MAIN LAGI</button></section>`;
     this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
