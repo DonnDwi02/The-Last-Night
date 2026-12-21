@@ -33,6 +33,24 @@ async function loadMansion(t) {
   return {game,root,collision,loads};
 }
 
+test('GLB • model musuh ditunda di menu dan hanya diminta sekali saat mulai', async t => {
+  const {game,root,collision,loads} = await loadMansion(t);
+  const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');
+  const initial = loads.length;
+  for (const kind of ['child', 'husband']) {
+    game.enemies.push(new GhostAI(root, undefined, kind, collision, true));
+  }
+  game.openMainMenu();
+  game.mainMenu.buttons[0].click();
+  assert.equal(loads.length, initial);
+  game.mainMenu.buttons[1].click();
+  assert.equal(loads.length, initial + 2);
+  for (const guard of game.enemies) guard.activate();
+  await Promise.all(loads);
+  assert.ok(game.enemies.every(guard => guard.root.visible && guard.motion));
+  assert.equal(loads.length, initial + 2);
+});
+
 test('GLB • alat kejut hanya mengenai sasaran yang dibidik dan pulih setelah Muat', async t => {
   const {game,root,collision,loads} = await loadMansion(t);
   const {GhostAI} = await server.ssrLoadModule('/src/systems/GhostAI.ts');

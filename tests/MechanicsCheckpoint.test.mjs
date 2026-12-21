@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { menuSession, press, server } from './MechanicsHarness.mjs';
+import { startWithSkippedIntro, menuSession, press, server } from './MechanicsHarness.mjs';
 
 const { GHOST_DIFFICULTY } = await server.ssrLoadModule('/src/systems/GhostAI.ts');
 const click = (game, label) => game.padMenu.children.find(el => el.textContent === label).click();
@@ -48,7 +48,7 @@ for (const [level, lives, limit] of [['easy', 5, null], ['normal', 3, 5], ['hard
     if (level !== 'normal') press(level === 'easy' ? 'ArrowLeft' : 'ArrowRight');
     game.mainMenu.editor.actions.find(a => a.element.textContent === 'Terapkan').element.click();
     press('Escape');
-    game.mainMenu.buttons[0].click();
+    startWithSkippedIntro(game);
     assert.equal(game.lives, lives);
     assert.equal(game.puzzle.getState().attemptsRemaining, limit);
     for (let i = 0; i < (limit ?? 12); i++) game.puzzle.submitCode('0000', 100);

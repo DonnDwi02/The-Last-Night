@@ -52,7 +52,7 @@ export class MainMenu {
 
   dispose(): void {
     this.editor?.dispose();
-    window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('keydown', this.onKey, { capture: true });
     window.removeEventListener('storage', this.onStorage);
     this.dialog.close();
     this.dialog.remove();
@@ -137,6 +137,9 @@ export class MainMenu {
     this.button('Mulai Baru', () => this.startNew());
     this.button('Pengaturan', () => this.settings());
     this.button('Cara Bermain', () => this.help());
+    if (result.status === 'ok' && result.data.ending === 'escape') {
+      this.button('Muat hasil', () => this.resume(true));
+    }
     this.status.textContent = message || (
       result.status === 'unavailable' ? 'Penyimpanan browser tidak tersedia. Progres tidak dapat disimpan.' :
       result.status === 'invalid' ? 'Simpanan tidak dapat dibaca.' :
@@ -150,9 +153,9 @@ export class MainMenu {
     return save.ending === 'none' && save.lives > 0;
   }
 
-  private resume(): void {
+  private resume(results = false): void {
     const result = this.store.load();
-    if (result.status !== 'ok' || !this.playable(result.data)) {
+    if (result.status !== 'ok' || (results ? result.data.ending !== 'escape' : !this.playable(result.data))) {
       this.home('Simpanan tidak lagi tersedia untuk dilanjutkan.');
     } else if (!this.play(result.data, this.usingPad)) {
       this.home('Simpanan tidak cocok dengan rumah yang dimuat.');
@@ -162,7 +165,10 @@ export class MainMenu {
   private startNew(): void {
     const result = this.store.load();
     if (result.status === 'missing' || result.status === 'unavailable') {
-      this.play(undefined, this.usingPad);
+      this.begin('confirm', '<h2>Mulai baru?</h2><p>Permainan dimulai di sel bawah tanah.</p>');
+      this.button('Batal', () => this.back());
+      this.button('Ya, mulai', () => this.play(undefined, this.usingPad));
+      this.select(1);
       return;
     }
     this.begin('confirm', `<h2>Mulai baru?</h2>

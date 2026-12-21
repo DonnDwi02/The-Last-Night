@@ -11,6 +11,7 @@ import { Ambience, type SoundArea, type Alert } from '../systems/Ambience';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 import { Controls } from '../game/Controls';
+import { StoryScene } from '../game/StoryScene';
 import { GamepadInput } from '../game/GamepadInput';
 import { StunPulse } from '../game/StunPulse';
 import { Player } from '../game/Player';
@@ -127,7 +128,7 @@ export class Game {
   private readonly roomMap = new RoomMap();
   private readonly handItems = new Map<string, THREE.Object3D>();
   private readonly hotbar = new Hotbar(index => {
-    if (this.capture || this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen || index >= this.inventory.size) return;
+    if (this.story || this.capture || this.ended || this.mainMenu || this.padMenu.open || this.keypad.isOpen || index >= this.inventory.size) return;
     this.activeSlot = index;
     this.updateHud();
     if (!this.controls.isLocked) this.controls.pointerLock.lock();
@@ -203,6 +204,7 @@ export class Game {
   readonly puzzle: PuzzleSystem;
   private frameId: number | undefined;
   private previousFrameTime = 0;
+  private story?: StoryScene;
   private running = false;
   private currentDeltaTime = 0;
   private waitingForBootLaunch = false;
@@ -321,14 +323,19 @@ export class Game {
       }
       this.camera.position.copy(initial);
       this.checkpoint.copy(initial);
+      // A resumed chase needs both guards immediately. Otherwise use the intro
+      // to fetch their models instead of competing with the menu for bandwidth.
+      const saved = this.saveStore.load();
+      const deferModels = !(saved.status === 'ok' && saved.data.ending === 'none' &&
+        saved.data.lives > 0 && saved.data.puzzle.solved);
       const child = new GhostAI(this.scene.mansionModel, (state) => {
         this.events.emit({ type: 'enemy', enemy: 'child', state });
         if (state === 'CHASE') this.showMessage('Child Slendrina', 'Dia melihatmu. Lari atau bersembunyi.');
-      }, 'child', this.collision);
+      }, 'child', this.collision, deferModels);
       const husband = new GhostAI(this.scene.mansionModel, (state) => {
         this.events.emit({ type: 'enemy', enemy: 'husband', state });
         if (state === 'CHASE') this.showMessage('Slendrinas Husband', 'Dia melihatmu. Lari atau bersembunyi.');
-      }, 'husband', this.collision);
+      }, 'husband', this.collision, deferModels);
       this.enemies.push(child, husband);
       this.scene.instance.add(child.root, husband.root);
       this.registerModelInteractions();
@@ -388,6 +395,7 @@ export class Game {
     this.controls.setGameplayInputLocked(true);
     this.pad.poll();
     this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
+      if (!save || save.ending === 'none') this.enemies.forEach(enemy => enemy.loadModel());
       if (save && !this.restoreSaveData(save)) return false;
       if (!save) {
         this.lives = startingLives[this.settings.difficulty];
@@ -397,17 +405,48 @@ export class Game {
       this.mainMenu?.dispose();
       this.mainMenu = undefined;
       this.previousFrameTime = 0;
-      this.controls.setGameplayInputLocked(false);
-      this.ambience.start(this.soundArea);
+      if (!this.ended) this.ambience.start(this.soundArea);
       this.pad.requireNeutral();
       this.pad.active = usingPad;
-      // Reuse the canvas entry path while the click or key still has user activation.
-      if (!usingPad) this.renderer.instance.domElement.click();
+      if (!save) this.beginStory('intro');
+      else if (!this.ended) this.enterPlay(usingPad);
+      else this.terminalOverlay?.querySelector('button')?.focus();
       return true;
     }, this.preferences);
     // Let the menu handle Start/Continue before retrying blocked playback.
     window.addEventListener('click', this.ambience.unlock);
     window.addEventListener('keydown', this.ambience.unlock, true);
+  }
+
+  private enterPlay(usingPad: boolean): void {
+    this.previousFrameTime = 0;
+    this.pad.requireNeutral();
+    this.pad.active = usingPad;
+    this.puzzle.setPaused(false);
+    this.controls.setGameplayInputLocked(false);
+    if (!usingPad) this.renderer.instance.domElement.click();
+  }
+
+  private beginStory(kind: 'intro' | 'escape'): void {
+    this.controls.setGameplayInputLocked(true);
+    this.pad.requireNeutral();
+    this.puzzle.setPaused(true);
+    this.interactionPrompt.setAiming(false, false);
+    this.warningEdge.hidden = true;
+    if (kind === 'escape') {
+      this.flashlight.model.visible = this.flashlight.light.visible = false;
+      for (const prop of this.handItems.values()) prop.visible = false;
+      this.stunPulse?.cancel();
+    }
+    this.story = new StoryScene(kind, this.camera, this.scene.instance, this.scene.mansionModel!,
+      this.ambience, this.settings.reducedMotion, usingPad => {
+        this.story?.dispose();
+        this.story = undefined;
+        this.pad.requireNeutral();
+        if (kind === 'intro') this.enterPlay(usingPad);
+        else this.showResults();
+      });
+    this.scene.updateEffects(0, this.camera.position, true);
   }
 
   get deltaTime(): number {
@@ -452,6 +491,8 @@ export class Game {
     }
 
     this.running = false;
+    this.story?.dispose();
+    this.story = undefined;
     this.editor?.dispose();
     this.mainMenu?.dispose();
     this.mainMenu = undefined;
@@ -509,6 +550,7 @@ export class Game {
   }
 
   private readonly updateAmbience = (): void => {
+    if (this.story) this.previousFrameTime = 0;
     let alert: Alert = 'calm';
     for (const enemy of this.enemies) {
       if (!enemy.root.visible || this.safeRespawnTime > 0) continue;
@@ -542,11 +584,19 @@ export class Game {
       return;
     }
 
-    this.currentDeltaTime =
-      this.previousFrameTime === 0
-        ? 0
-        : Math.min((time - this.previousFrameTime) / 1000, 0.1);
+    const elapsed = this.previousFrameTime === 0 ? 0 : (time - this.previousFrameTime) / 1000;
+    this.currentDeltaTime = Math.min(elapsed, 0.1);
     this.previousFrameTime = time;
+
+    if (this.story) {
+      const story = this.story;
+      this.pad.poll();
+      if (this.pad.pressed(0)) story.confirm(true);
+      else if (!document.hidden) story.update(elapsed);
+      if (this.story) this.renderer.render(this.scene.instance, this.camera, time);
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
+    }
 
     if (this.capture) {
       this.pad.poll();
@@ -700,6 +750,10 @@ export class Game {
       } else {
         this.interaction.interactCurrent();
       }
+    }
+    if (this.story) {
+      this.frameId = requestAnimationFrame(this.renderFrame);
+      return;
     }
     const selected = this.controls.consumeSlot();
     if (selected !== undefined && selected < this.inventory.size) {
@@ -1415,6 +1469,13 @@ export class Game {
   }
 
   private readonly onMenuKey = (event: KeyboardEvent): void => {
+    if (this.story) {
+      if (!event.defaultPrevented && ['Enter', 'Space', 'NumpadEnter'].includes(event.code)) {
+        event.preventDefault();
+        if (!event.repeat) this.story.confirm(false);
+      }
+      return;
+    }
     if (this.capture || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
         !this.running || this.mainMenu || this.keypad.isOpen || !this.scene.mansionModel) return;
     if (this.padMenu.open && (this.pad.active || this.padHints)) {
@@ -2176,19 +2237,29 @@ export class Game {
 
   private showVictory(): void {
     if (this.ended) return;
-    if (this.endings.current === 'none' &&
+    const firstEscape = this.endings.current === 'none';
+    if (firstEscape &&
         !this.endings.completeEscape(this.fuseInstalled, this.inventory.has('Master Key'))) return;
     if (this.endings.current !== 'escape') return;
     this.ended = true;
-    this.events.emit({ type: 'ending', ending: 'escape' });
+    this.controls.setGameplayInputLocked(true);
+    this.puzzle.setPaused(true);
+    this.updateAmbience();
+    if (firstEscape) {
+      this.events.emit({ type: 'ending', ending: 'escape' });
+      this.saveStore.save(this.createSaveData());
+      this.beginStory('escape');
+    } else this.showResults();
+  }
+
+  private showResults(): void {
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
     overlay.innerHTML = '<section><h1>KAMU BERHASIL KELUAR</h1><p>Kamu selamat melewati malam terakhir.</p><button type="button">MAIN LAGI</button></section>';
     this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
-    this.controls.setGameplayInputLocked(true);
-    this.saveStore.save(this.createSaveData());
+    overlay.querySelector('button')?.focus();
   }
 
   private unlockActiveDoor(): void {

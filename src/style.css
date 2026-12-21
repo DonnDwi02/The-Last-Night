@@ -394,7 +394,7 @@ canvas {
   border-color: #c49e69;
   pointer-events: none;
 }
-body:has(.mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:not([hidden]), .pad-menu[open])
+body:has(.story-scene[open], .mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:not([hidden]), .pad-menu[open])
   :is(.hotbar, .game-hud, .room-map, .interaction-prompt, .clue-feedback, .crosshair) { display: none; }
 
 .pad-menu {
@@ -564,3 +564,40 @@ body:has(.mansion-preview, .main-menu[open], .victory-overlay, .keypad-overlay:n
   border-color: #f1d6a4;
 }
 [data-contrast=true] :is(.menu-panel,.pad-menu) :is(button,p,small,label) { color: #fff; }
+
+.story-scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(#000c, transparent 20% 65%, #000d),
+    radial-gradient(ellipse, transparent 42%, #030407b0), rgb(0 0 0 / var(--gelap, 1));
+  color: #f4ebdb;
+}
+.story-scene::backdrop { background: transparent; }
+.story-scene p {
+  position: absolute;
+  inset: auto 5% 19%;
+  text-align: center;
+  font: italic clamp(1.3rem, 3vw, 2.1rem)/1.4 Georgia, serif;
+  text-shadow: 0 2px 8px #000, 0 0 24px #000;
+}
+.story-scene button {
+  position: absolute;
+  bottom: 7%;
+  right: 6%;
+  color: #f4ebdb;
+  border: 1px solid #b69968;
+  padding: .8rem 1.8rem;
+  background: #100e0cdb;
+  font: 1rem Georgia, serif;
+  letter-spacing: .12em;
+  cursor: pointer;
+}
+.story-scene button:is(:focus-visible, :hover) { outline: 2px solid #f2d299; outline-offset: 4px; }
+.story-ready button { right: 50%; transform: translateX(50%); min-width: 10rem; }

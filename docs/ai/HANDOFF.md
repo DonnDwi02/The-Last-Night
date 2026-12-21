@@ -1,3 +1,10 @@
+## Resolusi konflik PR #74 · 21 Desember 2026
+
+- `Develop` digabung dengan `origin/main` (basis `6141180`, head awal `9517522`). Konflik teks di handoff diselesaikan dengan mempertahankan catatan adegan pembuka/penutup dan animasi jatuh setelah tamparan Husband. Konflik aset diselesaikan dengan mempertahankan tiga BGM, GLB mansion dan preview WebP versi `main` yang lebih baru dari `f67a010`; penghapusan `public/assets/models/README.md` juga mengikuti `main`. Perubahan kode yang tidak konflik tergabung otomatis.
+- Verifikasi lokal: tidak ada path unmerged atau marker konflik; `git diff --cached --check` bersih; `npm.cmd run build` lulus. Build memberi peringatan bahwa chunk Game 826,69 kB melewati 500 kB. Suite test dan playthrough browser tidak dijalankan; keduanya belum terverifikasi pada hasil gabungan ini.
+- Status: merge lokal siap di-commit; push dan status mergeability GitHub belum diverifikasi.
+- Berikutnya: push resolusi ke branch `Develop`, cek status PR #74, lalu jalankan suite regresi dan smoke test browser.
+
 ## Pemulihan optimasi ke Develop · 19 Desember 2026
 
 - Branch lokal `Develop` fast-forward dari `6fbb311` ke `origin/Develop` `84ec9d6`, lalu stash optimasi diterapkan tanpa konflik. Stash sumber masih tersedia; kondisi campuran sebelum sinkronisasi juga disimpan dalam stash `safety-backup-before-Develop-sync`. Tidak ada commit atau push.
@@ -19,6 +26,13 @@
 
 - src/core/Game.ts: akhir animasi tangkapan mempertahankan pose jatuh dan layar gelap sekitar 0,72 detik sebelum memindahkan pemain ke checkpoint; layar lalu perlahan terang selama 0,55 detik. Input terkunci sampai pemain sadar. Jeda saat tangkapan tetap ditampilkan setelah proses sadar. Habis nyawa terakhir tetap Game Over, bukan respawn.
 - Verifikasi: `npm run build` lulus pada branch feat/enemy-ghost; Vite memberi peringatan ukuran bundel JavaScript 837,94 kB. Playtest/browser belum dilakukan. Berikutnya: tinjau durasi jatuh/pingsan serta transisi terang di browser permainan.
+
+## Adegan pembuka dan penutup · 19 Desember 2026
+
+- src/game/StoryScene.ts, src/core/Game.ts, src/ui/MainMenu.ts, src/systems/Ambience.ts dan src/style.css: konfirmasi Mulai Baru memulai adegan 13 detik di spawn B1. Lewati membuka Mulai, bukan gameplay. Simulasi berhenti hingga aktivasi eksplisit. Konfirmasi memakai klik, Enter/Spasi atau tombol pilih kontroler. Pengurangan gerak memakai sudut tetap.
+- Syarat gerbang tetap. Escape pertama menyimpan hasil sebelum kamera bergerak melewati gerbang dan menoleh (10,5 detik). Hanya kaca bundar di atas teras pada Exterior_Details yang dipadamkan. Suara pintu dan kunci yang sama diposisikan di belakang lewat HRTF saat penutup. Muat hasil membuka hasil tanpa mengulang atau menulis ulang save. Tidak ada perubahan puzzle, item, AI atau aset.
+- Tes di GameplayPause, MechanicsHarness, MechanicsCheckpoint, MechanicsSettings dan MechanicsTraversal: pembuka penuh/lewati, kontrol, Lanjutkan, Muat, respawn, syarat gerbang, perjalanan GLB hingga kabur, penutup penuh/lewati dan save tamat. npm test 24/24 berkas lulus; npm run build lulus (peringatan JS 842,78 kB). Chromium headless: frame pilihan tanpa bayangan untuk memeriksa jeruji dan tampak luar, klik Mulai mengaktifkan Pointer Lock di (-17.6, -2.85, -3.55), simulasi penutup dan Lewati menuju hasil. Render kontinu di Chromium perangkat lunak terlalu lambat untuk verifikasi tempo nyata.
+- Berikutnya: dengarkan arah gerendel dengan headphone dan uji tempo serta kontroler fisik di perangkat pemain. Jika GLB berubah, cek lagi posisi kaca bundar dan gerbang.
 
 ## Sinkronisasi enemy · 19 Desember 2026
 

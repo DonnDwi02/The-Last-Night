@@ -123,11 +123,17 @@ export class Ambience {
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
   };
 
-  private effect(path: string, gain: number, rate = 1, pan?: number): HTMLAudioElement | undefined {
+  private effect(path: string, gain: number, rate = 1, pan?: number, behind = false): HTMLAudioElement | undefined {
     if (document.hidden) return;
     const sound = new Audio(path);
     sound.volume = gain * this.level;
-    if (pan !== undefined && this.context?.state === 'running' && this.context.createStereoPanner) {
+    if (behind && this.context?.state === 'running' && this.context.createPanner) {
+      const direction = this.context.createPanner();
+      direction.panningModel = 'HRTF';
+      // The Web Audio listener faces -Z; +Z is behind the listener.
+      direction.positionZ.value = 1;
+      this.context.createMediaElementSource(sound).connect(direction).connect(this.context.destination);
+    } else if (pan !== undefined && this.context?.state === 'running' && this.context.createStereoPanner) {
       const source = this.context.createMediaElementSource(sound);
       const direction = this.context.createStereoPanner();
       direction.pan.value = pan;
@@ -144,6 +150,24 @@ export class Ambience {
     sound.addEventListener('error', release, { once: true });
     void sound.play().catch(release);
     return sound;
+  }
+
+  latch(behind: boolean): (HTMLAudioElement | undefined)[] {
+    // Layer the metal rattle over the short impact of the door.
+    return [
+      this.effect(this.doorClose, .85, 1.32, undefined, behind),
+      this.effect('/assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', .52, .82, undefined, behind),
+    ];
+  }
+
+  departingStep(index: number): HTMLAudioElement | undefined {
+    const file = 'LangkahHusband0' + (index % 4 + 1) + '_SoundEffect.mp3';
+    return this.effect('/assets/audio/enemies/mansion/' + file, .65 * .68 ** index, 1, -.1 - index * .12);
+  }
+
+  stopCue(sound: HTMLAudioElement): void {
+    sound.pause();
+    this.effects.delete(sound);
   }
 
   playDoor(open: boolean): void {

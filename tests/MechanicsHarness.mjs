@@ -112,3 +112,10 @@ function menuSession(t) {
 }
 
 export { start, menuSession, press, server, droppedMasterKeyArea };
+
+export function startWithSkippedIntro(game) {
+  game.mainMenu.buttons.find(button => button.textContent === 'Mulai Baru').click();
+  game.mainMenu.buttons[1].click();
+  game.story.button.click(); // Lewati
+  game.story.button.click(); // Mulai
+}
