@@ -165,6 +165,10 @@ export class Ambience {
     return this.effect('/assets/audio/enemies/mansion/' + file, .65 * .68 ** index, 1, -.1 - index * .12);
   }
 
+  archivePaper(): HTMLAudioElement | undefined {
+    return this.effect('/assets/audio/ambience/mansion/GesekanKertasArsip_SoundEffect.mp3', .38, 1);
+  }
+
   stopCue(sound: HTMLAudioElement): void {
     sound.pause();
     this.effects.delete(sound);

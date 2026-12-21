@@ -13,7 +13,7 @@ export interface JournalDocument {
 
 export const documents = [
   { id: 'ledger', node: 'Caretaker ledger', title: 'Catatan Penjaga Rumah', location: 'Lantai 1',
-    body: '14 Oktober. Sang pemilik menyimpan kunci arsip di kamar pribadinya. Cari benda berwarna gading di ruang makan.' },
+    body: '14 Oktober. Sang pemilik menyimpan kunci arsip di kamar pribadinya. Cari benda berwarna gading di ruang makan.\nTuan minta kamar Nyonya dirapikan. Semuanya harus terlihat seolah dia pergi membawa barang-barangnya.' },
   { id: 'panel', node: 'Panel note', title: 'Catatan Panel', location: 'Lantai 2',
     body: 'Stopkontak listrik berada di lantai bawah, di samping pintu masuk depan.' },
   { id: 'archive', node: 'Archive note', title: 'Catatan Arsip', location: 'Lantai 2',

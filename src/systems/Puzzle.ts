@@ -53,7 +53,7 @@ const CLUE_CONTENT: ReadonlyArray<
   {
     id: 'photograph',
     title: 'Foto',
-    information: 'Tahun yang tertera pada foto adalah 1987.',
+    information: 'Tahun yang tertera pada foto adalah 1987.\nKalau ada yang naik dari bawah, panggil Ayah. Jangan buka pintunya sendiri.',
   },
   {
     id: 'calendar',

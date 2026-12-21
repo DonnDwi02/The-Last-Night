@@ -164,14 +164,16 @@ export class MainMenu {
 
   private startNew(): void {
     const result = this.store.load();
+    const intro = `<h2>Mulai baru?</h2>
+      <p>Nara datang untuk mendigitalkan arsip keluarga. Menurut catatan keluarga, Mira pergi atas kemauannya sendiri. Lalu Nara menemukan nama Mira di daftar tahanan.</p>`;
     if (result.status === 'missing' || result.status === 'unavailable') {
-      this.begin('confirm', '<h2>Mulai baru?</h2><p>Permainan dimulai di sel bawah tanah.</p>');
+      this.begin('confirm', intro);
       this.button('Batal', () => this.back());
       this.button('Ya, mulai', () => this.play(undefined, this.usingPad));
       this.select(1);
       return;
     }
-    this.begin('confirm', `<h2>Mulai baru?</h2>
+    this.begin('confirm', `${intro}
       <p>Simpanan lama akan dihapus. Kamu akan kembali ke sel di B1.</p>`);
     this.button('Batal', () => this.back());
     this.button('Hapus dan mulai', () => {

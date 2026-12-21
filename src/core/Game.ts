@@ -205,6 +205,7 @@ export class Game {
   private frameId: number | undefined;
   private previousFrameTime = 0;
   private story?: StoryScene;
+  private archiveRecordShown = false;
   private running = false;
   private currentDeltaTime = 0;
   private waitingForBootLaunch = false;
@@ -394,28 +395,30 @@ export class Game {
   private openMainMenu(): void {
     this.controls.setGameplayInputLocked(true);
     this.pad.poll();
-    this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => {
-      if (!save || save.ending === 'none') this.enemies.forEach(enemy => enemy.loadModel());
-      if (save && !this.restoreSaveData(save)) return false;
-      if (!save) {
-        this.lives = startingLives[this.settings.difficulty];
-        this.applySettings();
-        this.updateHud();
-      }
-      this.mainMenu?.dispose();
-      this.mainMenu = undefined;
-      this.previousFrameTime = 0;
-      if (!this.ended) this.ambience.start(this.soundArea);
-      this.pad.requireNeutral();
-      this.pad.active = usingPad;
-      if (!save) this.beginStory('intro');
-      else if (!this.ended) this.enterPlay(usingPad);
-      else this.terminalOverlay?.querySelector('button')?.focus();
-      return true;
-    }, this.preferences);
+    this.mainMenu = new MainMenu(this.saveStore, (save, usingPad) => this.launch(save, usingPad), this.preferences);
     // Let the menu handle Start/Continue before retrying blocked playback.
     window.addEventListener('click', this.ambience.unlock);
     window.addEventListener('keydown', this.ambience.unlock, true);
+  }
+
+  private launch(save: GameSaveData | undefined, usingPad: boolean): boolean {
+    if (!save || save.ending === 'none') this.enemies.forEach(enemy => enemy.loadModel());
+    if (save && !this.restoreSaveData(save)) return false;
+    if (!save) {
+      this.lives = startingLives[this.settings.difficulty];
+      this.applySettings();
+      this.updateHud();
+    }
+    this.mainMenu?.dispose();
+    this.mainMenu = undefined;
+    this.previousFrameTime = 0;
+    if (!this.ended) this.ambience.start(this.soundArea);
+    this.pad.requireNeutral();
+    this.pad.active = usingPad;
+    if (!save) this.beginStory('intro');
+    else if (!this.ended) this.enterPlay(usingPad);
+    else this.terminalOverlay?.querySelector('button')?.focus();
+    return true;
   }
 
   private enterPlay(usingPad: boolean): void {
@@ -438,6 +441,8 @@ export class Game {
       for (const prop of this.handItems.values()) prop.visible = false;
       this.stunPulse?.cancel();
     }
+    // Select the local lights at the gameplay position, before the opening insert.
+    this.scene.updateEffects(0, this.camera.position, true);
     this.story = new StoryScene(kind, this.camera, this.scene.instance, this.scene.mansionModel!,
       this.ambience, this.settings.reducedMotion, usingPad => {
         this.story?.dispose();
@@ -445,8 +450,7 @@ export class Game {
         this.pad.requireNeutral();
         if (kind === 'intro') this.enterPlay(usingPad);
         else this.showResults();
-      });
-    this.scene.updateEffects(0, this.camera.position, true);
+      }, this.enemies.find(enemy => enemy.modelKind === 'husband')?.root);
   }
 
   get deltaTime(): number {
@@ -456,20 +460,10 @@ export class Game {
   startFromBoot(): boolean {
     const launch = this.bootLaunch;
     if (!launch || !this.waitingForBootLaunch) return false;
-    if (launch.save) {
-      if (!this.restoreSaveData(launch.save)) return false;
-    } else {
-      this.lives = startingLives[this.settings.difficulty];
-      this.applySettings();
-      this.updateHud();
-    }
+    // Boot uses a separate menu pad. Consume its held confirmation before Lewati.
+    this.pad.poll();
+    if (!this.launch(launch.save, launch.usingPad)) return false;
     this.waitingForBootLaunch = false;
-    this.previousFrameTime = 0;
-    this.controls.setGameplayInputLocked(false);
-    this.ambience.start(this.soundArea);
-    this.pad.requireNeutral();
-    this.pad.active = launch.usingPad;
-    if (!launch.usingPad) this.renderer.instance.domElement.click();
     this.frameId = requestAnimationFrame(this.renderFrame);
     return true;
   }
@@ -1189,6 +1183,13 @@ export class Game {
           }
           item.visible = false;
           this.inventory.add(name);
+          // The archive crate is static. Taking its fuse is the only crate interaction.
+          if (name === 'Fuse' && this.prisonStart && !item.userData.dropped && !this.archiveRecordShown) {
+            this.archiveRecordShown = true;
+            this.showMessage('Catatan penjaga, 14 Oktober 1987:',
+              'Atas perintah suaminya, Mira dikunci di Sel B1 sebelum ia sempat membawa daftar tahanan keluar.\n' +
+              'Nara: Di baris terakhir, tinta namaku masih basah. Dia tahu aku memotret halaman ini. Dia ingin tahu siapa yang punya salinannya.');
+          }
           if (name === 'Master Key') this.ambience.pickupKey();
           delete item.userData.dropped;
           this.events.emit({ type: 'pickup', item: name, position: item.getWorldPosition(new THREE.Vector3()) });
@@ -2222,7 +2223,7 @@ export class Game {
   }
 
   private showMessage(title: string, information: string): void {
-    const important = /Gagal|Terhalang|Tertangkap|Titik Simpan|Tidak Bisa|Slendrina|Gerbang|Terkunci|Dimuat|Disimpan/.test(title);
+    const important = /Gagal|Terhalang|Tertangkap|Titik Simpan|Tidak Bisa|Slendrina|Gerbang|Terkunci|Dimuat|Disimpan|Catatan penjaga/.test(title);
     this.clueFeedback.notify(title, information, important ? 2 : 1);
   }
 
@@ -2255,7 +2256,10 @@ export class Game {
   private showResults(): void {
     const overlay = document.createElement('div');
     overlay.className = 'victory-overlay';
-    overlay.innerHTML = '<section><h1>KAMU BERHASIL KELUAR</h1><p>Kamu selamat melewati malam terakhir.</p><button type="button">MAIN LAGI</button></section>';
+    overlay.innerHTML = `<section><h1>KAMU BERHASIL KELUAR</h1>
+      <p>Pada 14 Oktober 1987, Mira tidak pergi. Suaminya mengunci dia di bawah rumah. Aku keluar membawa bukti yang dia ingin semua orang lupakan.</p>
+      <p>Saat fajar, Nara menyerahkan foto daftar tahanan kepada polisi.</p>
+      <button type="button">MAIN LAGI</button></section>`;
     this.addEndingActions(overlay);
     this.terminalOverlay = overlay;
     document.body.append(overlay);
