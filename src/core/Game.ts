@@ -276,6 +276,7 @@ export class Game {
       },
       (locked) => {
         if (locked) restorePointerAfterKeypad = this.controls.pointerLock.isLocked;
+        else this.pad.requireNeutral();
         this.controls.setGameplayInputLocked(locked);
         if (!locked && restorePointerAfterKeypad && this.running && !this.ended &&
             !this.mainMenu && !this.padMenu.open && !this.pad.active && !this.controls.isLocked) {
@@ -377,7 +378,7 @@ export class Game {
   private applyPreferences(): void {
     this.preferences.preview(this.settings);
     this.controls.invertMouse = this.settings.invertMouse;
-    this.controls.setBindings(this.settings.keyboard);
+    this.controls.setBindings(this.settings.keyboard, this.settings.toggleCrouch);
     this.pad.buttons = this.settings.buttons;
     this.pad.swapSticks = this.settings.swapSticks;
     this.pad.deadzone = this.settings.deadzone / 100;
@@ -687,7 +688,7 @@ export class Game {
       const surface = this.player.onStairs ? 'stairs' : this.soundArea === 'B1' ? 'concrete'
         : this.soundArea === 'courtyard' ? 'soil' : 'wood';
       this.ambience.step(Math.hypot(before.x - this.camera.position.x, before.z - this.camera.position.z),
-        this.controls.crouching, this.controls.sprinting, surface);
+        this.player.crouching, this.controls.sprinting && !this.player.crouching, surface);
     }
     this.advanceHideMotion(this.currentDeltaTime);
     const floors = this.scene.mansionModel?.userData.floorHeights as number[] | undefined;
@@ -711,8 +712,8 @@ export class Game {
         const result = enemy.update(
           this.currentDeltaTime,
           this.camera.position,
-          this.controls.sprinting,
-          this.controls.crouching,
+          this.controls.sprinting && !this.player.crouching,
+          this.player.crouching,
           this.hiddenSpot !== undefined,
         );
         if (result.alerted && enemy.currentState === 'CHASE' && !result.caught) {
@@ -2086,7 +2087,7 @@ export class Game {
       filter: this.renderer.instance.domElement.style.filter || '',
     };
     enemy.motion?.beginAttack();
-    this.controls.touch?.lock(true);
+    this.controls.touch?.reset(true);
     this.controls.pointerLock.enabled = false;
     this.interactionPrompt.setAiming(false, false);
     this.interactionPrompt.update(undefined);

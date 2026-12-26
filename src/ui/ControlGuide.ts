@@ -7,8 +7,14 @@ export function slotLabels({ keyboard }: Settings): string[] {
 }
 
 export function guide(settings: Settings): string {
+  const crouch = settings.toggleCrouch
+    ? 'Tekan sekali untuk jongkok dan tekan lagi untuk berdiri.'
+    : 'Tahan untuk jongkok dan lepaskan untuk berdiri.';
   if (touchDevice()) return `<p>Putar ponsel mendatar untuk ruang pandang lebih luas. Geser stik kiri untuk berjalan dan usap area kosong untuk melihat.</p>
-    <p>Ketuk Lari atau Runduk untuk mengaktifkannya. Ketuk lagi untuk berjalan biasa. Arahkan titik tengah ke objek dan ketuk Aksi untuk memeriksa, mengambil, membuka atau bersembunyi.</p>
+    <p>Ketuk Lari untuk mulai atau berhenti berlari. ${settings.toggleCrouch
+      ? 'Ketuk Runduk untuk jongkok dan ketuk lagi untuk berdiri.'
+      : 'Tahan Runduk untuk jongkok dan lepaskan untuk berdiri. Sambil menahan, geser jari untuk mengarahkan kamera.'}</p>
+    <p>Arahkan titik tengah ke objek dan ketuk Aksi untuk memeriksa, mengambil, membuka atau bersembunyi.</p>
     <p>Periksa catatan, foto dan kalender untuk membuka sel. Baca ulang petunjuk lewat Jurnal. Ketuk Peta untuk mengubah ukurannya.</p>
     <p>Ketuk slot untuk memilih barang atau buka Tas. Jatuh meletakkan barang terpilih. Gunakan Senter dan Kejut setelah mendapatkannya. Buka Jeda untuk menyimpan permainan atau mengatur sensitivitas usapan.</p>`;
   const k = (action: KeyAction) => keyLabel(settings.keyboard[action]);
@@ -17,7 +23,7 @@ export function guide(settings: Settings): string {
     ['Maju / kiri / mundur / kanan', [k('KeyW'), k('KeyA'), k('KeyS'), k('KeyD')].join(' / '), settings.swapSticks ? 'Stik kanan' : 'Stik kiri'],
     ['Melihat', 'Mouse', settings.swapSticks ? 'Stik kiri' : 'Stik kanan'],
     ['Lari', k('ShiftLeft') + ' atau ' + k('ShiftRight'), p(6) + ' atau ' + p(10)],
-    ['Merunduk', k('KeyC'), p(1)],
+    ['Merunduk (jongkok)', k('KeyC'), p(1)],
     ['Interaksi / sembunyi', k('KeyE'), p(0)],
     ['Pilih barang', slotLabels(settings).join(' / '), p(4) + ' / ' + p(5)],
     ['Jatuhkan barang', k('KeyG'), p(11)],
@@ -29,6 +35,7 @@ export function guide(settings: Settings): string {
     ['Pilih / kembali', 'Enter atau Spasi / Esc', p(0) + ' / ' + p(1)],
   ];
   return `<p>Periksa catatan, foto, dan kalender untuk membuka sel. Merunduk agar lebih sulit terlihat. Periksa lemari dan laci dari depan, lalu bidik barang di dalamnya. Baca kembali catatan lewat jurnal untuk memecahkan pengaman gerbang.</p>
+  <p>${crouch} Ubah mode jongkok di Pengaturan → Kontrol.</p>
   <table class="control-guide">
   <thead><tr><th>Aksi</th><th>Keyboard dan mouse</th><th>Kontroler</th></tr></thead>
   <tbody>${controls.map(([action, key, pad]) =>

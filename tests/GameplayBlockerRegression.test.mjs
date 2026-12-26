@@ -116,7 +116,7 @@ test('touch movement and look work together, then release on capture loss or pau
   const elements = [];
   function createElement() {
     const el = Object.assign(new EventTarget(), {
-      style: {}, dataset: {}, append() {}, setAttribute() {}, remove() {}, setPointerCapture() {},
+      style: {}, dataset: {}, append() {}, setAttribute(key, value) { this[key] = value; }, remove() {}, setPointerCapture() {},
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 100 }),
     });
     elements.push(el);
@@ -129,7 +129,9 @@ test('touch movement and look work together, then release on capture loss or pau
   const camera = new THREE.PerspectiveCamera();
   const controls = new Controls(camera, canvas);
   const stick = elements.find(el => el.className === 'touch-stick');
-  const tap = code => elements.find(el => el.dataset.action === code).onpointerdown({ preventDefault() {} });
+  const crouch = elements.find(el => el.dataset.action === 'KeyC');
+  const down = (code, pointerId = 4) => elements.find(el => el.dataset.action === code)
+    .onpointerdown({ pointerId, clientX: 640, clientY: 190, preventDefault() {} });
   assert.equal(controls.isLocked, true);
   assert.equal(controls.pointerLock.isLocked, false);
   stick.onpointerdown({pointerId: 1, clientX: 50, clientY: 5});
@@ -139,14 +141,44 @@ test('touch movement and look work together, then release on capture loss or pau
   assert.equal(controls.forwardAxis, 1);
   stick.onlostpointercapture({pointerId: 1});
   assert.equal(controls.forwardAxis, 0);
-  tap('ShiftLeft');
+  canvas.onlostpointercapture({pointerId: 2});
+  down('ShiftLeft');
   assert.ok(controls.sprinting);
-  tap('KeyC');
+  down('KeyC');
   assert.ok(controls.crouching && !controls.sprinting);
-  tap('KeyE');
+  assert.equal(crouch['aria-pressed'], 'true');
+  down('KeyE');
   assert.ok(controls.consumeInteractPressed());
   stick.onpointerdown({pointerId: 3, clientX: 95, clientY: 50});
+  const yaw = camera.rotation.y;
+  crouch.onpointermove({pointerId: 4, clientX: 600, clientY: 180});
+  assert.ok(camera.rotation.y > yaw);
   assert.equal(controls.rightAxis, 1);
+  crouch.onpointerup({pointerId: 3});
+  assert.ok(controls.crouching);
+  crouch.onpointerup({pointerId: 4});
+  assert.equal(crouch['aria-pressed'], 'false');
+  assert.equal(controls.crouching, false);
+  for (const end of ['onpointercancel', 'onlostpointercapture']) {
+    down('KeyC');
+    crouch[end]({pointerId: 4});
+    assert.equal(controls.crouching, false);
+  }
+  controls.setBindings({KeyC: 'KeyZ'}, true);
+  down('KeyC');
+  down('KeyC', 5); // A second finger must not flip the same press.
+  crouch.onpointerup({pointerId: 4});
+  assert.ok(controls.crouching);
+  assert.equal(crouch['aria-pressed'], 'true');
+  down('KeyC');
+  crouch.onpointerup({pointerId: 4});
+  assert.equal(controls.crouching, false);
+  down('KeyC');
+  crouch.onpointerup({pointerId: 4});
+  down('ShiftLeft');
+  assert.ok(controls.sprinting && !controls.crouching);
+  down('KeyC');
+  stick.onpointerdown({pointerId: 6, clientX: 95, clientY: 50});
   controls.setGameplayInputLocked(true);
   assert.equal(controls.isLocked, false);
   controls.setGameplayInputLocked(false);

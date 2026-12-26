@@ -3,6 +3,7 @@ import test from 'node:test';
 import { startWithSkippedIntro, menuSession, press, server } from './MechanicsHarness.mjs';
 
 const { defaults, readSettings } = await server.ssrLoadModule('/src/ui/Settings.ts');
+const { guide } = await server.ssrLoadModule('/src/ui/ControlGuide.ts');
 const key = 'the-last-night.settings';
 const select = (ui, text) => ui.actions.find(a => a.element.textContent === text).element.click();
 function show(game) {
@@ -225,15 +226,141 @@ test('Pemetaan keyboard, mouse dan peta diterapkan, dimuat ulang dan bisa direse
   assert.equal(readSettings().keyMarkers, true);
 });
 
-test('Kontroler standar memakai tombol fisik yang dipilih di permainan, menu dan keypad', t => {
+test('Jongkok bawaan ditahan, tekan sekali tersimpan dan reset berlaku untuk keyboard serta mouse', t => {
   const game = menuSession(t);
+  window.localStorage.setItem(key, JSON.stringify({ volume: 37, toggleCrouch: 'false' }));
+  assert.equal(readSettings().toggleCrouch, false);
+  const release = code => window.dispatchEvent(Object.assign(new Event('keyup'), {code}));
+  const mouseDown = () => game.renderer.instance.domElement.dispatchEvent(Object.assign(new Event('mousedown'), {button: 2}));
+  const mouseUp = () => window.dispatchEvent(Object.assign(new Event('mouseup'), {button: 2}));
   const ui = show(game);
+  select(ui, 'Kontrol');
+  select(ui, 'Mode jongkok · Tahan');
+  assert.equal(game.settings.toggleCrouch, false);
+  select(ui, 'Terapkan');
+  assert.equal(readSettings().toggleCrouch, true);
+  assert.match(guide(readSettings()), /Tekan sekali untuk jongkok/);
+  press('Escape');
+  startWithSkippedIntro(game);
+  press('KeyC');
+  window.dispatchEvent(Object.assign(new Event('keydown'), {code: 'KeyC', repeat: true}));
+  release('KeyC');
+  game.player.update(0);
+  assert.ok(game.player.crouching);
+  press('KeyC');
+  release('KeyC');
+  game.player.update(0);
+  assert.equal(game.player.crouching, false);
+  press('KeyC');
+  release('KeyC');
+  press('ShiftLeft');
+  assert.ok(game.controls.sprinting && !game.controls.crouching);
+  release('ShiftLeft');
+  press('KeyC');
+  release('KeyC');
+  press('Escape');
+  assert.equal(game.controls.crouching, false);
+  game.menuButtons().find(b => b.textContent === 'Pengaturan').click();
+  select(game.editor, 'Kontrol');
+  select(game.editor, 'Atur keyboard dan mouse');
+  select(game.editor, 'Merunduk · C');
+  const area = game.editor.root.children.find(el => el.className === 'binding-mouse');
+  area.dispatchEvent(Object.assign(new Event('mousedown'), {button: 2}));
+  select(game.editor, 'Kembali ke Kontrol');
+  select(game.editor, 'Terapkan');
+  press('Escape');
+  press('Escape');
+  press('KeyC');
+  assert.equal(game.controls.crouching, false);
+  mouseDown();
+  mouseUp();
+  assert.ok(game.controls.crouching);
+  mouseDown();
+  mouseUp();
+  assert.equal(game.controls.crouching, false);
+  game.preferences.apply({...game.settings, toggleCrouch: false});
+  mouseDown();
+  assert.ok(game.controls.crouching);
+  mouseUp();
+  assert.equal(game.controls.crouching, false);
+  press('Escape');
+  game.menuButtons().find(b => b.textContent === 'Pengaturan').click();
+  select(game.editor, 'Kontrol');
+  select(game.editor, 'Mode jongkok · Tahan');
+  select(game.editor, 'Reset kontrol');
+  select(game.editor, 'Reset');
+  select(game.editor, 'Terapkan');
+  assert.equal(readSettings().toggleCrouch, false);
+  assert.match(guide(readSettings()), /Tahan untuk jongkok/);
+  press('Escape');
+  press('Escape');
+  press('KeyC');
+  assert.ok(game.controls.crouching);
+  release('KeyC');
+  assert.equal(game.controls.crouching, false);
+});
+
+function connectPad(t) {
   document.hasFocus = () => true;
   const state = {index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
     buttons:Array.from({length:16},()=>({pressed:false}))};
   const original = Object.getOwnPropertyDescriptor(navigator,'getGamepads');
   Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[state]});
   t.after(()=>{ if (original) Object.defineProperty(navigator,'getGamepads',original); else delete navigator.getGamepads; });
+  return state;
+}
+
+test('Jongkok di kontroler mengikuti pemetaan, menunggu pelepasan setelah Kembali dan hanya berganti sekali tiap tekan', t => {
+  const game = menuSession(t);
+  const state = connectPad(t);
+  const button = (id, pressed) => {
+    state.buttons[id].pressed = pressed;
+    game.updateController();
+  };
+  show(game);
+  press('Escape');
+  startWithSkippedIntro(game);
+  button(1, true);
+  assert.equal(game.controls.crouching, true);
+  button(1, false);
+  assert.equal(game.controls.crouching, false);
+  game.keypad.open();
+  button(1, true);
+  assert.equal(game.keypad.isOpen, false);
+  game.updateController();
+  assert.equal(game.controls.crouching, false);
+  button(1, false);
+  const buttons = [...defaults.buttons];
+  [buttons[1], buttons[2]] = [buttons[2], buttons[1]];
+  game.preferences.apply({...game.settings, buttons, toggleCrouch: true});
+  button(1, true);
+  button(1, false);
+  assert.equal(game.controls.crouching, false);
+  button(2, true);
+  assert.ok(game.controls.crouching);
+  game.updateController();
+  assert.ok(game.controls.crouching);
+  button(2, false);
+  assert.ok(game.controls.crouching);
+  button(2, true);
+  button(2, false);
+  assert.equal(game.controls.crouching, false);
+  button(2, true);
+  button(2, false);
+  button(6, true);
+  assert.ok(game.controls.sprinting && !game.controls.crouching);
+  button(6, false);
+  button(8, true);
+  button(8, false);
+  button(2, true);
+  button(2, false);
+  assert.ok(!game.padMenu.open && !game.controls.crouching);
+});
+
+test('Kontroler standar memakai tombol fisik yang dipilih di permainan, menu dan keypad', t => {
+  const game = menuSession(t);
+  const ui = show(game);
+  const state = connectPad(t);
   const tap = (id, update = () => game.updateController()) => {
     state.buttons[id].pressed = true;
     update();

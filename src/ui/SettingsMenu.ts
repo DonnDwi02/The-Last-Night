@@ -187,6 +187,9 @@ export class SettingsMenu {
       case 3:
         this.slider(body, 'sensitivity', touchDevice() ? 'Sensitivitas usapan' : 'Sensitivitas mouse');
         this.slider(body, 'controllerSensitivity', 'Sensitivitas kontroler');
+        this.choice(body, 'Mode jongkok', ['Tahan', 'Tekan sekali'], s.toggleCrouch ? 'Tekan sekali' : 'Tahan',
+          i => { s.toggleCrouch = i === 1; });
+        this.info(body, 'Tahan tombol selama jongkok atau tekan sekali untuk jongkok dan sekali lagi untuk berdiri. Berlaku untuk keyboard, mouse, kontroler dan layar sentuh.');
         this.toggle(body, 'invertMouse', touchDevice() ? 'Balik sumbu Y usapan' : 'Balik sumbu Y mouse');
         this.toggle(body, 'invertController', 'Balik sumbu Y kontroler');
         this.slider(body, 'deadzone', 'Zona mati stik');

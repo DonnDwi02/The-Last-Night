@@ -18,10 +18,14 @@ export class Controls {
   private slotPressed?: number;
   private pad?: GamepadInput;
   private keys?: Map<string, string>;
+  private toggleCrouch = false;
+  private crouchLatched = false;
+  private touchSprint = false;
 
-  setBindings(layout: KeyboardLayout): void {
+  setBindings(layout: KeyboardLayout, toggleCrouch = false): void {
     this.keys = new Map(Object.entries(layout).map(([action, code]) => [code, action]));
-    this.pressedKeys.clear();
+    this.toggleCrouch = toggleCrouch;
+    this.resetMovement();
   }
 
   logicalKey(code: string): string {
@@ -70,11 +74,28 @@ export class Controls {
     this.press(this.logicalKey(event.code), event);
   };
 
-  private press(code: string, event: Event): void {
+  private pressCrouch(): void {
+    this.touchSprint = false;
+    if (this.toggleCrouch) this.crouchLatched = !this.crouchLatched;
+  }
+
+  private updateStance(): void {
+    this.touch?.showStance(this.crouching ? 'KeyC' : this.sprinting ? 'ShiftLeft' : '');
+  }
+
+  private press(code: string, event: Event, touch = false): void {
     if (!code || this.gameplayInputLocked) return;
     if (this.pad) this.pad.active = false;
-    if (this.isMovementKey(code)) this.pressedKeys.add(code);
-    else if (/^Digit[1-4]$/.test(code)) this.slotPressed = Number(code.slice(-1)) - 1;
+    if (this.isMovementKey(code)) {
+      if (!touch) this.pressedKeys.add(code);
+      if (code === 'KeyC') {
+        this.pressCrouch();
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        this.crouchLatched = false;
+        if (touch) this.touchSprint = !this.touchSprint && !this.crouching;
+      }
+      this.updateStance();
+    } else if (/^Digit[1-4]$/.test(code)) this.slotPressed = Number(code.slice(-1)) - 1;
     else if (code === 'KeyE') this.interactPressed = true;
     else if (code === 'KeyF') this.flashlightPressed = true;
     else if (code === 'KeyQ') this.stunPressed = true;
@@ -90,6 +111,7 @@ export class Controls {
   };
   private readonly mouseUp = (event: MouseEvent): void => {
     this.pressedKeys.delete(this.logicalKey('Mouse' + event.button));
+    this.updateStance();
   };
   private readonly contextMenu = (event: MouseEvent): void => {
     if (this.pointerLock.isLocked && this.keys?.has('Mouse2')) event.preventDefault();
@@ -97,15 +119,26 @@ export class Controls {
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
     this.pressedKeys.delete(this.logicalKey(event.code));
+    this.updateStance();
   };
 
-  private readonly handleBlur = (): void => {
-    this.touch?.reset();
+  private resetMovement(locked?: boolean): void {
+    this.touch?.reset(locked);
     this.pressedKeys.clear();
+    this.touchSprint = this.crouchLatched = false;
+  }
+
+  private readonly handleBlur = (): void => {
+    this.resetMovement();
     this.dropPressed = false;
   };
 
   private readonly handleUnlock = (): void => {
+    // Switching to a pad can release the mouse after its first crouch press.
+    if (this.pad?.active && !this.gameplayInputLocked) {
+      this.pressedKeys.clear();
+      return;
+    }
     this.handleBlur();
     // Browsers can consume Esc themselves. Ignore releases for the keypad or controller.
     if (!this.gameplayInputLocked && !this.pad?.active) this.onPause?.();
@@ -120,14 +153,15 @@ export class Controls {
     this.pointerLock.minPolarAngle = 0.01;
     this.pointerLock.maxPolarAngle = Math.PI - 0.01;
     if (touchDevice()) {
-      this.touch = new TouchControls(canvas, (code, event) => this.press(code, event), (dx, dy) => {
+      this.touch = new TouchControls(canvas, (code, event) => this.press(code, event, true), (dx, dy) => {
         if (!this.pointerLock.enabled) return;
         if (this.pad) this.pad.active = false;
         const speed = this.pointerLock.pointerSpeed * 2 / Math.min(canvas.clientHeight, canvas.clientWidth);
         camera.rotation.y -= dx * speed;
         camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x + (this.invertMouse ? dy : -dy) * speed,
           .01 - Math.PI / 2, Math.PI / 2 - .01);
-      });
+      }, () => this.updateStance());
+      window.addEventListener('resize', this.handleBlur);
     }
     this.pointerLock.addEventListener('unlock', this.handleUnlock);
     this.canvas.addEventListener('click', this.handleCanvasClick);
@@ -146,6 +180,9 @@ export class Controls {
   useGamepad(pad: GamepadInput, slot: number, count: number): void {
     this.pad = pad;
     if (!pad.active || this.gameplayInputLocked) return;
+    if (pad.pressed(1)) this.pressCrouch();
+    else if (pad.pressed(6) || pad.pressed(10)) this.crouchLatched = false;
+    this.updateStance();
     this.interactPressed ||= pad.pressed(0);
     this.flashlightPressed ||= pad.pressed(2);
     this.stunPressed ||= pad.pressed(7);
@@ -171,14 +208,16 @@ export class Controls {
 
   get sprinting(): boolean {
     return (
-      !this.gameplayInputLocked &&
-      (this.touch?.mode === 'ShiftLeft' || this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ||
+      !this.gameplayInputLocked && !this.crouching &&
+      (this.touchSprint || this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ||
         !!(this.pad?.active && (this.pad.down(10) || this.pad.down(6))))
     );
   }
 
   get crouching(): boolean {
-    return !this.gameplayInputLocked && (this.touch?.mode === 'KeyC' || this.pressedKeys.has('KeyC') || !!(this.pad?.active && this.pad.down(1)));
+    if (this.gameplayInputLocked) return false;
+    if (this.toggleCrouch) return this.crouchLatched;
+    return !!this.touch?.holdingCrouch || this.pressedKeys.has('KeyC') || !!(this.pad?.active && this.pad.down(1));
   }
 
   consumeSlot(): number | undefined {
@@ -212,15 +251,14 @@ export class Controls {
   }
 
   setGameplayInputLocked(locked: boolean): void {
-    this.touch?.lock(locked);
     this.gameplayInputLocked = locked;
+    this.resetMovement(locked);
     this.pointerLock.enabled = !locked;
     this.slotPressed = undefined;
     this.interactPressed = false;
     this.flashlightPressed = false;
     this.stunPressed = false;
     this.dropPressed = false;
-    this.pressedKeys.clear();
     this.lockOrigin = undefined;
     if (locked && this.canvas.ownerDocument.pointerLockElement === this.canvas) {
       this.pointerLock.unlock();
@@ -233,6 +271,7 @@ export class Controls {
       this.pointerLock.unlock();
     }
     this.touch?.dispose(this.canvas);
+    window.removeEventListener('resize', this.handleBlur);
     this.pointerLock.dispose();
     document.removeEventListener('mousemove', this.handleFirstMove, true);
     this.canvas.removeEventListener('click', this.handleCanvasClick);
