@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { bindPrisonStart, buildMansionInterior } from './MansionInteriorBuilder';
 
-export const MANSION_MODEL_URL = '/assets/models/files/The_Last_Night_Mansion%20(1).glb';
+export const MANSION_MODEL_URL = './assets/models/files/The_Last_Night_Mansion%20(1).glb';
 
 export interface MansionModelResult {
   readonly root: THREE.Group;

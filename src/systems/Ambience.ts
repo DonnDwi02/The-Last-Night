@@ -4,21 +4,21 @@ export type Alert = 'calm' | 'search' | 'chase';
 
 // Background music starts only after a player gesture; procedural ambience adds gameplay feedback.
 export class Ambience {
-  private readonly menu = '/assets/audio/music/Backsound%20Menu%20Utama.mp3';
-  private readonly basement = '/assets/audio/music/Backsound%20Penjara%20B1.mp3';
-  private readonly exploration = '/assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
+  private readonly menu = './assets/audio/music/Backsound%20Menu%20Utama.mp3';
+  private readonly basement = './assets/audio/music/Backsound%20Penjara%20B1.mp3';
+  private readonly exploration = './assets/audio/Backsound%20Game%20The%20Last%20Night.mp3';
   private readonly music = new Audio();
   private track = this.menu;
-  private readonly tension = '/assets/audio/music/Backsound%20Ketegangan.mp3';
-  private readonly chase = '/assets/audio/music/Backsound%20Pengejaran.mp3';
-  private readonly wind = '/assets/audio/ambience/courtyard/AnginMalamHalaman_SoundEffect.mp3';
+  private readonly tension = './assets/audio/music/Backsound%20Ketegangan.mp3';
+  private readonly chase = './assets/audio/music/Backsound%20Pengejaran.mp3';
+  private readonly wind = './assets/audio/ambience/courtyard/AnginMalamHalaman_SoundEffect.mp3';
   private readonly failed = new Set<string>();
   private readonly positions = new Map<string, number>();
   private started = false;
-  private readonly doorOpen = '/assets/audio/MembukaPintu_SoundEffect.mp3';
-  private readonly doorClose = '/assets/audio/MenutupPintu-SoundEffect.mp3';
-  private readonly childCaught = '/assets/audio/ChildSlendrina_Catch_SoundEffect.mp3';
-  private readonly husbandCaught = '/assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3';
+  private readonly doorOpen = './assets/audio/MembukaPintu_SoundEffect.mp3';
+  private readonly doorClose = './assets/audio/MenutupPintu-SoundEffect.mp3';
+  private readonly childCaught = './assets/audio/ChildSlendrina_Catch_SoundEffect.mp3';
+  private readonly husbandCaught = './assets/audio/SlendrinasHusband_Catch_SoundEffect.mp3';
   private context?: AudioContext;
   private output?: GainNode;
   private level = 1;
@@ -156,7 +156,7 @@ export class Ambience {
     // Layer the metal rattle over the short impact of the door.
     return [
       this.effect(this.doorClose, .85, 1.32, undefined, behind),
-      this.effect('/assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', .52, .82, undefined, behind),
+      this.effect('./assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', .52, .82, undefined, behind),
     ];
   }
 
@@ -170,17 +170,17 @@ export class Ambience {
 
   private guardStep(index: number, gain: number, pan: number): HTMLAudioElement | undefined {
     const file = 'LangkahHusband0' + (index % 4 + 1) + '_SoundEffect.mp3';
-    return this.effect('/assets/audio/enemies/mansion/' + file, gain, 1, pan);
+    return this.effect('./assets/audio/enemies/mansion/' + file, gain, 1, pan);
   }
 
   escapeStep(index: number): HTMLAudioElement | undefined {
     const file = 'LangkahPemainTanah0' + (index % 4 + 1) + '_SoundEffect.mp3';
-    return this.effect('/assets/audio/player/footsteps/soil/' + file, .44, 1, index % 2 ? -.15 : .15);
+    return this.effect('./assets/audio/player/footsteps/soil/' + file, .44, 1, index % 2 ? -.15 : .15);
   }
 
   prepareEscapeAudio() {
     // Load while the gate opens. The ring and the voice share a single track.
-    const sound = new Audio('/assets/audio/PanggilanTerakhir.wav');
+    const sound = new Audio('./assets/audio/PanggilanTerakhir.wav');
     const previousLevel = this.musicLevel;
     const ctx = this.context;
     const bus = ctx?.createGain();
@@ -233,7 +233,7 @@ export class Ambience {
   }
 
   archivePaper(): HTMLAudioElement | undefined {
-    return this.effect('/assets/audio/ambience/mansion/GesekanKertasArsip_SoundEffect.mp3', .38, 1);
+    return this.effect('./assets/audio/ambience/mansion/GesekanKertasArsip_SoundEffect.mp3', .38, 1);
   }
 
   stopCue(sound: HTMLAudioElement): void {
@@ -246,20 +246,20 @@ export class Ambience {
   }
 
   pickupKey(): void {
-    this.effect('/assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', 0.72, 1.23);
+    this.effect('./assets/audio/interactions/items/KunciJatuh_SoundEffect.mp3', 0.72, 1.23);
   }
 
   flashlight(on: boolean): void {
-    this.effect('/assets/audio/interactions/electricity/SakelarListrik_SoundEffect.mp3', 0.68, on ? 1.45 : 1.06);
+    this.effect('./assets/audio/interactions/electricity/SakelarListrik_SoundEffect.mp3', 0.68, on ? 1.45 : 1.06);
   }
 
   stun(): void {
-    this.effect('/assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3', 0.6);
+    this.effect('./assets/audio/interactions/electricity/TembakanStun_SoundEffect.mp3', 0.6);
   }
 
   enemySpotted(modelKind: 'child' | 'husband', pan: number): void {
-    const path = modelKind === 'child' ? '/assets/audio/ChildSlendrina_Spotted_SoundEffect.mp3'
-      : '/assets/audio/SlendrinasHusband_Spotted_SoundEffect.mp3';
+    const path = modelKind === 'child' ? './assets/audio/ChildSlendrina_Spotted_SoundEffect.mp3'
+      : './assets/audio/SlendrinasHusband_Spotted_SoundEffect.mp3';
     this.effect(path, 0.42, 1, pan);
   }
 
@@ -280,7 +280,7 @@ export class Ambience {
     this.variant = (this.variant + (Math.random() < 0.5 ? 1 : 3)) % 4;
     const name = surfaces[surface] + '0' + (this.variant + 1);
     const gain = quiet ? 0.16 : sprint ? 0.62 : 0.43;
-    this.effect('/assets/audio/player/footsteps/' + surface + '/LangkahPemain' + name + '_SoundEffect.mp3',
+    this.effect('./assets/audio/player/footsteps/' + surface + '/LangkahPemain' + name + '_SoundEffect.mp3',
       gain * (0.9 + Math.random() * 0.1), (sprint && !quiet ? 1.06 : 0.96) + Math.random() * 0.08);
   }
 
@@ -290,7 +290,7 @@ export class Ambience {
     if (area === 'courtyard' || document.hidden || !this.level) return;
     const clip = area === 'B1' ? 'basement/TetesanAirPenjara' :
       area === 'L1' ? 'mansion/DetakJamDinding' : 'mansion/GesekanKertasArsip';
-    this.roomSound = this.effect('/assets/audio/ambience/' + clip + '_SoundEffect.mp3',
+    this.roomSound = this.effect('./assets/audio/ambience/' + clip + '_SoundEffect.mp3',
       .16 / (1 + distance * .09), .94 + Math.random() * .08, pan * .78);
   }
 

@@ -591,3 +591,15 @@ Changed src/core/Game.ts, src/ui/InteractionPrompt.ts, src/style.css and this ha
 - npm.cmd run build lulus dengan advisory JS 760,58 kB. npm.cmd test lulus 82/82 termasuk regresi di GameplayPause.test.mjs dan SaveLoadRegression.test.mjs. Pemeriksaan diff dan marker konflik bersih sebelum dokumentasi.
 - Setelah A1, branch lokal disinkronkan ke 2f2f1bb (PR #41), termasuk crosshair dari PR #40 dan respons AI saat pintu ditutup. Progres lokal dari cadangan 25bb2c4 sudah diterapkan kembali.
 - Integrasi 17 Desember 2026 mempertahankan kedua catatan yang berkonflik di handoff ini. Tes baru di tests/GameplayPause.test.mjs memeriksa titik bidik, perubahan ketika membidik pintu, inventaris, konfirmasi Muat dan keypad. Build lulus dengan peringatan JS 761,59 kB, 83/83 tes lulus. Berikutnya periksa posisi titik dan cincin pada pintu serta barang di browser. Belum ada commit baru atau push.
+
+## Screenshot itch.io 24 Desember 2026
+
+- Visual/UI db7d043. DEVELOPMENT_STATUS.md tidak ditemukan, status umum tidak diketahui. Acuan gameplay docs/gdd.md.
+- itch-screenshots/ berisi enam PNG dan preview.jpg. The-Last-Night-screenshots.zip berisi enam PNG saja. Kode game dan ZIP build tetap. Tanpa commit atau push.
+- Kamera dan posisi musuh diatur di sesi Chrome headless lokal melalui Vite. Render WebGL tanpa HUD, tanpa spoiler akhir. Komposisi ditinjau lewat pratinjau, dimensi keenam PNG terverifikasi 1600 x 900 dan daftar isi ZIP diperiksa. Playthrough dan tampilan di itch.io belum diuji. Berikutnya unggah sesuai nomor mulai dari The Hunt.
+
+## Build HTML itch.io 24 Desember 2026
+
+- Visual/UI db7d043. DEVELOPMENT_STATUS.md masih tidak ditemukan. README.md dan package.json diperiksa. vite.config.ts memakai base relatif ./ dan mempertahankan server.host. Hanya jalur aset runtime di src/systems/Ambience.ts, src/systems/GhostAI.ts dan src/world/MansionModelLoader.ts yang disesuaikan. Gameplay dan tampilan dipertahankan.
+- npm.cmd run build lulus termasuk tsc --noEmit. Peringatan chunk Game 837,39 kB. CSS dan JS relatif, semua 44 file public identik dengan dist. The-Last-Night-HTML5.zip berisi index.html di root dan assets/ dengan separator slash. Semua 48 file ekstraksi identik dengan dist. ZIP lama tetap terpisah.
+- Chrome headless pada iframe /nested/game/index.html dari ekstraksi berhasil masuk intro lewat Mulai Baru. CSS, JS, gambar, ketiga GLB dan audio startup HTTP 200, tanpa galat halaman. Belum diuji di itch.io atau sepanjang permainan. Berikutnya unggah ZIP HTML5 sebagai HTML Game dan cek kontrol mouse di preview. Tanpa commit atau push.
