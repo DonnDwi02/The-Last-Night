@@ -31,6 +31,7 @@ const puzzleUrl = await compile('../src/systems/Puzzle.ts');
 const keypadUrl = await compile('../src/ui/KeypadUI.ts', [['../systems/Puzzle', puzzleUrl]]);
 const flashlightUrl = await compile('../src/game/FlashlightRig.ts', [['three', threeUrl]]);
 const controlsUrl = await compile('../src/game/Controls.ts', [
+  ['./TouchControls', await compile('../src/game/TouchControls.ts')],
   ['three', threeUrl],
   ['three/addons/controls/PointerLockControls.js', import.meta.resolve('three/addons/controls/PointerLockControls.js')],
 ]);
@@ -107,6 +108,50 @@ test('Controls delivers a single F press and clears it while gameplay input is l
   windowHandlers.get('keydown')({code:'Digit1'});
   assert.equal(controls.consumeSlot(), undefined);
   assert.equal(controls.consumeFlashlightPressed(), false);
+  controls.dispose();
+});
+
+test('touch movement and look work together, then release on capture loss or pause', () => {
+  globalThis.window = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: true }) });
+  const elements = [];
+  function createElement() {
+    const el = Object.assign(new EventTarget(), {
+      style: {}, dataset: {}, append() {}, setAttribute() {}, remove() {}, setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100 }),
+    });
+    elements.push(el);
+    return el;
+  }
+  globalThis.document = Object.assign(new EventTarget(), { createElement });
+  const canvas = Object.assign(createElement(), {
+    ownerDocument: document, parentElement: createElement(), clientWidth: 800, clientHeight: 360,
+  });
+  const camera = new THREE.PerspectiveCamera();
+  const controls = new Controls(camera, canvas);
+  const stick = elements.find(el => el.className === 'touch-stick');
+  const tap = code => elements.find(el => el.dataset.action === code).onpointerdown({ preventDefault() {} });
+  assert.equal(controls.isLocked, true);
+  assert.equal(controls.pointerLock.isLocked, false);
+  stick.onpointerdown({pointerId: 1, clientX: 50, clientY: 5});
+  canvas.onpointerdown({pointerId: 2, clientX: 300, clientY: 100});
+  canvas.onpointermove({pointerId: 2, clientX: 340, clientY: 120});
+  assert.ok(camera.rotation.y < 0 && camera.rotation.x < 0);
+  assert.equal(controls.forwardAxis, 1);
+  stick.onlostpointercapture({pointerId: 1});
+  assert.equal(controls.forwardAxis, 0);
+  tap('ShiftLeft');
+  assert.ok(controls.sprinting);
+  tap('KeyC');
+  assert.ok(controls.crouching && !controls.sprinting);
+  tap('KeyE');
+  assert.ok(controls.consumeInteractPressed());
+  stick.onpointerdown({pointerId: 3, clientX: 95, clientY: 50});
+  assert.equal(controls.rightAxis, 1);
+  controls.setGameplayInputLocked(true);
+  assert.equal(controls.isLocked, false);
+  controls.setGameplayInputLocked(false);
+  assert.equal(controls.rightAxis, 0);
+  assert.equal(controls.crouching, false);
   controls.dispose();
 });
 

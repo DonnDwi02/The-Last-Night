@@ -15,7 +15,7 @@ test('Sel B1 dan bordes L2 memiliki lantai dan ruang berdiri pada GLB aktual', a
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
   const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+    readFile('public/' + decodeURIComponent(url)).then(file => this.parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail);
   });
   const { root, walkableSurfaces } = await new MansionModelLoader().load();

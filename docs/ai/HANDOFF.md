@@ -1,3 +1,11 @@
+## Kontrol sentuh dan ZIP itch.io · 26 Desember 2026
+
+- Branch awal mekanik/game c80309f bersih, tertinggal 28 commit dari origin/main lokal. Beralih ke Visual/UI 98eefbe yang memuat kedua ZIP dan isinya sama dengan origin/main 19851f1. DEVELOPMENT_STATUS.md tidak tersedia di branch ini, status umum tidak diketahui. Acuan docs/gdd.md dan kode aktif.
+- index.html, src/main.ts, src/game/Controls.ts, src/game/TouchControls.ts, src/ui/Touch.css, src/ui/ControlGuide.ts, src/ui/Settings.ts, src/ui/SettingsMenu.ts, src/core/Game.ts dan src/core/Renderer.ts menangani perangkat dengan pointer utama coarse. Joystick dan usap bersamaan, Lari/Runduk bergantian, tombol aksi serta menu, reset ketika input terkunci dan saat rotasi. Profil awal rendah 30 FPS tanpa antialias pada layar sentuh, preferensi tersimpan tetap dipakai. Zoom dipulihkan setelah penangkapan.
+- tests/GameplayBlockerRegression.test.mjs menguji multisentuh dan pelepasan input. GameplayPause, MechanicsCheckpoint, MechanicsExploration, MechanicsTraversal, MechanicsUISave dan Prison di tests/*.test.mjs kini membaca URL relatif dari public/. MechanicsExploration juga menjalankan frame selama transisi respawn sebelum memeriksa checkpoint dan jeda.
+- npm.cmd run build lulus dengan peringatan chunk Game 838,20 kB. npm.cmd test lulus 169/169. The-Last-Night-HTML5.zip ditimpa, index.html di root, 48 file hasil ekstraksi cocok dengan dist berdasarkan SHA-256. The-Last-Night-itch.zip lama dihapus, ZIP screenshot tetap.
+- Chrome headless WebGL dalam iframe lokal dari ekstraksi menguji 800×360 dan 360×800, masuk intro, Lewati, Mulai, Aksi pada keypad, input angka, tutup, Tas, Jurnal, Lari, gerak dan usap bersamaan, Peta, Jeda serta Lanjutkan. Performa dan audio HP fisik, permainan sampai tamat dan hosting itch.io belum diuji. Berikutnya uji preview itch.io di Android dan iOS. Belum commit, push atau unggah.
+
 ## Pengejar, selot dan tampilan ponsel · 21 Desember 2026
 
 - Checkout `Visual/UI` pada `63da43a` melanjutkan perubahan lokal di bawah. `DEVELOPMENT_STATUS.md` tidak ditemukan, status umum tidak diketahui. Acuan revisi aktif `docs/gdd.md`. Tanpa commit, push, merge atau deploy.

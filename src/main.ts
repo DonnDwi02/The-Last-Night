@@ -7,6 +7,7 @@ import { previewPreferences, readSettings, storeSettings } from './ui/Settings';
 import type { SettingsHost } from './ui/SettingsMenu';
 import './style.css';
 import './ui/MainMenu.css';
+import './ui/Touch.css';
 
 const gameContainer = document.querySelector<HTMLElement>('#game');
 

@@ -78,7 +78,7 @@ test("Musik menu, B1, eksplorasi dan pemulihan setelah autoplay ditolak", async 
   assert.match(music.src, /Penjara%20B1/);
   audio.update('L1', false);
   assert.match(music.src, /The%20Last%20Night.mp3/);
-  const data = readFileSync(new URL(`../public${music.src}`, import.meta.url));
+  const data = readFileSync(new URL(`../public/${music.src}`, import.meta.url));
   assert.notEqual(data.toString("ascii", 4, 8), "ftyp", "Jangan menyajikan MP4 sebagai MP3");
   assert.equal(music.paused, false);
   game.stop();
@@ -704,7 +704,7 @@ test('Langkah bervariasi sesuai permukaan dan kecepatan; pengejaran mengalahkan 
     assert.ok(run.src.includes(material) && creep.src.includes(material));
     assert.notEqual(run.src, creep.src);
     assert.ok(run.volume > creep.volume);
-    assert.ok(readFileSync(new URL('../public' + run.src, import.meta.url)).length > 0);
+    assert.ok(readFileSync(new URL('../public/' + run.src, import.meta.url)).length > 0);
   }
   audio.update('courtyard', false);
   assert.match(audio.music.src, /AnginMalam/);
@@ -879,7 +879,7 @@ test('Pengurangan gerak, lewati saat telepon berdering dan Muat tamat tanpa meng
   assert.equal(calls().length, 1);
   const [call] = calls();
   assert.ok(!call.paused);
-  assert.ok(readFileSync(new URL('../public' + call.src, import.meta.url)).length > 44);
+  assert.ok(readFileSync(new URL('../public/' + call.src, import.meta.url)).length > 44);
   document.hidden = true;
   document.dispatchEvent(new Event('visibilitychange'));
   assert.ok(call.paused);

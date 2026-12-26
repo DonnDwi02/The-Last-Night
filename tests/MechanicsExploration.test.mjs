@@ -5,6 +5,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { menuSession, server, droppedMasterKeyArea } from './MechanicsHarness.mjs';
 
+// Respawn and input restoration run over the blackout and fade-in frames.
+function finishKnockout(game) {
+  assert.ok(game.knockout);
+  for (let i = 0; i < 16 && game.knockout; i++) game.renderFrame(game.previousFrameTime + 100);
+  assert.equal(game.knockout, undefined);
+}
+
 const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');
 const { prepareExploration } = await server.ssrLoadModule('/src/world/Exploration.ts');
 const { KEY_SEARCH_AREAS } = await server.ssrLoadModule('/src/ui/RoomMap.ts');
@@ -17,7 +24,7 @@ async function loadMansion(t) {
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+    loads.push(readFile('public/' + decodeURIComponent(url)).then(file => this.parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail));
   });
   const {root, doors, walkableSurfaces} = await new MansionModelLoader().load();
@@ -250,6 +257,7 @@ test('GLB • tatapan Child, tamparan Husband, jatuh, pengurangan gerak dan akhi
     game.animateCapture(.25);
     game.animateCapture(.25);
     assert.ok(!game.capture);
+    if (game.lives) finishKnockout(game);
     assert.equal(game.camera.zoom,1);
     assert.equal(game.renderer.instance.domElement.style.filter,'');
     assert.ok(neck.angleTo(rig.neck.quaternion)<.001);
@@ -479,6 +487,7 @@ test('GLB • Muat di titik patroli, tertangkap, simpan dan muat kembali', async
   document.exitPointerLock();
   assert.equal(game.padMenu.open,false);
   game.animateCapture(.5);
+  finishKnockout(game);
   assert.ok(game.camera.position.equals(game.checkpoint));
   assert.ok(game.padMenu.open,'Esc saat tertangkap harus menyediakan jalan kembali setelah respawn');
   game.padMenu.querySelector('button').click();

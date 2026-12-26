@@ -1,3 +1,4 @@
+import { touchDevice } from '../game/TouchControls';
 import { keyLabel, padLabel, type KeyAction } from '../game/Bindings';
 import type { Settings } from './Settings';
 
@@ -6,6 +7,10 @@ export function slotLabels({ keyboard }: Settings): string[] {
 }
 
 export function guide(settings: Settings): string {
+  if (touchDevice()) return `<p>Putar ponsel mendatar untuk ruang pandang lebih luas. Geser stik kiri untuk berjalan dan usap area kosong untuk melihat.</p>
+    <p>Ketuk Lari atau Runduk untuk mengaktifkannya. Ketuk lagi untuk berjalan biasa. Arahkan titik tengah ke objek dan ketuk Aksi untuk memeriksa, mengambil, membuka atau bersembunyi.</p>
+    <p>Periksa catatan, foto dan kalender untuk membuka sel. Baca ulang petunjuk lewat Jurnal. Ketuk Peta untuk mengubah ukurannya.</p>
+    <p>Ketuk slot untuk memilih barang atau buka Tas. Jatuh meletakkan barang terpilih. Gunakan Senter dan Kejut setelah mendapatkannya. Buka Jeda untuk menyimpan permainan atau mengatur sensitivitas usapan.</p>`;
   const k = (action: KeyAction) => keyLabel(settings.keyboard[action]);
   const p = (button: number) => padLabel(settings.buttons, button);
   const controls = [

@@ -1,9 +1,11 @@
+import { touchDevice, TouchControls } from './TouchControls';
 import * as THREE from 'three';
 import type { GamepadInput } from './GamepadInput';
 import type { KeyboardLayout } from './Bindings';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
 export class Controls {
+  readonly touch?: TouchControls;
   readonly pointerLock: PointerLockControls;
 
   private readonly canvas: HTMLCanvasElement;
@@ -55,6 +57,7 @@ export class Controls {
   };
 
   private readonly handleCanvasClick = (event: MouseEvent): void => {
+    if (this.touch) return;
     if (this.pad) this.pad.active = false;
     if (!this.gameplayInputLocked && !this.pointerLock.isLocked) {
       this.lockOrigin = { x: event.clientX, y: event.clientY };
@@ -97,6 +100,7 @@ export class Controls {
   };
 
   private readonly handleBlur = (): void => {
+    this.touch?.reset();
     this.pressedKeys.clear();
     this.dropPressed = false;
   };
@@ -115,6 +119,16 @@ export class Controls {
     this.pointerLock = new PointerLockControls(camera, this.canvas);
     this.pointerLock.minPolarAngle = 0.01;
     this.pointerLock.maxPolarAngle = Math.PI - 0.01;
+    if (touchDevice()) {
+      this.touch = new TouchControls(canvas, (code, event) => this.press(code, event), (dx, dy) => {
+        if (!this.pointerLock.enabled) return;
+        if (this.pad) this.pad.active = false;
+        const speed = this.pointerLock.pointerSpeed * 2 / Math.min(canvas.clientHeight, canvas.clientWidth);
+        camera.rotation.y -= dx * speed;
+        camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x + (this.invertMouse ? dy : -dy) * speed,
+          .01 - Math.PI / 2, Math.PI / 2 - .01);
+      });
+    }
     this.pointerLock.addEventListener('unlock', this.handleUnlock);
     this.canvas.addEventListener('click', this.handleCanvasClick);
     this.canvas.addEventListener('mousedown', this.mouseDown);
@@ -126,7 +140,7 @@ export class Controls {
   }
 
   get isLocked(): boolean {
-    return !this.gameplayInputLocked && (this.pointerLock.isLocked || !!this.pad?.active);
+    return !this.gameplayInputLocked && (!!this.touch || this.pointerLock.isLocked || !!this.pad?.active);
   }
 
   useGamepad(pad: GamepadInput, slot: number, count: number): void {
@@ -146,25 +160,25 @@ export class Controls {
   get forwardAxis(): number {
     return this.gameplayInputLocked
       ? 0
-      : Number(this.pressedKeys.has('KeyW')) - Number(this.pressedKeys.has('KeyS')) - (this.pad?.active ? this.pad.y : 0);
+      : Number(this.pressedKeys.has('KeyW')) - Number(this.pressedKeys.has('KeyS')) - (this.touch?.y ?? 0) - (this.pad?.active ? this.pad.y : 0);
   }
 
   get rightAxis(): number {
     return this.gameplayInputLocked
       ? 0
-      : Number(this.pressedKeys.has('KeyD')) - Number(this.pressedKeys.has('KeyA')) + (this.pad?.active ? this.pad.x : 0);
+      : Number(this.pressedKeys.has('KeyD')) - Number(this.pressedKeys.has('KeyA')) + (this.touch?.x ?? 0) + (this.pad?.active ? this.pad.x : 0);
   }
 
   get sprinting(): boolean {
     return (
       !this.gameplayInputLocked &&
-      (this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ||
+      (this.touch?.mode === 'ShiftLeft' || this.pressedKeys.has('ShiftLeft') || this.pressedKeys.has('ShiftRight') ||
         !!(this.pad?.active && (this.pad.down(10) || this.pad.down(6))))
     );
   }
 
   get crouching(): boolean {
-    return !this.gameplayInputLocked && (this.pressedKeys.has('KeyC') || !!(this.pad?.active && this.pad.down(1)));
+    return !this.gameplayInputLocked && (this.touch?.mode === 'KeyC' || this.pressedKeys.has('KeyC') || !!(this.pad?.active && this.pad.down(1)));
   }
 
   consumeSlot(): number | undefined {
@@ -198,6 +212,7 @@ export class Controls {
   }
 
   setGameplayInputLocked(locked: boolean): void {
+    this.touch?.lock(locked);
     this.gameplayInputLocked = locked;
     this.pointerLock.enabled = !locked;
     this.slotPressed = undefined;
@@ -217,6 +232,7 @@ export class Controls {
     if (this.pointerLock.isLocked) {
       this.pointerLock.unlock();
     }
+    this.touch?.dispose(this.canvas);
     this.pointerLock.dispose();
     document.removeEventListener('mousemove', this.handleFirstMove, true);
     this.canvas.removeEventListener('click', this.handleCanvasClick);
