@@ -25,8 +25,10 @@
 .touch-controls button:is(:active,[aria-pressed=true]) { background: #f2d7a6; color: #19130c; }
 .touch-tools { top: 0; right: 0; }
 .touch-stance { left: 0; bottom: 0; }
+.touch-stance button { min-width: clamp(68px, 20vh, 100px); }
 .touch-controls > .touch-actions { right: 0; bottom: 0; display: grid; grid-template-columns: repeat(2, 1fr); }
 .touch-actions button { min-width: clamp(54px, 8vw, 72px); min-height: clamp(48px, 15vh, 66px); }
+.touch-actions [data-action=KeyC] { grid-column: 1 / -1; min-height: 44px; }
 .touch-actions [data-action=KeyE] { background: #674424de; border-color: #ecc58a; font-size: 15px; }
 .touch-stick {
   left: 4px;
@@ -77,7 +79,12 @@
   .game-hud { top: calc(max(6px, env(safe-area-inset-top)) + 48px); max-width: 58vw; }
   .hotbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
   .touch-stick { bottom: 124px; width: 104px; }
-  .touch-actions { grid-template-columns: repeat(3, 1fr); }
+  .touch-stance button { min-width: 46px; }
+  .touch-controls > .touch-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(264px, calc(100% - 52px));
+  }
+  .touch-actions [data-action=KeyC] { grid-column: auto; order: 1; }
   .touch-actions button { min-width: 0; min-height: 44px; padding: 0 6px; }
   .touch-actions [data-action=KeyE] { position: absolute; bottom: 125px; right: 0; width: 72px; height: 72px; border-radius: 50%; }
   .interaction-prompt, .clue-feedback { max-width: 90vw; bottom: calc(235px + env(safe-area-inset-bottom)); }

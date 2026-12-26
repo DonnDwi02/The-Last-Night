@@ -1,3 +1,11 @@
+## Mode jongkok dan paket itch.io · 26 Desember 2026
+
+- Branch mekanik/game pada 08acc62 sudah memuat kontrol mobile. DEVELOPMENT_STATUS.md tidak ditemukan, status umum tidak diketahui. Acuan docs/gdd.md dan implementasi aktif.
+- Pengaturan → Kontrol → Mode jongkok berlaku untuk keyboard, mouse yang dipetakan, gamepad dan layar sentuh. Tahan menjadi bawaan termasuk untuk preferensi lama dan Reset kontrol. Tekan sekali berganti posisi setiap penekanan. Lari membatalkan jongkok yang diaktifkan sekali. Terapkan menyimpan preferensi di browser tanpa mengubah format save. Lihat src/ui/Settings.ts, SettingsMenu.ts dan ControlGuide.ts.
+- src/game/Controls.ts, TouchControls.ts, src/ui/Touch.css dan src/core/Game.ts mengatur penekanan, pelepasan, jeda, pergantian input dan tombol Kembali di keypad. Runduk di kanan bisa ditahan sambil mengusap kamera dan memakai joystick kiri. Suara langkah dan deteksi penjaga mengikuti postur pemain saat ruang berdiri terbatas.
+- tests/GameplayBlockerRegression.test.mjs dan tests/MechanicsSettings.test.mjs mencakup sentuhan, pemetaan, pengulangan tombol, keypad, penerapan dan reset. npm.cmd test lulus 171/171. Setelah koreksi CSS potret, npm.cmd run build lulus dengan peringatan chunk Game 839,18 kB. The-Last-Night-HTML5.zip ditimpa, 26.395.873 byte, index.html di root, 48 file cocok dengan dist berdasarkan SHA-256. ZIP screenshot tetap.
+- Chrome headless dengan simulasi sentuh dalam iframe lokal dari ekstraksi memverifikasi Tahan, gerak dan usap sambil jongkok, Tekan sekali lewat Jeda, Lari, serta persistensi setelah reload. Pemeriksaan batas tombol, joystick dan slot lulus pada 800×360, 640×320, 360×800 dan 320×640. Berikutnya uji kenyamanan di HP dan gamepad fisik serta preview itch.io. Ketiganya belum diverifikasi. Tidak ada commit, push atau unggah oleh agen.
+
 ## Kontrol sentuh dan ZIP itch.io · 26 Desember 2026
 
 - Branch awal mekanik/game c80309f bersih, tertinggal 28 commit dari origin/main lokal. Beralih ke Visual/UI 98eefbe yang memuat kedua ZIP dan isinya sama dengan origin/main 19851f1. DEVELOPMENT_STATUS.md tidak tersedia di branch ini, status umum tidak diketahui. Acuan docs/gdd.md dan kode aktif.

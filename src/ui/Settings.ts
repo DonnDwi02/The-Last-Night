@@ -6,7 +6,7 @@ const storageKey = 'the-last-night.settings';
 export const difficulties = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 export const qualities = { low: 'Rendah', medium: 'Sedang', high: 'Tinggi' };
 export const controlsDefault = {
-  keyboard: defaultKeys, buttons: defaultButtons, swapSticks: false,
+  keyboard: defaultKeys, buttons: defaultButtons, swapSticks: false, toggleCrouch: false,
   sensitivity: 100, controllerSensitivity: 100, invertMouse: false, invertController: false, deadzone: 18,
 };
 export const defaults = {
