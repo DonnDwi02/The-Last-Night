@@ -21,8 +21,8 @@ export const GHOST_DIFFICULTY = {
 
 const FLOOR_Y = [0.65, 3.1];
 const ENEMY_MODELS = {
-  child: '/assets/models/files/child_slendrina.glb',
-  husband: '/assets/models/files/slendrinas_husband_nosferatu.glb',
+  child: './assets/models/files/child_slendrina.glb',
+  husband: './assets/models/files/slendrinas_husband_nosferatu.glb',
 } as const;
 
 export class GhostAI {
