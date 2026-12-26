@@ -10,7 +10,7 @@ async function mansion(t) {
   globalThis.self = globalThis;
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+    readFile('public/' + decodeURIComponent(url)).then(file => this.parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail);
   });
   const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');

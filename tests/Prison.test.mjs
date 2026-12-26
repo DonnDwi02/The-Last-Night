@@ -16,7 +16,7 @@ test('authored prison spawn, gate, hall and mansion route', async (t) => {
   const { Player } = await server.ssrLoadModule('/src/game/Player.ts');
   const loads = [];
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+    loads.push(readFile('public/' + decodeURIComponent(url)).then(file => this.parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset+file.length),'')).then(done,fail));
   });
   const {root, walkableSurfaces, doors} = await new MansionModelLoader().load();

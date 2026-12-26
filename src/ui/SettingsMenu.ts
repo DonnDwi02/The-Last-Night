@@ -1,3 +1,4 @@
+import { touchDevice } from '../game/TouchControls';
 import type { GamepadInput } from '../game/GamepadInput';
 import { defaultButtons, keyActions, keyLabel, keyList, padActions, padLabel, supportedKey, type KeyAction } from '../game/Bindings';
 import { defaults, controlsDefault, difficulties, qualities, ranges, type RangeKey, type Settings } from './Settings';
@@ -184,9 +185,9 @@ export class SettingsMenu {
         this.info(body, 'Mengatur seluruh musik dan efek suara. Geser ke 0% untuk membisukan permainan.');
         break;
       case 3:
-        this.slider(body, 'sensitivity', 'Sensitivitas mouse');
+        this.slider(body, 'sensitivity', touchDevice() ? 'Sensitivitas usapan' : 'Sensitivitas mouse');
         this.slider(body, 'controllerSensitivity', 'Sensitivitas kontroler');
-        this.toggle(body, 'invertMouse', 'Balik sumbu Y mouse');
+        this.toggle(body, 'invertMouse', touchDevice() ? 'Balik sumbu Y usapan' : 'Balik sumbu Y mouse');
         this.toggle(body, 'invertController', 'Balik sumbu Y kontroler');
         this.slider(body, 'deadzone', 'Zona mati stik');
         this.toggle(body, 'swapSticks', 'Tukar stik gerak dan kamera');

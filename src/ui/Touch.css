@@ -1,0 +1,84 @@
+.touch-controls {
+  position: fixed;
+  inset: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  z-index: 7;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-controls > div { position: absolute; display: flex; gap: 5px; }
+.touch-controls button, .touch-stick {
+  pointer-events: auto;
+  touch-action: none;
+  background: #100f0cbb;
+  border: 1px solid #dbbb858c;
+  box-shadow: 0 2px 9px #0005;
+  border-radius: 14px;
+  color: #fff3dc;
+  min-width: 46px;
+  min-height: 44px;
+  padding: 0 8px;
+  font: 600 12px system-ui;
+}
+.touch-controls button:is(:active,[aria-pressed=true]) { background: #f2d7a6; color: #19130c; }
+.touch-tools { top: 0; right: 0; }
+.touch-stance { left: 0; bottom: 0; }
+.touch-controls > .touch-actions { right: 0; bottom: 0; display: grid; grid-template-columns: repeat(2, 1fr); }
+.touch-actions button { min-width: clamp(54px, 8vw, 72px); min-height: clamp(48px, 15vh, 66px); }
+.touch-actions [data-action=KeyE] { background: #674424de; border-color: #ecc58a; font-size: 15px; }
+.touch-stick {
+  left: 4px;
+  bottom: 54px;
+  width: clamp(96px, 27vh, 126px);
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #100f0c26, #100f0c85);
+}
+.touch-stick span {
+  margin: auto;
+  width: 43%;
+  aspect-ratio: 1;
+  background: #efd2a68c;
+  border: 1px solid #ffe8c3;
+  border-radius: 50%;
+}
+@media (pointer: coarse) {
+  body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+  #game > canvas { touch-action: none; }
+  button { touch-action: manipulation; }
+  .main-menu footer { display: none; }
+  .keypad-close { min-width: 44px; }
+  .touch-controls button[data-action=KeyE]:active { background: #f2d7a6; }
+  .game-hud { left: max(8px, env(safe-area-inset-left)); top: max(6px, env(safe-area-inset-top)); gap: 2px; padding: 5px 8px; font-size: 11px; }
+  .game-hud small, .game-hud strong, .game-hud .current-objective { font-size: 11px; }
+  .room-map:not([hidden]) { top: calc(max(6px, env(safe-area-inset-top)) + 49px); right: max(10px, env(safe-area-inset-right)); width: min(25vw, 30vh); }
+  .room-map.map-large:not([hidden]) { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(95vw, 76vh); z-index: 6; }
+  .hotbar { bottom: max(4px, env(safe-area-inset-bottom)); gap: 3px; }
+  .slot { width: 42px; }
+  .hotbar > span { font-size: 12px; }
+  .interaction-prompt, .clue-feedback {
+    left: 50%; right: auto; transform: translateX(-50%); width: max-content;
+    margin: 0; max-width: 48vw; text-align: center; padding: 5px 8px;
+    font: 13px/1.35 system-ui; pointer-events: none;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .gameplay-ui:has(.clue-feedback:not([hidden])) .interaction-prompt { visibility: hidden; }
+  .keypad-dialog { padding: 8px; }
+  .keypad-display { min-height: 0; padding: 2px; margin: 3px 0; }
+  .keypad-grid { margin-top: 4px; gap: 4px; }
+  .keypad-grid button, .keypad-close { min-height: 40px; }
+  .keypad-feedback, .keypad-attempts { margin: 0; min-height: 18px; }
+  .pad-menu { max-height: 94dvh; overflow: auto; }
+}
+@media (pointer: coarse) and (max-width: 550px) {
+  .game-hud { top: calc(max(6px, env(safe-area-inset-top)) + 48px); max-width: 58vw; }
+  .hotbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+  .touch-stick { bottom: 124px; width: 104px; }
+  .touch-actions { grid-template-columns: repeat(3, 1fr); }
+  .touch-actions button { min-width: 0; min-height: 44px; padding: 0 6px; }
+  .touch-actions [data-action=KeyE] { position: absolute; bottom: 125px; right: 0; width: 72px; height: 72px; border-radius: 50%; }
+  .interaction-prompt, .clue-feedback { max-width: 90vw; bottom: calc(235px + env(safe-area-inset-bottom)); }
+}

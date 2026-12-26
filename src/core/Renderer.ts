@@ -1,3 +1,4 @@
+import { touchDevice } from '../game/TouchControls';
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig';
 
@@ -53,7 +54,7 @@ export class Renderer {
     this.profileEnabled = new URLSearchParams(window.location?.search ?? '').has('perf');
     try {
       this.instance = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !touchDevice(),
         powerPreference: 'low-power',
       });
     } catch (error) {

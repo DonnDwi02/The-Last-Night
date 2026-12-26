@@ -11,7 +11,7 @@ test('GLB • perjalanan pemain dari sel hingga gerbang tanpa teleport', async t
   globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
   const loads = [];
   t.mock.method(GLTFLoader.prototype, 'load', function (url, done, progress, fail) {
-    loads.push(readFile('public' + decodeURIComponent(url)).then(file => this.parseAsync(
+    loads.push(readFile('public/' + decodeURIComponent(url)).then(file => this.parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')).then(done, fail));
   });
   const { MansionModelLoader } = await server.ssrLoadModule('/src/world/MansionModelLoader.ts');

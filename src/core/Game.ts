@@ -431,7 +431,7 @@ export class Game {
     this.pad.active = usingPad;
     this.puzzle.setPaused(false);
     this.controls.setGameplayInputLocked(false);
-    if (!usingPad) this.renderer.instance.domElement.click();
+    if (!usingPad && !this.controls.touch) this.renderer.instance.domElement.click();
   }
 
   private beginStory(kind: 'intro' | 'escape'): void {
@@ -1365,7 +1365,7 @@ export class Game {
       : `Lantai ${floor}`;
     if (this.prisonStart) {
       this.roomMap.update(this.scene.mansionModel!, this.camera, level, this.mapTargets, this.settings.keyMarkers,
-        this.pad.active ? this.padLabel(12) : keyLabel(this.settings.keyboard.KeyM));
+        this.pad.active ? this.padLabel(12) : this.controls.touch ? 'Peta' : keyLabel(this.settings.keyboard.KeyM));
     }
     if (label === this.currentFloorLabel) return;
     this.currentLevel = level;
@@ -1419,7 +1419,7 @@ export class Game {
   private padLabel(button: number): string { return padLabel(this.settings.buttons, button); }
 
   private get interactLabel(): string {
-    return this.pad.active ? this.padLabel(0) : keyLabel(this.settings.keyboard.KeyE);
+    return this.pad.active ? this.padLabel(0) : this.controls?.touch ? 'Aksi' : keyLabel(this.settings.keyboard.KeyE);
   }
 
   private updateController(): void {
@@ -1691,6 +1691,10 @@ export class Game {
   }
 
   private updateMenuHint(): void {
+    if (this.controls.touch && !this.pad.active) {
+      this.menuHint.textContent = this.menuPage === 'inventory' ? 'Ketuk barang untuk melihat detail.' : '';
+      return;
+    }
     const select = this.padLabel(0), back = this.padLabel(1);
     this.menuHint.textContent = this.menuPage === 'inventory' ? (this.pad.active
       ? this.padLabel(4) + '/' + this.padLabel(5) + ' Detail · ' + select + ' Pilih / Pegang · ' + back + ' Kembali'
@@ -2082,6 +2086,7 @@ export class Game {
       filter: this.renderer.instance.domElement.style.filter || '',
     };
     enemy.motion?.beginAttack();
+    this.controls.touch?.lock(true);
     this.controls.pointerLock.enabled = false;
     this.interactionPrompt.setAiming(false, false);
     this.interactionPrompt.update(undefined);
@@ -2123,6 +2128,7 @@ export class Game {
     canvas.style.filter = 'brightness(' + (1 - smoothstep(t,.68,.94)) + ')';
     if (t >= .95) {
       this.capture = undefined;
+      this.camera.zoom = shot.zoom;
       enemy.motion?.reset();
       if (this.lives <= 1) canvas.style.filter = shot.filter;
       this.knockout = { elapsed: 0, filter: shot.filter, pauseAfter: !!shot.pauseAfter, respawned: false };

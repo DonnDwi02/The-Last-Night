@@ -1,3 +1,4 @@
+import { touchDevice } from '../game/TouchControls';
 import type { Difficulty } from '../systems/Puzzle';
 import { defaultKeys, defaultButtons, readKeys, readButtons } from '../game/Bindings';
 
@@ -23,6 +24,10 @@ export type RangeKey = keyof typeof ranges;
 
 export function readSettings(): Settings {
   const settings = { ...defaults };
+  if (touchDevice()) {
+    settings.quality = 'low';
+    settings.fps = 30;
+  }
   try {
     const data = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
     if (!data || typeof data !== 'object' || Array.isArray(data)) return settings;
