@@ -30,8 +30,10 @@ const collisionUrl = await compile('../src/systems/Collision.ts', [
 const puzzleUrl = await compile('../src/systems/Puzzle.ts');
 const keypadUrl = await compile('../src/ui/KeypadUI.ts', [['../systems/Puzzle', puzzleUrl]]);
 const flashlightUrl = await compile('../src/game/FlashlightRig.ts', [['three', threeUrl]]);
+const layoutUrl = await compile('../src/game/TouchLayout.ts');
+const panelUrl = await compile('../src/game/TouchPanel.ts', [['./TouchLayout', layoutUrl]]);
 const controlsUrl = await compile('../src/game/Controls.ts', [
-  ['./TouchControls', await compile('../src/game/TouchControls.ts')],
+  ['./TouchControls', await compile('../src/game/TouchControls.ts', [['./TouchPanel', panelUrl]])],
   ['three', threeUrl],
   ['three/addons/controls/PointerLockControls.js', import.meta.resolve('three/addons/controls/PointerLockControls.js')],
 ]);

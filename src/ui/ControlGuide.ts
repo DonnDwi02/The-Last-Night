@@ -16,7 +16,8 @@ export function guide(settings: Settings): string {
       : 'Tahan Runduk untuk jongkok dan lepaskan untuk berdiri. Sambil menahan, geser jari untuk mengarahkan kamera.'}</p>
     <p>Arahkan titik tengah ke objek dan ketuk Aksi untuk memeriksa, mengambil, membuka atau bersembunyi.</p>
     <p>Periksa catatan, foto dan kalender untuk membuka sel. Baca ulang petunjuk lewat Jurnal. Ketuk Peta untuk mengubah ukurannya.</p>
-    <p>Ketuk slot untuk memilih barang atau buka Tas. Jatuh meletakkan barang terpilih. Gunakan Senter dan Kejut setelah mendapatkannya. Buka Jeda untuk menyimpan permainan atau mengatur sensitivitas usapan.</p>`;
+    <p>Ketuk slot untuk memilih barang atau buka Tas. Taruh meletakkan barang terpilih. Gunakan Senter dan Kejut setelah mendapatkannya.</p>
+    <p>Buka Pengaturan → Kontrol → Atur posisi tombol. Geser tombol atau joystick, pilih Selesai lalu Terapkan. Putar layar untuk mengatur posisi lainnya.</p>`;
   const k = (action: KeyAction) => keyLabel(settings.keyboard[action]);
   const p = (button: number) => padLabel(settings.buttons, button);
   const controls = [

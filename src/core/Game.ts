@@ -379,6 +379,7 @@ export class Game {
     this.preferences.preview(this.settings);
     this.controls.invertMouse = this.settings.invertMouse;
     this.controls.setBindings(this.settings.keyboard, this.settings.toggleCrouch);
+    this.controls.touch?.setLayout(this.settings.touchLayout);
     this.pad.buttons = this.settings.buttons;
     this.pad.swapSticks = this.settings.swapSticks;
     this.pad.deadzone = this.settings.deadzone / 100;

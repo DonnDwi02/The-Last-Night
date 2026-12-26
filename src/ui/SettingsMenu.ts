@@ -1,4 +1,5 @@
 import { touchDevice } from '../game/TouchControls';
+import { TouchLayoutEditor } from './TouchLayoutEditor';
 import type { GamepadInput } from '../game/GamepadInput';
 import { defaultButtons, keyActions, keyLabel, keyList, padActions, padLabel, supportedKey, type KeyAction } from '../game/Bindings';
 import { defaults, controlsDefault, difficulties, qualities, ranges, type RangeKey, type Settings } from './Settings';
@@ -24,6 +25,7 @@ export class SettingsMenu {
   private confirm?: 'discard' | 'reset' | 'controls';
   private fullscreenButton?: HTMLButtonElement;
   private pending = false;
+  private layoutEditor?: TouchLayoutEditor;
   private device?: 'keyboard' | 'pad';
   private binding?: KeyAction | number;
   private returnIndex = 0;
@@ -39,6 +41,7 @@ export class SettingsMenu {
   }
 
   dispose(): void {
+    this.layoutEditor?.dispose();
     document.removeEventListener('fullscreenchange', this.syncFullscreen);
     this.fullscreenButton = undefined;
   }
@@ -185,6 +188,21 @@ export class SettingsMenu {
         this.info(body, 'Mengatur seluruh musik dan efek suara. Geser ke 0% untuk membisukan permainan.');
         break;
       case 3:
+        if (touchDevice()) {
+          this.button(body, 'Atur posisi tombol', () => {
+            this.layoutEditor = new TouchLayoutEditor(s.touchLayout, layout => {
+              this.layoutEditor?.dispose();
+              this.layoutEditor = undefined;
+              if (layout) {
+                s.touchLayout = layout;
+                this.draw(undefined, true);
+                this.change();
+                if (this.dirty) this.status.textContent = 'Pilih Terapkan untuk menyimpan posisi tombol.';
+              }
+            });
+          }).className = 'layout-launch';
+          this.info(body, 'Geser tombol dan joystick. Posisi potret dan lanskap disimpan terpisah.');
+        }
         this.slider(body, 'sensitivity', touchDevice() ? 'Sensitivitas usapan' : 'Sensitivitas mouse');
         this.slider(body, 'controllerSensitivity', 'Sensitivitas kontroler');
         this.choice(body, 'Mode jongkok', ['Tahan', 'Tekan sekali'], s.toggleCrouch ? 'Tekan sekali' : 'Tahan',
@@ -347,6 +365,11 @@ export class SettingsMenu {
   }
 
   back(): void {
+    if (this.layoutEditor) {
+      this.layoutEditor.dispose();
+      this.layoutEditor = undefined;
+      return;
+    }
     if (this.binding !== undefined && this.device) this.bindings(this.device);
     else if (this.device) {
       this.device = undefined;
@@ -359,6 +382,7 @@ export class SettingsMenu {
   }
 
   key(event: KeyboardEvent): void {
+    if (this.layoutEditor) return;
     const key = event.key || event.code;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.binding !== undefined) {
@@ -384,6 +408,10 @@ export class SettingsMenu {
 
   navigate(pad: GamepadInput): void {
     if (!pad.active) return;
+    if (this.layoutEditor) {
+      if (pad.pressed(1) || pad.pressed(9)) this.back();
+      return;
+    }
     if (typeof this.binding === 'number') {
       const physical = defaultButtons.find(i => pad.physicalPressed(i));
       if (physical !== undefined) this.assignButton(this.binding, physical);
