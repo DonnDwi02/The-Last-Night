@@ -1,3 +1,11 @@
+## Tata letak tombol mobile · 26 Desember 2026
+
+- Branch mekanik/game pada 2fb98fc. DEVELOPMENT_STATUS.md tidak ditemukan, status umum tidak diketahui. Acuan docs/gdd.md serta kode aktif. Tidak ada commit, push atau upload dari agen.
+- Pengaturan → Kontrol → Atur posisi tombol tersedia di menu utama dan Jeda untuk pointer utama coarse. Seret tombol atau joystick, pilih Selesai lalu Terapkan. Reset di editor hanya untuk arah layar aktif, Batal membuang suntingan editor. Reset kontrol berlaku untuk kedua orientasi. Preferensi browser mempertahankan posisi relatif potret dan lanskap secara terpisah. Slot, peta mini, tujuan dan bidikan tetap di tempatnya.
+- src/game/TouchLayout.ts, TouchPanel.ts, TouchControls.ts, src/ui/TouchLayoutEditor.ts dan Touch.css berbagi geometri, ikon dan area sentuh. Editor menolak posisi bertumpuk, menyesuaikan posisi saat layar berubah dan tidak menjalankan aksi game. Aksi diperbesar, Taruh dipisahkan dari tangan kanan, status Runduk dan Lari tetap terlihat. Integrasi di src/core/Game.ts, src/ui/Settings.ts, SettingsMenu.ts dan ControlGuide.ts.
+- tests/GameplayBlockerRegression.test.mjs dan tests/MechanicsSettings.test.mjs diperbarui. npm.cmd test lulus 174/174, npm.cmd run build lulus dengan peringatan chunk Game 839,24 kB. The-Last-Night-HTML5.zip ditimpa dengan paket 26.399.378 byte. index.html di root, 48 file ekstraksi identik dengan dist lewat SHA-256. ZIP screenshot lama tidak diubah.
+- Chrome headless dalam iframe lokal dari ZIP memeriksa 800×360, 640×320, 568×320, 480×320, 360×800 dan 320×640. Uji seret, tolak tumpang tindih, Batal, Reset, Terapkan, rotasi, reload dan buka keypad dengan Aksi yang dipindah berhasil. Pengaturan desktop 1366×768 tidak menampilkan editor. Pratinjau lokal di docs/ai/screenshots/touch-layout-20261226/ diabaikan Git. Berikutnya uji jangkauan ibu jari dan area tepi pada HP Android/iOS serta preview itch.io. Perangkat fisik dan hosting belum diverifikasi.
+
 ## Mode jongkok dan paket itch.io · 26 Desember 2026
 
 - Branch mekanik/game pada 08acc62 sudah memuat kontrol mobile. DEVELOPMENT_STATUS.md tidak ditemukan, status umum tidak diketahui. Acuan docs/gdd.md dan implementasi aktif.

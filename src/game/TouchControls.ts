@@ -1,12 +1,17 @@
+import { TouchPanel } from './TouchPanel';
+import type { TouchLayout } from './TouchLayout';
+
 export function touchDevice(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 }
 
 export class TouchControls {
-  private readonly root = document.createElement('div');
-  private readonly stick = document.createElement('div');
-  private readonly knob = document.createElement('span');
-  private readonly stanceButtons = new Map<string, HTMLButtonElement>();
+  private readonly panel = new TouchPanel();
+  private readonly root = this.panel.root;
+  private readonly stick = this.panel.items.get('Stick')!;
+  private readonly knob = this.panel.knob;
+  private readonly stanceButtons = new Map<string, HTMLElement>();
+  private layout: TouchLayout = {};
   private crouchPointer?: { id: number; x: number; y: number };
   private moving?: number;
   private looking?: number;
@@ -20,54 +25,39 @@ export class TouchControls {
 
   constructor(canvas: HTMLCanvasElement, press: (code: string, event: Event) => void,
     look: (dx: number, dy: number) => void, private readonly releaseCrouch: () => void) {
-    this.root.className = 'touch-controls';
-    this.stick.className = 'touch-stick';
-    this.stick.append(this.knob);
-    this.root.append(this.stick);
     canvas.parentElement!.append(this.root);
-
-    const group = (name: string, actions: Record<string, string>) => {
-      const row = document.createElement('div');
-      row.className = name;
-      for (const [code, label] of Object.entries(actions)) {
-        const button = document.createElement('button');
-        button.textContent = label;
-        button.dataset.action = code;
-        if (code === 'KeyC' || code === 'ShiftLeft') {
-          this.stanceButtons.set(code, button);
-          button.setAttribute('aria-pressed', 'false');
-        }
-        if (code === 'KeyC') {
-          // The right thumb can still aim while the left thumb moves the stick.
-          button.onpointermove = event => {
-            const pointer = this.crouchPointer;
-            if (!pointer || pointer.id !== event.pointerId) return;
-            if (this.looking === undefined) look(event.clientX - pointer.x, event.clientY - pointer.y);
-            pointer.x = event.clientX;
-            pointer.y = event.clientY;
-          };
-          button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
-            if (this.crouchPointer?.id !== event.pointerId) return;
-            this.crouchPointer = undefined;
-            this.releaseCrouch();
-          };
-        }
-        button.onpointerdown = event => {
-          event.preventDefault();
-          if (code === 'KeyC') {
-            if (this.crouchPointer) return;
-            button.setPointerCapture(event.pointerId);
-            this.crouchPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
-          }
-          press(code, event);
-        };
-        row.append(button);
+    for (const [code, button] of this.panel.items) {
+      if (code === 'Stick') continue;
+      if (code === 'KeyC' || code === 'ShiftLeft') {
+        this.stanceButtons.set(code, button);
+        button.setAttribute('aria-pressed', 'false');
       }
-      this.root.append(row);
-    };
-    group('touch-tools', { KeyI: 'Tas', KeyJ: 'Jurnal', KeyM: 'Peta', Escape: 'Jeda' });
-    group('touch-stance', { ShiftLeft: 'Lari' });
-    group('touch-actions', { KeyC: 'Runduk', KeyF: 'Senter', KeyQ: 'Kejut', KeyG: 'Jatuh', KeyE: 'Aksi' });
+      if (code === 'KeyC') {
+        // The right thumb can still aim while the left thumb moves the stick.
+        button.onpointermove = event => {
+          const pointer = this.crouchPointer;
+          if (!pointer || pointer.id !== event.pointerId) return;
+          if (this.looking === undefined) look(event.clientX - pointer.x, event.clientY - pointer.y);
+          pointer.x = event.clientX;
+          pointer.y = event.clientY;
+        };
+        button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
+          if (this.crouchPointer?.id !== event.pointerId) return;
+          this.crouchPointer = undefined;
+          this.releaseCrouch();
+        };
+      }
+      button.onpointerdown = event => {
+        event.preventDefault();
+        if (code === 'KeyC') {
+          if (this.crouchPointer) return;
+          button.setPointerCapture(event.pointerId);
+          this.crouchPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        }
+        press(code, event);
+      };
+    }
+    this.setLayout({});
 
     const move = (e: PointerEvent) => {
       const box = this.stick.getBoundingClientRect();
@@ -103,6 +93,11 @@ export class TouchControls {
     canvas.onlostpointercapture = e => { if (this.looking === e.pointerId) this.looking = undefined; };
   }
 
+  setLayout(layout: TouchLayout): void {
+    this.layout = layout;
+    if (this.root.clientWidth && this.root.clientHeight) this.panel.arrange(layout);
+  }
+
   showStance(code: 'KeyC' | 'ShiftLeft' | ''): void {
     if (this.stance === code) return;
     this.stance = code;
@@ -121,6 +116,7 @@ export class TouchControls {
     this.crouchPointer = undefined;
     this.showStance('');
     if (locked !== undefined) this.root.hidden = locked;
+    if (!this.root.hidden) this.setLayout(this.layout);
   }
 
   dispose(canvas: HTMLCanvasElement): void {

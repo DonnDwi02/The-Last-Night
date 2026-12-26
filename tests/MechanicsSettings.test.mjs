@@ -4,6 +4,7 @@ import { startWithSkippedIntro, menuSession, press, server } from './MechanicsHa
 
 const { defaults, readSettings } = await server.ssrLoadModule('/src/ui/Settings.ts');
 const { guide } = await server.ssrLoadModule('/src/ui/ControlGuide.ts');
+const { arrangeTouch, normalizePosition, overlaps, touchIds } = await server.ssrLoadModule('/src/game/TouchLayout.ts');
 const key = 'the-last-night.settings';
 const select = (ui, text) => ui.actions.find(a => a.element.textContent === text).element.click();
 function show(game) {
@@ -17,6 +18,57 @@ function slide(n) {
   input.value = String(n);
   input.dispatchEvent(new Event('input'));
 }
+
+test('Editor tata letak hanya tersedia untuk kontrol sentuh, reset dan preferensi lama tetap aman', t => {
+  const game = menuSession(t);
+  const ui = show(game);
+  select(ui, 'Kontrol');
+  const hasEditor = () => ui.actions.some(a => a.element.textContent === 'Atur posisi tombol');
+  assert.equal(hasEditor(), false);
+  window.matchMedia = query => ({matches: query === '(pointer: coarse)'});
+  select(ui, 'Kontrol');
+  assert.equal(hasEditor(), true);
+  const landscape = { KeyE: { x: .55, y: .35 } };
+  const touchLayout = { landscape: { ...landscape, Stick: {x: -1, y: 1}, KeyF: null, KeyQ: {x: '0', y: 1} },
+    portrait: { fake: {x: 0, y: 0} } };
+  window.localStorage.setItem(key, JSON.stringify({ volume: 73, touchLayout }));
+  const loaded = readSettings();
+  assert.deepEqual(loaded.touchLayout, {landscape});
+  assert.equal(loaded.volume, 73);
+  ui.draft.touchLayout = loaded.touchLayout;
+  select(ui, 'Reset kontrol');
+  select(ui, 'Reset');
+  select(ui, 'Terapkan');
+  assert.deepEqual(readSettings().touchLayout, {});
+});
+
+test('Tombol, joystick dan zona HUD tetap terpisah saat layar berubah dan posisi tersimpan bertabrakan', () => {
+  const stacked = Object.fromEntries(touchIds.map(id => [id, {x: .5, y: .5}]));
+  for (const [width,height] of [[296,620], [336,780], [366,824], [456,300], [544,300],
+      [536,490], [616,340], [776,340], [820,370], [1000,748], [744,1004]]) {
+    for (const layout of [{}, {landscape: stacked, portrait: stacked}]) {
+      const {boxes,reserved} = arrangeTouch(width, height, layout);
+      for (const [id, box] of Object.entries(boxes)) {
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= width + .001 && box.y + box.h <= height + .001);
+        for (const [other, area] of Object.entries({...boxes,...reserved})) {
+          if (id !== other) assert.ok(!overlaps(box,area), [width,height,id,other].join(' '));
+        }
+      }
+    }
+  }
+});
+
+test('Posisi Aksi mengikuti orientasi dan jarak yang tersedia untuk tombol', () => {
+  const start = arrangeTouch(776,340,{});
+  const target = {...start.boxes.KeyE, x: 475, y: 100};
+  const layout = {landscape: {KeyE: normalizePosition(target,776,340)}};
+  assert.deepEqual(arrangeTouch(776,340,layout).boxes.KeyE, target);
+  assert.deepEqual(arrangeTouch(336,780,layout).boxes, arrangeTouch(336,780,{}).boxes);
+  const resized = arrangeTouch(825,375,layout);
+  const result = normalizePosition(resized.boxes.KeyE,825,375);
+  assert.ok(Math.abs(result.x - layout.landscape.KeyE.x) < .0001);
+  assert.ok(Math.abs(result.y - layout.landscape.KeyE.y) < .0001);
+});
 
 test('A5 • migrasi preferensi lama, nilai tidak valid dan JSON rusak', t => {
   menuSession(t);
